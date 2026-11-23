@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ProjectStage, WorkspaceStatus } from '@tarfa/contracts';
+  import type { ProjectStage, WorkspaceStage, WorkspaceStatus } from '@tarfa/contracts';
   import StatusPicker from './StatusPicker.svelte';
   import BrowserPicker from './BrowserPicker.svelte';
   import { githubLinks } from '../core/github-links';
@@ -47,7 +47,7 @@
     status: WorkspaceStatus;
     statusLabel?: string;
     stages?: readonly ProjectStage[];
-    stage?: string;
+    stage?: WorkspaceStage;
     urgent: boolean;
     github?: { owner: string; repo: string; ownerType?: 'user' | 'org' };
     browserSessions: string[];
@@ -244,6 +244,7 @@
   .font-size { min-width: 1.5rem; text-align: center; font: 600 14px ui-monospace, monospace; }
   /* The Status/Browser pickers are their own styled controls; stretch them to fill the row. */
   .picker-wrap { display: flex; }
+  .picker-wrap :global(.pair) { flex: 1; }
   .picker-wrap :global(.picker) { flex: 1; }
   .picker-wrap :global(.pill) { width: 100%; }
 </style>

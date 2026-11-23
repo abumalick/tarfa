@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { ProjectStage, WorkspaceStatus } from '@tarfa/contracts';
-  import { STATUS_LABELS, STATUS_ORDER } from './workspace-status-display';
+  import type { ProjectStage, WorkspaceStage, WorkspaceStatus } from '@tarfa/contracts';
+  import { STATUS_LABELS } from './workspace-status-display';
   import { msg } from '../i18n.svelte';
 
-  // `stages` is given only for an agent that takes `setStage`: the picker then splits in two, a
-  // stage pill over the project's stages and an activity pill (Seen is a manual `idle`).
+  // The activity pill is always there. `stages` is given only with the stages view on and an
+  // agent that takes `setStage`: a stage pill over the project's stages then sits before it.
   let {
     status,
     label,
@@ -17,25 +17,20 @@
     label?: string;
     onSelect: (s: WorkspaceStatus) => void;
     stages?: readonly ProjectStage[];
-    stage?: string;
+    stage?: WorkspaceStage;
     onStage?: (name: string) => void;
   } = $props();
 
-  const activity = $derived([
-    { status: 'needs-feedback' as const, label: STATUS_LABELS['needs-feedback'] },
-    { status: 'working' as const, label: STATUS_LABELS.working },
-    { status: 'idle' as const, label: msg().status.seen },
-    { status: 'needs-hands' as const, label: STATUS_LABELS['needs-hands'] },
-    { status: 'parked' as const, label: msg().status.park },
-  ]);
+  // The options read as the pill and the list do, so a pick shows the word it was picked by.
+  const ACTIVITIES: readonly WorkspaceStatus[] = ['needs-feedback', 'working', 'idle', 'needs-hands', 'parked'];
 
   const shown = $derived(label ?? STATUS_LABELS[status]);
-  let open = $state<false | 'status' | 'stage' | 'activity'>(false);
+  let open = $state<false | 'stage' | 'activity'>(false);
 
   // Buttons must not steal focus from the terminal, or the soft keyboard closes.
   const keepFocus = (e: Event) => e.preventDefault();
 
-  const toggle = (menu: 'status' | 'stage' | 'activity') => (open = open === menu ? false : menu);
+  const toggle = (menu: 'stage' | 'activity') => (open = open === menu ? false : menu);
 
   function choose(next: WorkspaceStatus) {
     open = false;
@@ -50,117 +45,83 @@
 
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') open = false; }} />
 
-{#if stages}
-  <div class="pair">
-    {#if stages.length > 0}
-      <div class="picker">
-        <button
-          type="button"
-          class="pill"
-          class:unset={!stage}
-          data-kind={stages.find((o) => o.name === stage)?.kind}
-          aria-haspopup="listbox"
-          aria-expanded={open === 'stage'}
-          aria-label={msg().status.stagePill(stage ?? msg().status.noStage)}
-          onpointerdown={keepFocus}
-          onclick={() => toggle('stage')}
-        >{stage ?? msg().status.stageSection}</button>
-        {#if open === 'stage'}
-          <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
-          <ul class="menu" role="listbox" aria-label={msg().status.setStage}>
-            {#each stages as option (option.name)}
-              <li>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={option.name === stage}
-                  class:current={option.name === stage}
-                  onpointerdown={keepFocus}
-                  onclick={() => chooseStage(option.name)}
-                >
-                  <span class="dot" data-kind={option.kind} aria-hidden="true">●</span>
-                  {option.name}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    {/if}
-    <div class="picker">
+<div class="pair">
+  {#if stages && stages.length > 0}
+    <div class="picker stage">
       <button
         type="button"
         class="pill"
-        data-status={status}
+        class:unset={!stage}
+        data-kind={stage?.kind}
         aria-haspopup="listbox"
-        aria-expanded={open === 'activity'}
-        aria-label={msg().status.activityPill(shown)}
+        aria-expanded={open === 'stage'}
+        aria-label={msg().status.stagePill(stage?.name ?? msg().status.noStage)}
         onpointerdown={keepFocus}
-        onclick={() => toggle('activity')}
-      >{shown}</button>
-      {#if open === 'activity'}
+        onclick={() => toggle('stage')}
+      >{stage?.name ?? msg().status.stageSection}</button>
+      {#if open === 'stage'}
         <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
-        <ul class="menu" role="listbox" aria-label={msg().status.setActivity}>
-          {#each activity as option (option.status)}
+        <ul class="menu" role="listbox" aria-label={msg().status.setStage}>
+          {#each stages as option (option.name)}
             <li>
               <button
                 type="button"
                 role="option"
-                aria-selected={option.status === status}
-                class:current={option.status === status}
+                aria-selected={option.name === stage?.name}
+                class:current={option.name === stage?.name}
                 onpointerdown={keepFocus}
-                onclick={() => choose(option.status)}
+                onclick={() => chooseStage(option.name)}
               >
-                <span class="dot" data-status={option.status} aria-hidden="true">●</span>
-                {option.label}
+                <span class="dot" data-kind={option.kind} aria-hidden="true">●</span>
+                {option.name}
               </button>
             </li>
           {/each}
         </ul>
       {/if}
     </div>
-  </div>
-{:else}
-<div class="picker">
-  <button
-    type="button"
-    class="pill"
-    data-status={status}
-    aria-haspopup="listbox"
-    aria-expanded={open === 'status'}
-    aria-label={msg().status.pill(shown)}
-    onpointerdown={keepFocus}
-    onclick={() => toggle('status')}
-  >{shown}</button>
-
-  {#if open === 'status'}
-    <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
-    <ul class="menu" role="listbox" aria-label={msg().status.setStatus}>
-      {#each STATUS_ORDER as option (option)}
-        <li>
-          <button
-            type="button"
-            role="option"
-            aria-selected={option === status}
-            data-status={option}
-            class:current={option === status}
-            onpointerdown={keepFocus}
-            onclick={() => choose(option)}
-          >
-            <span class="dot" data-status={option} aria-hidden="true">●</span>
-            {STATUS_LABELS[option]}
-          </button>
-        </li>
-      {/each}
-    </ul>
   {/if}
+  <div class="picker">
+    <button
+      type="button"
+      class="pill"
+      data-status={status}
+      aria-haspopup="listbox"
+      aria-expanded={open === 'activity'}
+      aria-label={msg().status.activityPill(shown)}
+      onpointerdown={keepFocus}
+      onclick={() => toggle('activity')}
+    >{shown}</button>
+    {#if open === 'activity'}
+      <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
+      <ul class="menu" role="listbox" aria-label={msg().status.setActivity}>
+        {#each ACTIVITIES as option (option)}
+          <li>
+            <button
+              type="button"
+              role="option"
+              aria-selected={option === status}
+              class:current={option === status}
+              onpointerdown={keepFocus}
+              onclick={() => choose(option)}
+            >
+              <span class="dot" data-status={option} aria-hidden="true">●</span>
+              {STATUS_LABELS[option]}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
 </div>
-{/if}
 
 <style>
   .picker { position: relative; flex: 0 0 auto; }
   .pair { display: flex; gap: 0.4rem; flex: 0 0 auto; }
   .pill.unset { color: var(--text-dim); font-weight: 400; }
+  .stage .pill { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 44px; }
+  /* The stage pill is the left one: its menu opens rightward, so the drawer never clips it. */
+  .stage .menu { right: auto; left: 0; }
   .pill {
     height: 44px;
     min-width: 44px;

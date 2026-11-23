@@ -19,7 +19,7 @@ async function parkDemo(page: Page): Promise<void> {
   await page.getByText('demo', { exact: true }).click();
   await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
   await openWorkspaceMenu(page);
-  await page.getByRole('button', { name: /status: needs you/i }).click();
+  await page.getByRole('button', { name: /activity: needs you/i }).click();
   await page.getByRole('option', { name: /parked/i }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Back', exact: true }).click();

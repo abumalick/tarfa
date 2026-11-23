@@ -32,10 +32,9 @@ list's spelling). An unknown name fails and the error lists the valid ones. Re-r
 current stage is fine: it keeps the time the task entered the stage and re-arms the waiting
 mark (below). It only works from inside a Tarfa workspace.
 
-**A turn that ends on a `waiting` stage shows "Waiting", not "Needs you".** The last
-`tarfa stage` of the turn decides: a later `active` or `done` stage, any later tool call, a
-prompt or a question puts the workspace back to "Needs you" at the turn's end. So the command
-must be the last thing the turn does.
+**A turn that ends on a `waiting` stage shows "Waiting", not "Needs you"**, whoever set the
+stage. Only a question (the question tool) or a permission prompt lifts it into "Needs you"; a
+later `active` or `done` stage ends the turn as usual.
 
 ## The stage list: `.tarfa.json`
 
@@ -92,10 +91,6 @@ Adapt the stage names to the project's list:
 - Right after each external move, set the matching stage: PR opened or review requested ->
   "In review"; merged and deployed to the test environment -> "QA testing"; ticket moved to
   done -> "Done".
-- **`tarfa stage` is the very last command of a turn**, after any end-of-work git checks
-  (status, log, push). Run nothing after it, and write nothing but a one-line summary.
-- A turn that polls (watching a PR, a deploy, a ticket) and finds nothing new ends by re-running
-  `tarfa stage` with the same stage, again as its last command.
 - When you need the maintainer (a question, a decision, an approval), ask with the question
   tool. Never close a turn on a waiting stage while the real state is "waiting for the
   maintainer": a question written in the closing text stays under its stage, out of "Needs you".
@@ -103,10 +98,6 @@ Adapt the stage names to the project's list:
 
 ## Why the rules say what they say
 
-- *Last command:* a waiting stage only holds while no tool call follows it; any later call
-  clears the mark and the row shows "Needs you" again.
-- *Same stage again:* each turn's end re-checks the mark, so a polling turn that sets nothing
-  would show "Needs you" to a maintainer who has nothing to do.
 - *Question tool:* it always raises "Needs you", even on a waiting stage. The known gap is an
   agent that sets a waiting stage and then asks in plain text: it stays out of "Needs you".
 
@@ -114,7 +105,7 @@ Adapt the stage names to the project's list:
 
 With Settings → Task stages on, a workspace shows two pickers for an agent that supports
 stages: a stage pill listing the project's stages, and an activity pill (Needs you, Working,
-Seen, Needs hands, Park). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
+Idle, Needs hands, Parked). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
 so it leaves "Needs you" for its stage in one tap. An activity set by hand lasts until the next hook changes it. A "Seen" or such a
 pick holds only until the agent's next turn: until then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.

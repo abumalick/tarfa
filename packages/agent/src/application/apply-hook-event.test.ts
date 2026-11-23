@@ -560,3 +560,37 @@ describe('applyHookEvent dismissal', () => {
     expect(f.store.get('perch-aa')).toBe('needs-feedback');
   });
 });
+
+describe('applyHookEvent on a waiting stage', () => {
+  const setup = (kind: 'active' | 'waiting' | 'done') => {
+    const f = fakeStore({ 'perch-aa': 'working' });
+    const store = { ...f.store, getStage: () => ({ name: 'Blocked', kind, since: 1 }) };
+    const deps = { store, deferred: new Set<string>(), messagedLast: new Set<string>(), sentDuringTool: new Set<string>(), stagedLast: new Set<string>(), stagedDuringTool: new Set<string>(), questionPending: new Set<string>() };
+    return { f, deps };
+  };
+
+  // A row the maintainer filed under a waiting stage stays there when a turn simply ends.
+  it('holds a turn end working and marks it waiting', () => {
+    const { f, deps } = setup('waiting');
+    applyHookEvent(deps, { sessionName: 'perch-aa', event: 'Stop' });
+    expect(f.sets).toEqual([]);
+    expect(deps.stagedLast.has('perch-aa')).toBe(true);
+    expect(deps.deferred.has('perch-aa')).toBe(true);
+  });
+
+  it('still raises needs-feedback for a question or a permission prompt', () => {
+    const { f, deps } = setup('waiting');
+    applyHookEvent(deps, { sessionName: 'perch-aa', event: 'PreToolUse', claude: { tool_name: 'AskUserQuestion' } });
+    applyHookEvent(deps, { sessionName: 'perch-aa', event: 'Notification', claude: { notification_type: 'permission_prompt' } });
+    expect(f.sets.map(([, s]) => s)).toEqual(['needs-feedback', 'needs-feedback']);
+  });
+
+  it('ends a turn as usual on an active or done stage', () => {
+    for (const kind of ['active', 'done'] as const) {
+      const { f, deps } = setup(kind);
+      applyHookEvent(deps, { sessionName: 'perch-aa', event: 'Stop' });
+      expect(f.sets).toEqual([['perch-aa', 'needs-feedback']]);
+      expect(deps.stagedLast.has('perch-aa')).toBe(false);
+    }
+  });
+});

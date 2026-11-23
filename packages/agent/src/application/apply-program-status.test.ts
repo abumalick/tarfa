@@ -124,6 +124,17 @@ describe('applyProgramStatus', () => {
     expect(entries[0]?.after.stagedLast).toBe(true);
   });
 
+  it('a done on a waiting stage leaves the session working and marks it waiting', () => {
+    const { deps, sets, entries } = setup({ 'perch-aa': 'working' });
+    const store = { ...deps.store, getStage: () => ({ name: 'Blocked', kind: 'waiting' as const, since: 1 }) };
+    const held = { ...deps, store };
+    applyProgramStatus(held, [pane('perch-aa', 'working', 1)]);
+    applyProgramStatus(held, [pane('perch-aa', 'done', 2)]);
+    expect(sets).toEqual([]);
+    expect(entries[0]?.reason).toBe('osc-staged');
+    expect(deps.stagedLast.has('perch-aa')).toBe(true);
+  });
+
   it('returns the workspaces whose status it changed', () => {
     const { deps } = setup({ 'perch-aa': 'working' });
     applyProgramStatus(deps, [pane('perch-aa', 'working', 1)]);

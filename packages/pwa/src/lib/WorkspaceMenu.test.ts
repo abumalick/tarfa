@@ -50,7 +50,7 @@ describe('WorkspaceMenu', () => {
     expect(screen.getByText('16')).toBeTruthy();
     expect(screen.getByRole('button', { name: /files/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /new workspace/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /status: idle/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /activity: idle/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^close$/i })).toBeTruthy();
   });
 
@@ -81,7 +81,7 @@ describe('WorkspaceMenu', () => {
     expect(screen.queryByRole('button', { name: /files/i })).toBeNull();
     // The wide layout's persistent sidebar already carries a ＋ button.
     expect(screen.queryByRole('button', { name: /new workspace/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /status:/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^activity:/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^close$/i })).toBeNull();
   });
 
@@ -151,9 +151,9 @@ describe('WorkspaceMenu', () => {
   it('sets a new status through the picker', async () => {
     const p = props();
     render(WorkspaceMenu, { props: p as never });
-    await fireEvent.click(screen.getByRole('button', { name: /status: idle/i }));
-    await fireEvent.click(screen.getByRole('option', { name: /blocked/i }));
-    expect(p.onSetStatus).toHaveBeenCalledWith('blocked');
+    await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
+    await fireEvent.click(screen.getByRole('option', { name: /needs hands/i }));
+    expect(p.onSetStatus).toHaveBeenCalledWith('needs-hands');
   });
 
   it('sets a stage through the picker when the agent offers stages', async () => {
@@ -182,7 +182,7 @@ describe('WorkspaceMenu', () => {
 
   it('leaves the status out of the drawer when the header carries it', () => {
     render(WorkspaceMenu, { props: props({ wide: false, showStatus: false }) as never });
-    expect(screen.queryByRole('button', { name: /status:/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^activity:/i })).toBeNull();
     expect(screen.getByRole('button', { name: /files/i })).toBeTruthy();
   });
 

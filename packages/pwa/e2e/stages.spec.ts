@@ -42,7 +42,7 @@ test.describe('against an agent with stages', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await openWorkspaceMenu(page);
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Seen/, /Needs hands/, /Park/]);
+    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Idle/, /Needs hands/, /Parked/]);
     await page.getByRole('button', { name: 'Close status menu' }).click();
     await page.getByRole('button', { name: 'Stage: In review' }).click();
     await expect(page.getByRole('option')).toHaveText([/In progress/, /In review/, /Done/]);
@@ -99,14 +99,14 @@ test.describe('against an agent without stages', () => {
     await agent.close();
   });
 
-  test("keeps today's status picker", async ({ page }) => {
+  test('shows only the activity picker', async ({ page }) => {
     await stagesOn(page);
     await seedMachine(page, agent);
     await page.goto('/');
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
-    await page.getByRole('button', { name: /status: needs you/i }).click();
-    await expect(page.getByRole('option')).toHaveCount(8);
+    await page.getByRole('button', { name: 'Activity: Needs you' }).click();
+    await expect(page.getByRole('option')).toHaveCount(5);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });
@@ -122,7 +122,7 @@ test.describe('with the stages setting off', () => {
     await agent.close();
   });
 
-  test("keeps today's list and picker against an agent with stages", async ({ page }) => {
+  test('keeps the list and shows only the activity picker against an agent with stages', async ({ page }) => {
     await seedMachine(page, agent);
     await page.goto('/');
     await expect(page.locator('.row .name')).toHaveText(['demo', 'other']);
@@ -130,8 +130,8 @@ test.describe('with the stages setting off', () => {
     await expect(page.locator('.stage')).toHaveCount(0);
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
-    await page.getByRole('button', { name: /status: needs you/i }).click();
-    await expect(page.getByRole('option')).toHaveCount(8);
+    await page.getByRole('button', { name: 'Activity: Needs you' }).click();
+    await expect(page.getByRole('option')).toHaveCount(5);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });

@@ -3,41 +3,38 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import StatusPicker from './StatusPicker.svelte';
 import { setLanguage } from '../i18n.svelte';
 
-describe('StatusPicker', () => {
-  it('shows the current status label and no menu until tapped', () => {
-    render(StatusPicker, { props: { status: 'blocked', onSelect: vi.fn() } });
-    expect(screen.getByRole('button', { name: /status: blocked/i })).toBeTruthy();
+const names = () => screen.getAllByRole('option').map((o) => o.textContent?.trim());
+
+describe('StatusPicker without stages', () => {
+  it('shows only the activity pill, and no menu until tapped', () => {
+    render(StatusPicker, { props: { status: 'needs-hands', onSelect: vi.fn() } });
+    expect(screen.getByRole('button', { name: 'Activity: Needs hands' }).textContent).toBe('Needs hands');
+    expect(screen.queryByRole('button', { name: /^stage:/i })).toBeNull();
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('opens a listbox of all 8 statuses in canonical order', async () => {
+  it('offers the five activities, named as the pill names them, the current one checked', async () => {
     render(StatusPicker, { props: { status: 'idle', onSelect: vi.fn() } });
-    await fireEvent.click(screen.getByRole('button', { name: /status: idle/i }));
-    const options = screen.getAllByRole('option').map((o) => o.textContent?.trim());
-    expect(options).toEqual([
-      '● Needs you',
-      '● Needs hands',
-      '● Idle',
-      '● Finished',
-      '● Parked',
-      '● Blocked',
-      '● Review',
-      '● Working',
-    ]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
+    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
+    expect(names()).toEqual(['● Needs you', '● Working', '● Idle', '● Needs hands', '● Parked']);
+    expect(screen.getByRole('option', { name: /idle/i })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('calls onSelect with the chosen status and closes the menu', async () => {
+  it('sends each activity as its status and closes', async () => {
     const onSelect = vi.fn();
-    render(StatusPicker, { props: { status: 'idle', onSelect } });
-    await fireEvent.click(screen.getByRole('button', { name: /status: idle/i }));
-    await fireEvent.click(screen.getByRole('option', { name: /parked/i }));
-    expect(onSelect).toHaveBeenCalledWith('parked');
-    expect(screen.queryByRole('listbox')).toBeNull();
+    render(StatusPicker, { props: { status: 'needs-feedback', onSelect } });
+    for (const name of [/needs you/i, /working/i, /idle/i, /needs hands/i, /parked/i]) {
+      await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
+      await fireEvent.click(screen.getByRole('option', { name }));
+      expect(screen.queryByRole('listbox')).toBeNull();
+    }
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'idle', 'needs-hands', 'parked']);
   });
 
   it('shows a given label on the pill while the options keep naming statuses', async () => {
     render(StatusPicker, { props: { status: 'working', label: 'Needs orchestrator', onSelect: vi.fn() } });
-    const pill = screen.getByRole('button', { name: /status: needs orchestrator/i });
+    const pill = screen.getByRole('button', { name: 'Activity: Needs orchestrator' });
     expect(pill.textContent).toBe('Needs orchestrator');
     await fireEvent.click(pill);
     expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
@@ -50,24 +47,29 @@ describe('StatusPicker against an agent with stages', () => {
     { name: 'In review', kind: 'waiting' as const },
     { name: 'Done', kind: 'done' as const },
   ];
+  const inReview = { name: 'In review', kind: 'waiting' as const, since: 1 };
   const setup = (props: Record<string, unknown> = {}) => {
     const onSelect = vi.fn();
     const onStage = vi.fn();
-    render(StatusPicker, { props: { status: 'needs-feedback', stages, stage: 'In review', onSelect, onStage, ...props } });
+    render(StatusPicker, { props: { status: 'needs-feedback', stages, stage: inReview, onSelect, onStage, ...props } });
     return { onSelect, onStage };
   };
-  const names = () => screen.getAllByRole('option').map((o) => o.textContent?.trim());
 
   it('shows the stage and the activity on two separate pills', () => {
     setup();
     expect(screen.getByRole('button', { name: 'Stage: In review' }).textContent).toBe('In review');
     expect(screen.getByRole('button', { name: 'Activity: Needs you' }).textContent).toBe('Needs you');
-    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('names the stage pill Stage when no stage is set', () => {
     setup({ stage: undefined });
     expect(screen.getByRole('button', { name: 'Stage: none' }).textContent).toBe('Stage');
+  });
+
+  // A stage the list no longer holds (a renamed default) keeps its own kind's colour.
+  it('colours the stage pill by the stage kind, even for a stage the list no longer holds', () => {
+    setup({ stage: { name: 'Waiting', kind: 'waiting', since: 1 } });
+    expect(screen.getByRole('button', { name: 'Stage: Waiting' })).toHaveAttribute('data-kind', 'waiting');
   });
 
   it('opens only the project stages from the stage pill, the current one checked', async () => {
@@ -78,20 +80,11 @@ describe('StatusPicker against an agent with stages', () => {
     expect(screen.getByRole('option', { name: /in review/i })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('opens the activities from the activity pill, the current one checked', async () => {
-    setup();
-    await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
-    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
-    expect(names()).toEqual(['● Needs you', '● Working', '● Seen', '● Needs hands', '● Park']);
-    expect(screen.getByRole('option', { name: /needs you/i })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('opening one menu closes the other', async () => {
+  it('keeps a single menu open at a time', async () => {
     setup();
     await fireEvent.click(screen.getByRole('button', { name: /^stage:/i }));
     await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
     expect(screen.getAllByRole('listbox')).toHaveLength(1);
-    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
   });
 
   it('shows no stage pill when the agent sent no stage list', () => {
@@ -108,25 +101,6 @@ describe('StatusPicker against an agent with stages', () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByRole('listbox')).toBeNull();
   });
-
-  it('sends each activity as its status', async () => {
-    const { onSelect } = setup();
-    const pick = async (name: RegExp) => {
-      await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
-      await fireEvent.click(screen.getByRole('option', { name }));
-    };
-    await pick(/needs you/i);
-    await pick(/working/i);
-    await pick(/seen/i);
-    await pick(/needs hands/i);
-    await pick(/park/i);
-    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'idle', 'needs-hands', 'parked']);
-  });
-
-  it('shows a given label on the activity pill', () => {
-    setup({ status: 'working', label: 'Waiting' });
-    expect(screen.getByRole('button', { name: 'Activity: Waiting' })).toBeTruthy();
-  });
 });
 
 describe('StatusPicker in French', () => {
@@ -134,7 +108,7 @@ describe('StatusPicker in French', () => {
     setLanguage('fr');
     try {
       render(StatusPicker, { props: { status: 'parked', onSelect: vi.fn() } });
-      expect(screen.getByRole('button', { name: 'Statut : En veille' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Activité : En veille' })).toBeTruthy();
     } finally {
       setLanguage('en');
     }

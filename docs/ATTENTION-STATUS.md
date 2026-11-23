@@ -103,7 +103,12 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   (the phone shows waiting only over `working`), and the mark drops at the next tool call. **Only the last stage set
   decides:** a non-waiting `tarfa stage` (active or done) in the same turn clears an earlier
   waiting mark (`clearStaged`), so a turn that ends on "In progress" asks as usual; a phone pick
-  of an active or done stage clears it too, so the row stops reading "Waiting". Accepted
+  of an active or done stage clears it too, so the row stops reading "Waiting". **A turn that
+  ends while the workspace sits on a waiting stage is held the same way, however the stage was
+  set** (a phone pick, or a `tarfa stage` followed by more tool calls): `Stop` and the OSC `done` or
+  `error` treat the stage as the mark and set it, so the row stays under its stage instead of
+  climbing into Needs you each time the agent finishes. Only a question or a permission prompt
+  raises it. An active or done stage ends a turn as usual. Accepted
   hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
   `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
 - **"Seen" and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own

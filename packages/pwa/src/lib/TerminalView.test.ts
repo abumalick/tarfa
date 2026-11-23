@@ -175,10 +175,10 @@ describe('TerminalView', () => {
     const store = fakeStore();
     render(TerminalView, { props: { store: store as never } });
     await openMenu();
-    await fireEvent.click(screen.getByRole('button', { name: /status: idle/i }));
+    await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
     // Choosing a status from the picker routes through the store.
-    await fireEvent.click(screen.getByRole('option', { name: /blocked/i }));
-    expect(store.setWorkspaceStatus).toHaveBeenCalledWith('blocked');
+    await fireEvent.click(screen.getByRole('option', { name: /needs hands/i }));
+    expect(store.setWorkspaceStatus).toHaveBeenCalledWith('needs-hands');
   });
 
   it('names a child waiting on its orchestrator in the drawer status picker', async () => {
@@ -186,7 +186,7 @@ describe('TerminalView', () => {
     store.active = { ...store.active, status: 'working' as never, waitingOn: 'parent' } as never;
     render(TerminalView, { props: { store: store as never } });
     await openMenu();
-    expect(screen.getByRole('button', { name: /status: needs orchestrator/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /activity: needs orchestrator/i })).toBeTruthy();
   });
 
   it('maps a hardware ⌘/⌥ chord to its sequence and swallows the event', () => {

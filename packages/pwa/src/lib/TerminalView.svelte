@@ -485,7 +485,7 @@
         label={statusLabel(store.active)}
         onSelect={(s) => store.setWorkspaceStatus(s)}
         {stages}
-        stage={store.active.stage?.name}
+        stage={store.active.stage}
         onStage={(name) => store.setWorkspaceStage(name)}
       />
       <button type="button" class="icon" aria-label={msg().terminal.nextWorkspace} title={store.nextWorkspace ? msg().terminal.nextTitle(store.nextWorkspace.name) : msg().terminal.nothingNeedsYou} disabled={!store.nextWorkspace} onclick={() => store.openNext()}>⏭</button>
@@ -570,7 +570,7 @@
     status={store.active?.status ?? 'idle'}
     statusLabel={store.active ? statusLabel(store.active) : undefined}
     {stages}
-    stage={store.active?.stage?.name}
+    stage={store.active?.stage}
     urgent={store.active?.urgent ?? false}
     github={store.active?.github}
     browserSessions={browserSessions}

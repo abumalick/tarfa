@@ -13,7 +13,7 @@ test.afterAll(async () => {
 // Switching a workspace's status from the terminal header picker re-sorts the list: setting
 // it to "Blocked" parks it at the bottom; setting it back to "Needs you" restores the top.
 // (Default 1280px viewport keeps the list visible as a sidebar while the terminal is open.)
-test('status picker re-sorts the workspace; blocked parks it last', async ({ page }) => {
+test('the activity picker re-sorts the workspace; working sorts it last', async ({ page }) => {
   await seedMachine(page, agent);
   await page.goto('/');
 
@@ -24,17 +24,17 @@ test('status picker re-sorts the workspace; blocked parks it last', async ({ pag
   await page.getByText('demo', { exact: true }).click();
   await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
 
-  // The header pill shows the current status; open it and pick Blocked.
-  await page.getByRole('button', { name: /status: needs you/i }).click();
-  await page.getByRole('option', { name: /blocked/i }).click();
+  // The header pill shows the current activity; open it and pick Working.
+  await page.getByRole('button', { name: 'Activity: Needs you' }).click();
+  await page.getByRole('option', { name: /working/i }).click();
 
-  // demo is now parked: it shows the Blocked badge and sinks below the idle workspace.
-  await expect(page.locator('.badge', { hasText: 'Blocked' })).toBeVisible();
+  // demo now shows the Working badge and sinks below the idle workspace.
+  await expect(page.locator('.badge', { hasText: 'Working' })).toBeVisible();
   await expect(rowNames).toHaveText(['other', 'demo']);
 
-  // The pill now reads Blocked; switch back to Needs you to restore demo to the top.
-  await page.getByRole('button', { name: /status: blocked/i }).click();
+  // The pill now reads Working; switch back to Needs you to restore demo to the top.
+  await page.getByRole('button', { name: 'Activity: Working' }).click();
   await page.getByRole('option', { name: /needs you/i }).click();
-  await expect(page.locator('.badge', { hasText: 'Blocked' })).toHaveCount(0);
+  await expect(page.locator('.badge', { hasText: 'Working' })).toHaveCount(0);
   await expect(rowNames).toHaveText(['demo', 'other']);
 });

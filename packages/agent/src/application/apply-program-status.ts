@@ -11,7 +11,7 @@ export interface ProgramStatusPane {
 }
 
 export interface ApplyProgramStatusDeps {
-  store: Pick<StatusStorePort, 'get' | 'set'>;
+  store: Pick<StatusStorePort, 'get' | 'set'> & Partial<Pick<StatusStorePort, 'getStage'>>;
   deferred: Set<string>;
   messagedLast: MarkSet;
   stagedLast: MarkSet;
@@ -53,13 +53,17 @@ export function applyProgramStatus(deps: ApplyProgramStatusDeps, panes: ProgramS
 
     const currentStatus = deps.store.get(name);
     const before = marks(deps, currentStatus, name);
+    // A turn end on a waiting stage is held like one after `tarfa stage` (applyHookEvent).
+    const heldByStage =
+      (program.state === 'done' || program.state === 'error') && deps.store.getStage?.(name)?.kind === 'waiting';
     const decision = programStatusDecision({
       state: program.state,
       currentStatus,
       deferred: before.deferred,
       messagedLast: before.messagedLast,
-      stagedLast: before.stagedLast,
+      stagedLast: before.stagedLast || heldByStage,
     });
+    if (decision.reason === 'osc-staged') deps.stagedLast.add(name);
     if (decision.deferral === 'clear') deps.deferred.delete(name);
     if (program.state === 'working') deps.dismissed?.delete(name);
     const turnEnd = decision.reason === 'osc-done' || decision.reason === 'osc-idle';

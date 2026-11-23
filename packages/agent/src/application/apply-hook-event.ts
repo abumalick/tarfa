@@ -142,7 +142,7 @@ function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): H
 // `oscTurnEnded` holds the sessions whose needs-feedback an OSC 7501 turn end set (applyProgramStatus).
 export function applyHookEvent(
   deps: {
-    store: Pick<StatusStorePort, 'get' | 'set' | 'setClaudeSessionId'>;
+    store: Pick<StatusStorePort, 'get' | 'set' | 'setClaudeSessionId'> & Partial<Pick<StatusStorePort, 'getStage'>>;
     log?: HookEventLogPort;
     oscTurnEnded?: Set<string>;
   } & Marks,
@@ -158,13 +158,16 @@ export function applyHookEvent(
 
   const currentStatus = deps.store.get(input.sessionName);
   const before = state(deps, currentStatus, input.sessionName);
+  // A turn that ends on a waiting stage, however the stage was set, waits like one that ran
+  // `tarfa stage` last: only a question or a permission prompt raises needs-feedback.
+  const heldByStage = input.event === 'Stop' && deps.store.getStage?.(input.sessionName)?.kind === 'waiting';
   const decision = attentionDecision({
     event: input.event,
     claude: input.claude,
     wasDeferred: before.deferred,
     messagedLast: before.messagedLast,
     sentDuringTool: deps.sentDuringTool.has(input.sessionName),
-    stagedLast: before.stagedLast,
+    stagedLast: before.stagedLast || heldByStage,
     stagedDuringTool: deps.stagedDuringTool.has(input.sessionName),
     questionPending: before.questionPending,
     currentStatus,
@@ -199,6 +202,7 @@ export function applyHookEvent(
     deps.stagedLast.delete(input.sessionName);
     deps.stagedDuringTool.delete(input.sessionName);
   }
+  if (decision.reason === 'stop-staged') deps.stagedLast.add(input.sessionName);
 
   if (decision.question === 'set') {
     deps.questionPending.add(input.sessionName);

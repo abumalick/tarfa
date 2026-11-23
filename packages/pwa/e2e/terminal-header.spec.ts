@@ -41,13 +41,13 @@ for (const { width, inHeader } of [
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
 
     const header = page.locator('.terminal-screen header');
-    await expect(header.getByRole('button', { name: /status:/i })).toHaveCount(inHeader ? 1 : 0);
+    await expect(header.getByRole('button', { name: /^activity:/i })).toHaveCount(inHeader ? 1 : 0);
     await expect(page.getByTestId('header-name')).toBeVisible();
 
     await page.getByRole('button', { name: 'Menu' }).click();
     const drawer = page.getByRole('dialog', { name: 'Workspace actions' });
     await expect(drawer.getByRole('button', { name: 'Files' })).toBeVisible();
-    await expect(drawer.getByRole('button', { name: /status:/i })).toHaveCount(inHeader ? 0 : 1);
+    await expect(drawer.getByRole('button', { name: /^activity:/i })).toHaveCount(inHeader ? 0 : 1);
   });
 }
 

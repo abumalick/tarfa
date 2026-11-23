@@ -177,9 +177,10 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   The waiting/needs-you rules are in `docs/ATTENTION-STATUS.md`. With Settings → Task stages
   on (`tarfa.stagesView`, off by default, per device and origin), the phone's home list puts
   needs-you on top and each waiting and done stage under a line that folds it (open until
-  folded), Next skips the rows under them, and the status picker splits in two: a stage pill over the
-  project's stages and an activity pill (Needs you, Working, Seen, Needs hands, Park); off, the list,
-  Next and the picker are the ones from before stages, whatever the agent supports. The waiting
+  folded), Next skips the rows under them, and a stage pill over the project's stages sits before
+  the activity pill; off, the list and Next are the ones from before stages, whatever the agent
+  supports. The activity picker is the same either way: Needs you, Working, Idle, Needs hands,
+  Parked, worded as the pill and the list word them. The waiting
   hold is the agent's, so it shows either way: a turn ended on a waiting stage stays `working`,
   reads "Waiting", and Next passes over it, as for a child waiting on its orchestrator; the `tarfa-stages` skill
   sets a project up.
