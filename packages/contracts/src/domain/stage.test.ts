@@ -28,16 +28,17 @@ describe('parseStages', () => {
 
 describe('findStage', () => {
   it('matches case-insensitively and trimmed, returning the list spelling', () => {
-    expect(findStage(DEFAULT_STAGES, ' on HOLD ')?.name).toBe('On hold');
+    expect(findStage(DEFAULT_STAGES, ' to DO ')?.name).toBe('To do');
     expect(findStage(DEFAULT_STAGES, 'nope')).toBeUndefined();
   });
 });
 
 describe('DEFAULT_STAGES', () => {
-  it('is the four stages', () => {
+  it('is the Kanban columns plus Blocked', () => {
     expect(DEFAULT_STAGES).toEqual([
+      { name: 'To do', kind: 'active' },
       { name: 'In progress', kind: 'active' },
-      { name: 'On hold', kind: 'waiting' },
+      { name: 'Review', kind: 'waiting' },
       { name: 'Blocked', kind: 'waiting' },
       { name: 'Done', kind: 'done' },
     ]);

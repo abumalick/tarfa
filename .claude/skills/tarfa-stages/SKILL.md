@@ -59,7 +59,7 @@ name, case-insensitive) gives the defaults rather than falling through to the ne
 refusing a name then says which file is invalid. The
 main-checkout fallback looks only at the repo root: for a project in a subfolder of a repo, a
 git-ignored `.tarfa.json` in the subfolder does not reach its worktrees, so put it at the repo
-root (it then covers every project of the repo) or commit it. Without any file the defaults are In progress (active), On hold, Blocked (waiting) and
+root (it then covers every project of the repo) or commit it. Without any file the defaults are To do, In progress (active), Review, Blocked (waiting) and
 Done (done).
 
 ## Setting a project up
