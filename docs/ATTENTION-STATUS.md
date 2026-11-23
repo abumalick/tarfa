@@ -115,7 +115,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   stage beside it. Accepted
   hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
   `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
-- **"Seen" and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own
+- **An "Idle" pick and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
   only suppressed it for a deferred session, so a phone "Idle" pick (manual `idle`, once labelled
   "Seen") flipped back to needs-feedback. The phone's Idle, and a waiting/done stage pick on a row that is in

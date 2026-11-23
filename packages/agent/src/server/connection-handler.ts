@@ -384,7 +384,7 @@ export class ConnectionHandler {
           }
           return;
         }
-        // "Seen": dismissing a needs-feedback row must outlast the turn's idle prompt.
+        // An "Idle" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
         if (message.status === 'idle' && status.get(message.workspaceId) === 'needs-feedback') {
           this.deps.dismiss?.(message.workspaceId);
         }
