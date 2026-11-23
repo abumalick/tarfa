@@ -55,6 +55,14 @@ describe('programStatusDecision', () => {
     });
   });
 
+  // Codex ends its turn with `idle`: a turn held on a waiting stage stays held.
+  it('leaves a held turn working on idle', () => {
+    expect(decide({ state: 'idle', currentStatus: 'working', deferred: true, messagedLast: false, stagedLast: true })).toEqual({
+      reason: 'osc-staged',
+      status: null,
+    });
+  });
+
   it.each(['finished', 'parked'] as const)('never moves a workspace off %s', (currentStatus) => {
     for (const state of ['idle', 'working', 'done', 'blocked', 'error']) {
       expect(decide({ state, currentStatus, ...marks })).toEqual({ reason: 'osc-manual', status: null });

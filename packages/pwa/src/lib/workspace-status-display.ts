@@ -1,4 +1,4 @@
-import { WORKSPACE_STATUSES, type Workspace, type WorkspaceStatus } from '@tarfa/contracts';
+import { type Workspace, type WorkspaceStatus } from '@tarfa/contracts';
 import { msg } from '../i18n.svelte';
 
 // Getters, so each read at a call site takes the current language.
@@ -22,5 +22,3 @@ export function statusLabel(ws: Pick<Workspace, 'status' | 'waitingOn' | 'waitin
   return STATUS_LABELS[ws.status];
 }
 
-// The picker lists statuses in the same canonical order that drives the list sort.
-export const STATUS_ORDER: readonly WorkspaceStatus[] = WORKSPACE_STATUSES;

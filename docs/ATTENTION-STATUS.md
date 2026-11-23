@@ -29,9 +29,10 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   "simplify": **only a change is applied, and a first sighting only records** (no heartbeat: an
   hours-old `done` must not overwrite `status.json` after an agent restart, nor a `finished` the
   user set; the change time is in the key, since a whole turn fits between two polls); **a turn
-  end yields to the deferral and `messagedLast`** (OSC says `done` while a background shell runs
-  and while a child waits on its orchestrator); `idle` moves only a `working` session, to
-  `needs-feedback` (Codex says `idle` at a turn end); **a deferring `Stop` sets `working` only
+  end yields to the deferral, `messagedLast` and the waiting hold** (OSC says `done` while a
+  background shell runs, while a child waits on its orchestrator, and on a waiting stage); `idle`
+  moves only a `working` session, to `needs-feedback` (Codex says `idle` at a turn end), and
+  yields to the waiting hold; **a deferring `Stop` sets `working` only
   over a needs-feedback that an OSC turn end set** (the in-memory `oscTurnEnded` mark): OSC's
   `done` lands before the Stop hook's curl, so a poll in that gap would leave `needs-feedback`
   while the shell runs, but a needs-feedback from a permission prompt or an OSC `blocked` (a
@@ -108,13 +109,16 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   set** (a phone pick, or a `tarfa stage` followed by more tool calls): `Stop` and the OSC `done` or
   `error` treat the stage as the mark and set it, so the row stays under its stage instead of
   climbing into Needs you each time the agent finishes. Only a question or a permission prompt
-  raises it. An active or done stage ends a turn as usual. Accepted
+  raises it. An active or done stage ends a turn as usual. The hold lasts as long as the stage:
+  an agent given new work on a task in review must set an active stage first (the
+  `tarfa-stages` skill says so), and with the stages view off the phone shows "Waiting" with no
+  stage beside it. Accepted
   hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
   `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
 - **"Seen" and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
-  only suppressed it for a deferred session, so a phone "Seen" (manual `idle`) flipped back to
-  needs-feedback. The phone's Seen, and a waiting/done stage pick on a row that is in
+  only suppressed it for a deferred session, so a phone "Idle" pick (manual `idle`, once labelled
+  "Seen") flipped back to needs-feedback. The phone's Idle, and a waiting/done stage pick on a row that is in
   needs-feedback (never on `working` or `needs-hands`), set an in-memory `dismissed` mark
   instead of the deferral. It suppresses every `idle_prompt` until it is cleared, by
   `UserPromptSubmit`, `PreToolUse`, `Stop`/`StopFailure`, `SessionStart`, OSC `working` or the

@@ -22,8 +22,9 @@ export interface ProgramStatusDecision {
 // The second status source beside the hooks: the pane's OSC 7501 state (Program Status
 // Protocol), read from a patched tmux. Called only when that state changes. It is authoritative
 // for `blocked` and for the Esc interrupt (`working` → `idle`, which fires no hook). A turn end
-// (`done`/`error`) yields to the hook marks: OSC says `done` while a background shell still runs
-// while a child waits on its orchestrator, and after a turn ended on a waiting stage. `finished` and `parked` are the user's, never OSC's.
+// (`done`/`error`) yields to the hook marks: OSC says `done` while a background shell still runs,
+// while a child waits on its orchestrator, and after a turn ended on a waiting stage; `idle`
+// yields to the waiting one too. `finished` and `parked` are the user's, never OSC's.
 export function programStatusDecision(input: {
   state: string;
   currentStatus?: WorkspaceStatus;
@@ -49,6 +50,8 @@ export function programStatusDecision(input: {
     // waits on the user. Only a session still marked working is moved, so a hook's own
     // needs-feedback is never second-guessed.
     case 'idle':
+      // Codex's turn end yields to the waiting hold as `done` does.
+      if (input.stagedLast) return { reason: 'osc-staged', status: null };
       return input.currentStatus === 'working'
         ? { reason: 'osc-idle', status: 'needs-feedback', deferral: 'clear' }
         : { reason: 'osc-idle', status: null };

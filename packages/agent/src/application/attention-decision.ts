@@ -130,7 +130,7 @@ export function attentionDecision(input: {
   currentStatus?: WorkspaceStatus;
   // Whether the current needs-feedback was set by an OSC 7501 turn end (applyProgramStatus).
   endedByOsc?: boolean;
-  // Whether the phone dismissed this turn's needs-feedback ("Seen", or a waiting/done stage).
+  // Whether the phone dismissed this turn's needs-feedback (an Idle pick, or a waiting/done stage).
   dismissed?: boolean;
 }): AttentionDecision {
   const endsQuestion = input.questionPending ? ({ question: 'clear' } as const) : {};

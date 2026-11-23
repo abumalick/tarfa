@@ -135,6 +135,15 @@ describe('applyProgramStatus', () => {
     expect(deps.stagedLast.has('perch-aa')).toBe(true);
   });
 
+  it('an idle (a Codex turn end) on a waiting stage leaves the session working', () => {
+    const { deps, sets } = setup({ 'perch-aa': 'working' });
+    const held = { ...deps, store: { ...deps.store, getStage: () => ({ name: 'Blocked', kind: 'waiting' as const, since: 1 }) } };
+    applyProgramStatus(held, [pane('perch-aa', 'working', 1)]);
+    applyProgramStatus(held, [pane('perch-aa', 'idle', 2)]);
+    expect(sets).toEqual([]);
+    expect(deps.stagedLast.has('perch-aa')).toBe(true);
+  });
+
   it('returns the workspaces whose status it changed', () => {
     const { deps } = setup({ 'perch-aa': 'working' });
     applyProgramStatus(deps, [pane('perch-aa', 'working', 1)]);

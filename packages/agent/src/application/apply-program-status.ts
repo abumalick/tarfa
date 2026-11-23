@@ -10,6 +10,9 @@ export interface ProgramStatusPane {
   program?: { state: string; changedAt: number };
 }
 
+// `idle` is Codex's turn end (and an Esc interrupt).
+const TURN_ENDS = new Set(['done', 'error', 'idle']);
+
 export interface ApplyProgramStatusDeps {
   store: Pick<StatusStorePort, 'get' | 'set'> & Partial<Pick<StatusStorePort, 'getStage'>>;
   deferred: Set<string>;
@@ -55,7 +58,7 @@ export function applyProgramStatus(deps: ApplyProgramStatusDeps, panes: ProgramS
     const before = marks(deps, currentStatus, name);
     // A turn end on a waiting stage is held like one after `tarfa stage` (applyHookEvent).
     const heldByStage =
-      (program.state === 'done' || program.state === 'error') && deps.store.getStage?.(name)?.kind === 'waiting';
+      TURN_ENDS.has(program.state) && deps.store.getStage?.(name)?.kind === 'waiting';
     const decision = programStatusDecision({
       state: program.state,
       currentStatus,

@@ -701,6 +701,7 @@ export class WsServer {
     } catch {
       return;
     }
+    const stagedBefore = new Set(sessions.filter((s) => this.stagedLast.has(s.name)).map((s) => s.name));
     applyProgramStatus(
       {
         store: this.deps.status,
@@ -718,10 +719,14 @@ export class WsServer {
     // `asking` can flip with the status unchanged (a question after a permission prompt, or
     // Esc out of one), so a flip is pushed here; the phone keeps Claude voice off meanwhile.
     const asking = new Set(sessions.filter((s) => s.program?.state === 'blocked').map((s) => s.name));
-    const flipped = [...asking, ...this.asking].filter((name) => asking.has(name) !== this.asking.has(name));
+    const askingFlipped = [...asking, ...this.asking].filter((name) => asking.has(name) !== this.asking.has(name));
     this.asking = asking;
+    // A turn end held on a waiting stage leaves the status `working` and only sets the mark, so
+    // the phone learns it reads "Waiting" from this push.
+    const stagedFlipped = sessions.map((s) => s.name).filter((name) => this.stagedLast.has(name) !== stagedBefore.has(name));
+    const flipped = [...new Set([...askingFlipped, ...stagedFlipped])];
     for (const name of flipped) {
-      if (asking.has(name)) {
+      if (asking.has(name) && askingFlipped.includes(name)) {
         for (const handler of this.handlers) handler.stopVoiceIn(name, 'Dictation stopped: Claude asked a question');
       }
       void this.broadcastWorkspace(name).catch(() => undefined);

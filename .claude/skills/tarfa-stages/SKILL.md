@@ -29,8 +29,7 @@ tarfa stage                 # prints the usage and refuses
 
 The name must be one of the project's stages (case does not matter; it is stored with the
 list's spelling). An unknown name fails and the error lists the valid ones. Re-running with the
-current stage is fine: it keeps the time the task entered the stage and re-arms the waiting
-mark (below). It only works from inside a Tarfa workspace.
+current stage is fine: it keeps the time the task entered the stage. It only works from inside a Tarfa workspace.
 
 **A turn that ends on a `waiting` stage shows "Waiting", not "Needs you"**, whoever set the
 stage. Only a question (the question tool) or a permission prompt lifts it into "Needs you"; a
@@ -91,6 +90,9 @@ Adapt the stage names to the project's list:
 - Right after each external move, set the matching stage: PR opened or review requested ->
   "In review"; merged and deployed to the test environment -> "QA testing"; ticket moved to
   done -> "Done".
+- When the maintainer gives you new work on a task that sits on a waiting stage, set the active
+  stage first (`tarfa stage "In progress"`): while the stage is a waiting one, your turn ends
+  stay out of "Needs you".
 - When you need the maintainer (a question, a decision, an approval), ask with the question
   tool. Never close a turn on a waiting stage while the real state is "waiting for the
   maintainer": a question written in the closing text stays under its stage, out of "Needs you".
@@ -106,6 +108,6 @@ Adapt the stage names to the project's list:
 With Settings → Task stages on, a workspace shows two pickers for an agent that supports
 stages: a stage pill listing the project's stages, and an activity pill (Needs you, Working,
 Idle, Needs hands, Parked). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
-so it leaves "Needs you" for its stage in one tap. An activity set by hand lasts until the next hook changes it. A "Seen" or such a
+so it leaves "Needs you" for its stage in one tap. An activity set by hand lasts until the next hook changes it. An "Idle" or such a
 pick holds only until the agent's next turn: until then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.
