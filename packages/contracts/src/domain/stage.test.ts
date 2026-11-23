@@ -28,7 +28,7 @@ describe('parseStages', () => {
 
 describe('findStage', () => {
   it('matches case-insensitively and trimmed, returning the list spelling', () => {
-    expect(findStage(DEFAULT_STAGES, ' waiting ')?.name).toBe('Waiting');
+    expect(findStage(DEFAULT_STAGES, ' on HOLD ')?.name).toBe('On hold');
     expect(findStage(DEFAULT_STAGES, 'nope')).toBeUndefined();
   });
 });
@@ -37,7 +37,7 @@ describe('DEFAULT_STAGES', () => {
   it('is the four stages', () => {
     expect(DEFAULT_STAGES).toEqual([
       { name: 'In progress', kind: 'active' },
-      { name: 'Waiting', kind: 'waiting' },
+      { name: 'On hold', kind: 'waiting' },
       { name: 'Blocked', kind: 'waiting' },
       { name: 'Done', kind: 'done' },
     ]);

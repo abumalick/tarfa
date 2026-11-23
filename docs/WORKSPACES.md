@@ -172,12 +172,13 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   should cover all of them. **The first file that exists wins, and a malformed one gives the
   default stages instead of falling through to the next**: a broken project file must not silently
   hand the project another file's list. Parsed results are cached per file and re-read when its
-  mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: In progress, Waiting, Blocked, Done. The stage lives in the workspace's
+  mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: In progress, On hold, Blocked, Done. The stage lives in the workspace's
   `status.json` entry (gone with it on close; a parked row reads it from the status store).
   The waiting/needs-you rules are in `docs/ATTENTION-STATUS.md`. With Settings → Task stages
   on (`tarfa.stagesView`, off by default, per device and origin), the phone's home list puts
   needs-you on top and each waiting and done stage under a line that folds it (open until
-  folded), Next skips the rows under them, and the picker offers the stages; off, the list,
+  folded), Next skips the rows under them, and the status picker splits in two: a stage pill over the
+  project's stages and an activity pill (Needs you, Working, Seen, Needs hands, Park); off, the list,
   Next and the picker are the ones from before stages, whatever the agent supports. The waiting
   hold is the agent's, so it shows either way: a turn ended on a waiting stage stays `working`,
   reads "Waiting", and Next passes over it, as for a child waiting on its orchestrator; the `tarfa-stages` skill

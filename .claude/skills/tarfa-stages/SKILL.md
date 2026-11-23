@@ -61,7 +61,7 @@ name, case-insensitive) gives the defaults rather than falling through to the ne
 refusing a name then says which file is invalid. The
 main-checkout fallback looks only at the repo root: for a project in a subfolder of a repo, a
 git-ignored `.tarfa.json` in the subfolder does not reach its worktrees, so put it at the repo
-root (it then covers every project of the repo) or commit it. Without any file the defaults are In progress (active), Waiting, Blocked (waiting) and
+root (it then covers every project of the repo) or commit it. Without any file the defaults are In progress (active), On hold, Blocked (waiting) and
 Done (done).
 
 ## Setting a project up
@@ -112,8 +112,9 @@ Adapt the stage names to the project's list:
 
 ## The phone side (for the maintainer)
 
-With Settings → Task stages on, the status picker lists the project's stages for an agent that
-supports them. Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
-so it leaves "Needs you" for its stage in one tap. **Seen** and **Needs hands** stay as activity actions. A "Seen" or such a
+With Settings → Task stages on, a workspace shows two pickers for an agent that supports
+stages: a stage pill listing the project's stages, and an activity pill (Needs you, Working,
+Seen, Needs hands, Park). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
+so it leaves "Needs you" for its stage in one tap. An activity set by hand lasts until the next hook changes it. A "Seen" or such a
 pick holds only until the agent's next turn: until then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.

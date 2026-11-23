@@ -41,17 +41,11 @@ test.describe('against an agent with stages', () => {
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await openWorkspaceMenu(page);
-    await page.getByRole('button', { name: /status: needs you/i }).click();
-    await expect(page.getByRole('group', { name: 'Stage' }).getByRole('option')).toHaveText([
-      /In progress/,
-      /In review/,
-      /Done/,
-    ]);
-    await expect(page.getByRole('group', { name: 'Activity' }).getByRole('option')).toHaveText([
-      /Seen/,
-      /Needs hands/,
-      /Park/,
-    ]);
+    await page.getByRole('button', { name: 'Activity: Needs you' }).click();
+    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Seen/, /Needs hands/, /Park/]);
+    await page.getByRole('button', { name: 'Close status menu' }).click();
+    await page.getByRole('button', { name: 'Stage: In review' }).click();
+    await expect(page.getByRole('option')).toHaveText([/In progress/, /In review/, /Done/]);
     await page.getByRole('option', { name: /in review/i }).click();
 
     await page.keyboard.press('Escape');
@@ -113,7 +107,7 @@ test.describe('against an agent without stages', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: /status: needs you/i }).click();
     await expect(page.getByRole('option')).toHaveCount(8);
-    await expect(page.getByRole('group', { name: 'Stage' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });
 
@@ -138,6 +132,6 @@ test.describe('with the stages setting off', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: /status: needs you/i }).click();
     await expect(page.getByRole('option')).toHaveCount(8);
-    await expect(page.getByRole('group', { name: 'Stage' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });
