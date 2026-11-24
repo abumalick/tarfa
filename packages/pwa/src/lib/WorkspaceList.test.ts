@@ -856,28 +856,33 @@ describe('WorkspaceList stages', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('puts what needs you on top under its own heading, and the active rows below', () => {
+  const headings = (root: ParentNode = document) =>
+    [...root.querySelectorAll('.stage-toggle')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+
+  it('heads each stage with its name and count, active stages first, with no needs-you section', () => {
     const { container } = render(WorkspaceList, { props: { store: stagedStore(list) as never } });
-    const needs = screen.getByRole('group', { name: 'Needs you, 1 workspace' });
-    expect(names(needs)).toEqual(['asks']);
-    expect(names(container)).toEqual(['asks', 'runs', 'r1', 'r2', 'd1']);
+    expect(headings()).toEqual(['In progress 1 ›', 'In review 3 ›', 'Done 1 ›']);
+    expect(screen.queryByRole('group', { name: /^Needs you/ })).toBeNull();
+    expect(names(container)).toEqual(['runs', 'asks', 'r1', 'r2', 'd1']);
   });
 
-  it('heads each waiting and done stage with one line and its count', () => {
-    render(WorkspaceList, { props: { store: stagedStore(list) as never } });
-    const lines = screen.getAllByRole('button', { name: /^\d+ · / }).map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
-    expect(lines).toEqual(['2 · In review ›', '1 · Done ›']);
+  it('colours each heading by its stage kind', () => {
+    const { container } = render(WorkspaceList, { props: { store: stagedStore(list) as never } });
+    expect([...container.querySelectorAll('.stage-toggle')].map((b) => b.getAttribute('data-kind'))).toEqual([
+      'active',
+      'waiting',
+      'done',
+    ]);
   });
 
   it('opens every stage by default, and folds one on tap through the store', async () => {
     const store = stagedStore(list);
     const { container } = render(WorkspaceList, { props: { store: store as never } });
-    const line = screen.getByRole('button', { name: /2 · In review/ });
+    const line = screen.getByRole('button', { name: 'In review · 3' });
     expect(line).toHaveAttribute('aria-expanded', 'true');
-    expect(names(container)).toEqual(['asks', 'runs', 'r1', 'r2', 'd1']);
     await fireEvent.click(line);
     expect(line).toHaveAttribute('aria-expanded', 'false');
-    expect(names(container)).toEqual(['asks', 'runs', 'd1']);
+    expect(names(container)).toEqual(['runs', 'd1']);
   });
 
   it('shows the stage beside the activity, and Waiting for a turn that ended on a waiting stage', () => {
@@ -889,57 +894,51 @@ describe('WorkspaceList stages', () => {
     expect(rowOf('r2').querySelector('.stage')).toHaveTextContent('In review');
   });
 
-  it('marks a row that leaves a folded stage for needs-you', async () => {
+  it('marks a row that climbs within its stage', async () => {
     const store = stagedStore(list);
     const { container, rerender } = render(WorkspaceList, { props: { store: store as never } });
-    const asking = at('r1', 'needs-feedback', 'In review');
-    await rerender({ store: { ...store, workspaces: [list[0], asking, ...list.slice(1).filter((w) => w.id !== 'r1')] } as never });
-    expect([...container.querySelectorAll('.needs-you li.rose .name')].map((n) => n.textContent)).toEqual(['r1']);
+    const asking = at('r2', 'needs-feedback', 'In review');
+    await rerender({ store: { ...store, workspaces: [asking, ...list.filter((w) => w.id !== 'r2')] } as never });
+    expect([...container.querySelectorAll('li.rose .name')].map((n) => n.textContent)).toEqual(['r2']);
   });
 
-  it('lifts a waiting-stage orchestrator whose child needs you into needs-you, folding nothing of it', () => {
+  it('files an orchestrator thread under the orchestrator stage, even with a child needing you', () => {
     const parent = at('lead', 'working', 'In review');
     const child = at('helper', 'needs-feedback', 'In progress', { parentId: 'lead' });
     const { container } = render(WorkspaceList, { props: { store: stagedStore([child, parent]) as never } });
-    const needs = screen.getByRole('group', { name: /^Needs you/ });
-    expect(names(needs)).toEqual(['lead']);
-    expect(needs.querySelector('.fold-toggle')).not.toBeNull();
-    expect(container.querySelector('.stage-toggle')).toBeNull();
+    expect(headings()).toEqual(['In review 2 ›']);
+    expect(container.querySelector('.stage-fold .fold-toggle')).not.toBeNull();
   });
 
-  it('names a folded legacy status by its label', () => {
+  it('heads the rows with no stage only when other stages are listed', () => {
+    const { unmount } = render(WorkspaceList, { props: { store: stagedStore([at('a', 'idle'), at('b', 'working')]) as never } });
+    expect(headings()).toEqual([]);
+    unmount();
+    render(WorkspaceList, { props: { store: stagedStore([at('a', 'idle'), at('d', 'idle', 'Done')]) as never } });
+    expect(headings()).toEqual(['No stage 1 ›', 'Done 1 ›']);
+  });
+
+  it('names a legacy status by its label', () => {
     render(WorkspaceList, { props: { store: stagedStore([at('b', 'blocked'), at('f', 'finished')]) as never } });
-    expect(screen.getByRole('button', { name: /1 · Blocked/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /1 · Finished/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Blocked · 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finished · 1' })).toBeInTheDocument();
   });
 
-  it('folds each project own stages under it when grouped, with needs-you across projects on top', () => {
+  it('heads each project own stages under it when grouped', () => {
     const machines = [{ id: 'mac', name: 'Mac', defaultPath: '/home/u/workspace' }];
     const inP = (folder: string, w: object) => ({ ...w, projectPath: `/home/u/workspace/${folder}` });
     const grouped = [inP('api', list[0]!), inP('web', list[1]!), inP('api', list[2]!), inP('web', list[4]!)];
     const store = { ...stagedStore(grouped, machines), groupByProject: true };
     const { container } = render(WorkspaceList, { props: { store: store as never } });
-    expect(names(screen.getByRole('group', { name: 'Needs you, 1 workspace' }))).toEqual(['asks']);
     const sections = [...container.querySelectorAll('section.project')].map((s) => [
       s.querySelector('.project-name')!.textContent,
       names(s),
-      [...s.querySelectorAll('.stage-toggle')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim()),
+      headings(s),
     ]);
     expect(sections).toEqual([
-      ['web', ['runs', 'd1'], ['1 · Done ›']],
-      ['api', ['r1'], ['1 · In review ›']],
+      ['api', ['asks', 'r1'], ['In review 2 ›']],
+      ['web', ['runs', 'd1'], ['In progress 1 ›', 'Done 1 ›']],
     ]);
-  });
-
-  it('marks the workspace that climbed into needs-you when grouped', async () => {
-    const machines = [{ id: 'mac', name: 'Mac', defaultPath: '/home/u/workspace' }];
-    const inP = (folder: string, w: object) => ({ ...w, projectPath: `/home/u/workspace/${folder}` });
-    const before = [inP('api', at('a1', 'idle')), inP('web', at('w1', 'idle')), inP('api', at('a2', 'working'))];
-    const store = { ...stagedStore(before, machines), groupByProject: true };
-    const { container, rerender } = render(WorkspaceList, { props: { store: store as never } });
-    const climbed = inP('api', at('a2', 'needs-feedback', undefined, { urgent: true }));
-    await rerender({ store: { ...store, workspaces: [climbed, before[0], before[1]] } as never });
-    expect([...container.querySelectorAll('.needs-you li.rose .name')].map((n) => n.textContent)).toEqual(['a2']);
   });
 
   it('with the setting off, lists rows as before: no needs-you heading, no stage lines, no stage label', () => {

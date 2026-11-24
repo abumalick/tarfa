@@ -461,13 +461,20 @@ describe('listWorkspaces stages', () => {
     for (const w of result) expect(w).not.toHaveProperty('stages');
   });
 
-  it('carries the stored stage on a live and a parked workspace, and nothing on the others', async () => {
+  it('carries the stored stage on a live and a parked workspace, and the default stage on the others', async () => {
     const review = { name: 'Review', kind: 'waiting' as const, since: 7 };
     const status = { ...noStatus, getStage: (id: string) => (id === 'perch-a' || id === 'perch-p' ? review : undefined) };
-    const result = await listWorkspaces({ ...baseDeps, tmux, parked, status });
+    const stageConfig = { stagesFor: async (path: string) => (path === '/w/foo' ? fooStages : barStages) };
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked, status, stageConfig });
     expect(byId(result, 'perch-a')?.stage).toEqual(review);
     expect(byId(result, 'perch-p')?.stage).toEqual(review);
-    expect(byId(result, 'perch-b')).not.toHaveProperty('stage');
+    expect(byId(result, 'perch-b')?.stage).toEqual({ name: 'Doing', kind: 'active', since: 1 });
+    expect(byId(result, 'perch-c')?.stage).toEqual({ name: 'Todo', kind: 'active', since: 1 });
+  });
+
+  it('gives no stage without a stage config', async () => {
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked });
+    for (const w of result) expect(w).not.toHaveProperty('stage');
   });
 
   it('marks waiting only a working workspace whose last tool call staged, parent or not', async () => {

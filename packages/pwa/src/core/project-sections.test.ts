@@ -26,7 +26,7 @@ describe('listOrder', () => {
     ws('p', 'parked', 'a'),
   ];
 
-  it('reads needs-you, then the active rows, then the folded stages, then parked, when not grouped', () => {
+  it('reads the stage buckets in order, then parked, when not grouped', () => {
     expect(listOrder(list, null).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'b1', 'p']);
   });
 
@@ -35,8 +35,8 @@ describe('listOrder', () => {
     expect(listOrder(nested, null).map((w) => w.id)).toEqual(['q', 'c', 'i']);
   });
 
-  it('reads needs-you, then project by project with its folded stages last, then parked, when grouped', () => {
-    expect(listOrder(list, labelOf).map((w) => w.id)).toEqual(['a1', 'b2', 'b1', 'a2', 'p']);
+  it('reads project by project, each with its stage buckets, then parked, when grouped', () => {
+    expect(listOrder(list, labelOf).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'b1', 'p']);
   });
 });
 
@@ -47,51 +47,52 @@ describe('homeSections', () => {
   ];
   const staged = (name: string, kind: 'waiting' | 'done') => ({ stage: { name, kind, since: 1 }, stages });
 
-  it('returns needs-you as one cross-project list and splits each project', () => {
+  it('splits each project into its stage buckets, a row needing you included', () => {
     const list = [
       ws('a1', 'needs-feedback', 'a'),
-      ws('b1', 'needs-hands', 'b'),
+      ws('b1', 'needs-hands', 'b', staged('In review', 'waiting')),
       ws('a2', 'working', 'a'),
       ws('a3', 'idle', 'a', staged('Done', 'done')),
       ws('b2', 'working', 'b', staged('In review', 'waiting')),
     ];
-    const { needsYou, sections } = homeSections(list, labelOf);
-    expect(needsYou.map((g) => g.workspace.id)).toEqual(['a1', 'b1']);
     expect(
-      sections.map((s) => [s.label, s.active.map((g) => g.workspace.id), s.folded.map((b) => [b.name, b.groups.length])]),
+      homeSections(list, labelOf).map((s) => [s.label, s.buckets.map((b) => [b.name, b.groups.map((g) => g.workspace.id)])]),
     ).toEqual([
-      ['a', ['a2'], [['Done', 1]]],
-      ['b', [], [['In review', 1]]],
+      ['a', [['', ['a1', 'a2']], ['Done', ['a3']]]],
+      ['b', [['In review', ['b1', 'b2']]]],
     ]);
   });
 
-  const activeShape = (list: Workspace[]) =>
-    homeSections(list, labelOf).sections.map((s) => [s.label, s.active.map((g) => [g.workspace.id, g.children.map((c) => c.id)])]);
+  const shapeOf = (list: Workspace[]) =>
+    homeSections(list, labelOf).map((s) => [
+      s.label,
+      s.buckets.flatMap((b) => b.groups).map((g) => [g.workspace.id, g.children.map((c) => c.id)]),
+    ]);
 
   it('merges the same label on two machines into one section', () => {
     const list = [ws('a', 'idle', 'p', { machineId: 'm1' }), ws('b', 'idle', 'p', { machineId: 'm2' })];
-    expect(activeShape(list)).toEqual([['p', [['a', []], ['b', []]]]]);
+    expect(shapeOf(list)).toEqual([['p', [['a', []], ['b', []]]]]);
   });
 
   it('keeps a child with its orchestrator even when it works in another folder', () => {
     const list = [ws('c', 'working', 'other', { parentId: 'p' }), ws('p', 'idle', 'main')];
-    expect(activeShape(list)).toEqual([['main', [['p', ['c']]]]]);
+    expect(shapeOf(list)).toEqual([['main', [['p', ['c']]]]]);
   });
 
   it('leaves parked workspaces out', () => {
-    expect(activeShape([ws('z', 'parked', 'p'), ws('y', 'idle', 'q')])).toEqual([['q', [['y', []]]]]);
+    expect(shapeOf([ws('z', 'parked', 'p'), ws('y', 'idle', 'q')])).toEqual([['q', [['y', []]]]]);
   });
 
-  it('places a section where its first group sits, even when it only has folded groups', () => {
+  it('places a section where its first group sits, whatever its stage', () => {
     const list = [
-      ws('f1', 'idle', 'folded-only', staged('Done', 'done')),
+      ws('f1', 'idle', 'done-only', staged('Done', 'done')),
       ws('x1', 'working', 'active'),
-      ws('f2', 'idle', 'folded-only', staged('Done', 'done')),
+      ws('f2', 'idle', 'done-only', staged('Done', 'done')),
     ];
-    expect(homeSections(list, labelOf).sections.map((s) => s.label)).toEqual(['folded-only', 'active']);
+    expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['done-only', 'active']);
   });
 
-  it('orders folded buckets by each project own stage list', () => {
+  it('orders stage buckets by each project own stage list', () => {
     const order = (names: string[]) => names.map((name) => ({ name, kind: 'waiting' as const }));
     const inP = (id: string, project: string, name: string, names: string[]) =>
       ws(id, 'idle', project, { stage: { name, kind: 'waiting', since: 1 }, stages: order(names) });
@@ -101,7 +102,7 @@ describe('homeSections', () => {
       inP('b1', 'b', 'Alpha', ['Beta', 'Alpha']),
       inP('b2', 'b', 'Beta', ['Beta', 'Alpha']),
     ];
-    const names = homeSections(list, labelOf).sections.map((s) => s.folded.map((b) => b.name));
+    const names = homeSections(list, labelOf).map((s) => s.buckets.map((b) => b.name));
     expect(names).toEqual([['Alpha', 'Beta'], ['Beta', 'Alpha']]);
   });
 });

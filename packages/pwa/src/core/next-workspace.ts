@@ -1,6 +1,6 @@
 import type { Workspace } from '@tarfa/contracts';
 import { listOrder } from './project-sections';
-import { homeGroups } from './stage-groups';
+import { homeGroups, outOfTheWay } from './stage-groups';
 
 // The workspace a "Next" tap opens: the first one after `active` in list order that
 // could want the user (not working, not under a waiting or done stage when stages are on, and not parked,
@@ -17,9 +17,7 @@ export function nextWorkspace(
   const order = listOrder(sorted, labelOf, stages);
   const key = (ws: Pick<Workspace, 'id' | 'machineId'>) => ws.machineId + ':' + ws.id;
   // A row under a waiting or done stage is out of the way, whatever the grouping.
-  const folded = new Set(
-    (stages ? homeGroups(sorted).folded : []).flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]).map(key)),
-  );
+  const folded = new Set((stages ? outOfTheWay(homeGroups(sorted)) : []).map(key));
   const isActive = (ws: Workspace) => key(ws) === key(active);
   const at = order.findIndex(isActive);
   const candidate = (ws: Workspace) =>

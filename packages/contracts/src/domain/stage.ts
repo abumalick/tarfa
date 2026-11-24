@@ -49,3 +49,9 @@ export function parseStages(raw: unknown): ProjectStage[] | null {
 export function findStage(stages: readonly ProjectStage[], name: string): ProjectStage | undefined {
   return stages.find((s) => sameName(s.name, name));
 }
+
+// The stage of a workspace nobody staged: "In progress", else the first active stage, else the first.
+// To do is for work set aside for later, so a new workspace starts in progress.
+export function defaultStage(stages: readonly ProjectStage[]): ProjectStage | undefined {
+  return findStage(stages, 'In progress') ?? stages.find((s) => s.kind === 'active') ?? stages[0];
+}

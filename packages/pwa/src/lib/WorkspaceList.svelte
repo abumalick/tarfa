@@ -18,7 +18,7 @@
   import { STATUS_LABELS, statusLabel } from './workspace-status-display';
   import { nestWorkspaces, type WorkspaceGroup } from '../core/nest-workspaces';
   import { homeSections, projectSections } from '../core/project-sections';
-  import { effectiveStage, homeGroups, type FoldedBucket } from '../core/stage-groups';
+  import { effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
   import { risers, urgency, type Ranked } from '../core/risers';
   import { statusAge } from '../core/status-age';
   import { msg } from '../i18n.svelte';
@@ -94,35 +94,34 @@
     filterWorkspaces(store.workspaces, store.machines, selected, store.folderFilterMode),
   );
   const labelOf = (ws: Workspace) => projectFolderLabel(store.machines, ws);
-  // With stages: needs-you on top across everything, then the active rows and the waiting and
-  // done stages, per project when grouped. Without: the rows as they are, per project when grouped.
+  // With stages: one headed bucket per stage, per project when grouped. Without: the rows as
+  // they are (one bucket with no heading), per project when grouped.
+  const plain = (groups: WorkspaceGroup[]): StageBucket[] => [{ name: '', kind: 'none', groups }];
   const flat = $derived(
     store.groupByProject
       ? null
       : store.stagesView
         ? homeGroups(visibleWorkspaces)
-        : { needsYou: [], active: nestWorkspaces(visibleWorkspaces).filter((g) => g.workspace.status !== 'parked'), folded: [] },
+        : plain(nestWorkspaces(visibleWorkspaces).filter((g) => g.workspace.status !== 'parked')),
   );
-  const grouped = $derived(
+  const sections = $derived(
     !store.groupByProject
-      ? null
+      ? []
       : store.stagesView
         ? homeSections(visibleWorkspaces, labelOf)
-        : {
-            needsYou: [],
-            sections: projectSections(visibleWorkspaces, labelOf).map((s) => ({ label: s.label, active: s.groups, folded: [] })),
-          },
+        : projectSections(visibleWorkspaces, labelOf).map((s) => ({ label: s.label, buckets: plain(s.groups) })),
   );
-  const needsYou = $derived(flat?.needsYou ?? grouped?.needsYou ?? []);
-  const sections = $derived(grouped?.sections ?? []);
   const size = (groups: readonly WorkspaceGroup[]) => groups.reduce((n, g) => n + 1 + g.children.length, 0);
-  const sectionSize = (section: (typeof sections)[number]) =>
-    size(section.active) + section.folded.reduce((n, b) => n + size(b.groups), 0);
-  // A folded old manual status (review, blocked, finished) is named by its label.
-  const bucketLabel = (bucket: FoldedBucket) => {
+  const bucketsSize = (buckets: readonly StageBucket[]) => buckets.reduce((n, b) => n + size(b.groups), 0);
+  const bucketRows = (buckets: readonly StageBucket[]) => buckets.flatMap((b) => b.groups);
+  // An old manual status (review, blocked, finished) is named by its label.
+  const bucketLabel = (bucket: StageBucket) => {
+    if (bucket.kind === 'none') return msg().home.noStage;
     const legacy = effectiveStage(bucket.groups[0]!.workspace)?.legacy;
     return legacy ? STATUS_LABELS[legacy] : bucket.name;
   };
+  // Rows with no stage need no heading when nothing else is listed beside them.
+  const headed = (buckets: readonly StageBucket[]) => !(buckets.length === 1 && buckets[0]!.kind === 'none');
   const parkedWorkspaces = $derived(visibleWorkspaces.filter((ws) => ws.status === 'parked'));
   // Agent-browser sessions attached to no workspace (e.g. a home-level per-site login
   // like `github`), listed per machine at the bottom of the home list.
@@ -158,35 +157,35 @@
     if (rising.delete(key)) requestAnimationFrame(() => riseTimers.has(key) && rising.add(key));
     else rising.add(key);
   };
-  // With stages, every row reads as one sequence in list order, folded ones included, so a row
-  // lifted into needs-you counts as climbing past the rows it left behind, folded or not.
-  // Without, as before stages: each project's rows climb within their project only.
+  // With stages, each stage's rows climb within their stage, folded or not. Without, as before
+  // stages: the rows climb within the list, or within their project when grouped.
   $effect(() => {
-    const unfolded = (s: { active: WorkspaceGroup[]; folded: FoldedBucket[] }) => [
-      ...s.active,
-      ...s.folded.flatMap((b) => b.groups),
-    ];
-    const rows = [...needsYou, ...(flat ? unfolded(flat) : sections.flatMap(unfolded))];
     const order = new Map<string, Ranked[]>(
-      store.stagesView || !store.groupByProject
-        ? [['rows', rows.map(rankedGroup)]]
-        : sections.map((s): [string, Ranked[]] => [s.label, s.active.map(rankedGroup)]),
+      flat
+        ? flat.map((b): [string, Ranked[]] => [b.kind + ':' + b.name, b.groups.map(rankedGroup)])
+        : sections.flatMap((s) =>
+            s.buckets.map((b): [string, Ranked[]] => [s.label + '§' + b.kind + ':' + b.name, b.groups.map(rankedGroup)]),
+          ),
     );
     if (store.groupByProject) {
       order.set(
         '§',
         sections.map((s) => ({
           key: sectionKey(s.label),
-          score: urgency([...s.active, ...s.folded.flatMap((b) => b.groups)].flatMap((g) => [g.workspace, ...g.children])),
+          score: urgency(bucketRows(s.buckets).flatMap((g) => [g.workspace, ...g.children])),
         })),
       );
     }
     const rose = risers(lastOrder, order);
     lastOrder = order;
-    // A project sits where its top workspace sits, so that workspace is what lifted it.
+    // A project sits where its most urgent workspace sits, so that workspace is what lifted it.
     for (const s of sections) {
-      const top = s.active[0]?.workspace;
-      if (top && rose.has(sectionKey(s.label))) rose.add(rowKey(top));
+      if (!rose.has(sectionKey(s.label))) continue;
+      const top = bucketRows(s.buckets).reduce<WorkspaceGroup | undefined>(
+        (best, g) => (!best || urgency([g.workspace, ...g.children]) < urgency([best.workspace, ...best.children]) ? g : best),
+        undefined,
+      );
+      if (top) rose.add(rowKey(top.workspace));
     }
     untrack(() => rose.forEach(glow));
   });
@@ -327,24 +326,31 @@
   </ul>
 {/snippet}
 
-<!-- A waiting or done stage behind one line that folds it, like the parked group; open until folded. -->
-{#snippet foldedStages(buckets: FoldedBucket[], section: string | null = null)}
-  {#each buckets as bucket (bucket.kind + ':' + bucket.name)}
-    <button
-      type="button"
-      class="parked-toggle stage-toggle"
-      aria-expanded={!store.collapsedStages.has(bucket.name)}
-      onclick={() => store.toggleStage(bucket.name)}
-    >
-      <span>{msg().home.foldedStage(bucketLabel(bucket), size(bucket.groups))}</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>
-    {#if !store.collapsedStages.has(bucket.name)}
-      <div class="stage-fold" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
-        {@render groupList(bucket.groups, section)}
-      </div>
-    {/if}
-  {/each}
+<!-- Each stage under a heading in its kind's colour that folds it; open until folded. -->
+{#snippet stageBuckets(buckets: StageBucket[], section: string | null = null)}
+  {#if !headed(buckets)}
+    {@render groupList(buckets[0]?.groups ?? [], section)}
+  {:else}
+    {#each buckets as bucket (bucket.kind + ':' + bucket.name)}
+      <button
+        type="button"
+        class="stage-toggle"
+        data-kind={bucket.kind}
+        aria-label={msg().home.stageSection(bucketLabel(bucket), size(bucket.groups))}
+        aria-expanded={!store.collapsedStages.has(bucket.name)}
+        onclick={() => store.toggleStage(bucket.name)}
+      >
+        <span class="stage-name">{bucketLabel(bucket)}</span>
+        <span class="stage-count">{size(bucket.groups)}</span>
+        <span class="chev" aria-hidden="true">›</span>
+      </button>
+      {#if !store.collapsedStages.has(bucket.name)}
+        <div class="stage-fold" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
+          {@render groupList(bucket.groups, section)}
+        </div>
+      {/if}
+    {/each}
+  {/if}
 {/snippet}
 
 {#if store.updateReady}
@@ -445,43 +451,26 @@
       <button type="button" class="cta" onclick={() => setSelected([])}>{msg().home.showAll}</button>
     </div>
   {/if}
-  {#if needsYou.length > 0}
-    <section
-      class="needs-you"
-      role="group"
-      aria-label={msg().home.needsYouSection(size(needsYou))}
-      in:slide={{ duration: ready ? motionDuration(ENTER_LEAVE_MS) : 0 }}
-      out:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}
-    >
-      <h2>
-        <span class="project-name">{msg().home.needsYou}</span>
-        <span class="project-count">{size(needsYou)}</span>
-      </h2>
-      {@render groupList(needsYou)}
-    </section>
-  {/if}
   {#if store.groupByProject}
     {#each sections as section (section.label)}
       <section
         class="project"
         role="group"
         class:rose={rising.has(sectionKey(section.label))}
-        aria-label={msg().home.projectSection(section.label, sectionSize(section))}
+        aria-label={msg().home.projectSection(section.label, bucketsSize(section.buckets))}
         animate:flip={{ duration: reorderDuration }}
         in:slide={{ duration: ready ? motionDuration(ENTER_LEAVE_MS) : 0 }}
         out:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}
       >
         <h2>
           <span class="project-name">{section.label}</span>
-          <span class="project-count">{sectionSize(section)}</span>
+          <span class="project-count">{bucketsSize(section.buckets)}</span>
         </h2>
-        {@render groupList(section.active, section.label)}
-        {@render foldedStages(section.folded, section.label)}
+        {@render stageBuckets(section.buckets, section.label)}
       </section>
     {/each}
   {:else if flat}
-    {@render groupList(flat.active)}
-    {@render foldedStages(flat.folded)}
+    {@render stageBuckets(flat)}
   {/if}
   {#if parkedWorkspaces.length > 0}
     <!-- Parked sessions rarely need reading, so they sit folded behind one row at the end. -->
@@ -819,10 +808,8 @@
 
   /* A project header: the folder in the list's quiet heading style, its workspace count beside it.
      The first one sits where the list's top margin was. */
-  .project,
-  .needs-you { margin-top: 1rem; }
-  .project h2,
-  .needs-you h2 {
+  .project { margin-top: 1rem; }
+  .project h2 {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
@@ -833,9 +820,34 @@
   }
   .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .project-count { flex: 0 0 auto; font-weight: 400; }
-  .project > ul,
-  .needs-you > ul { margin-top: 0; }
-  .stage-fold > ul { margin-top: 0.5rem; }
+  .project > ul { margin-top: 0; }
+  .stage-fold > ul { margin-top: 0.4rem; }
+  /* A stage heading: the stage's name in its kind's colour, the count beside it, a tap folds it. */
+  .stage-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 0.5rem;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-align: left;
+    touch-action: manipulation;
+  }
+  .stage-toggle[data-kind='active'] { color: var(--accent); }
+  .stage-toggle[data-kind='waiting'] { color: var(--warn); }
+  .stage-toggle[data-kind='done'] { color: var(--ok); }
+  .stage-toggle:active { background: var(--surface-press); }
+  .stage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stage-count { flex: 0 0 auto; font-weight: 400; color: var(--text-dim); }
+  .stage-toggle .chev { margin-left: auto; transition: transform 150ms ease; }
+  .stage-toggle[aria-expanded='true'] .chev { transform: rotate(90deg); }
   /* A glow that fades out on whatever just climbed. Color only, so it stays under reduced
      motion: it says what moved without moving anything. */
   li.rose > .row,

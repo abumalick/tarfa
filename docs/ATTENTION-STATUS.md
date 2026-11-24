@@ -100,15 +100,15 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   the 60 s `idle_prompt` is suppressed; the OSC `done` yields to it (`osc-staged`). The phone
   shows it as `waiting: true`. Like `sentDuringTool`, `stagedDuringTool` makes the PostToolUse of
   the Bash call that ran the command leave the mark alone; any later tool call and a prompt clear it, as do `StopFailure` and `SessionStart` (`DROP_MARKS`). A
-  permission prompt or a question does not clear it: it sets needs-feedback, which lifts the row into Needs you
+  permission prompt or a question does not clear it: it sets needs-feedback, which reads Needs you
   (the phone shows waiting only over `working`), and the mark drops at the next tool call. **Only the last stage set
   decides:** a non-waiting `tarfa stage` (active or done) in the same turn clears an earlier
   waiting mark (`clearStaged`), so a turn that ends on "In progress" asks as usual; a phone pick
   of an active or done stage clears it too, so the row stops reading "Waiting". **A turn that
   ends while the workspace sits on a waiting stage is held the same way, however the stage was
   set** (a phone pick, or a `tarfa stage` followed by more tool calls): `Stop` and the OSC `done` or
-  `error` treat the stage as the mark and set it, so the row stays under its stage instead of
-  climbing into Needs you each time the agent finishes. Only a question or a permission prompt
+  `error` treat the stage as the mark and set it, so the row reads "Waiting" instead of
+  climbing to Needs you each time the agent finishes. Only a question or a permission prompt
   raises it. An active or done stage ends a turn as usual. The hold lasts as long as the stage:
   an agent given new work on a task in review must set an active stage first (the
   `tarfa-stages` skill says so), and with the stages view off the phone shows "Waiting" with no

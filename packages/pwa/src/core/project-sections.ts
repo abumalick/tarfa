@@ -1,6 +1,6 @@
 import type { Workspace } from '@tarfa/contracts';
 import { nestWorkspaces, nestedOrder, type WorkspaceGroup } from './nest-workspaces';
-import { homeGroups, splitGroups, type FoldedBucket } from './stage-groups';
+import { homeGroups, splitGroups, type StageBucket } from './stage-groups';
 
 export type ProjectSection = { label: string; groups: WorkspaceGroup[] };
 
@@ -23,33 +23,23 @@ export function projectSections(
   return [...sections.values()];
 }
 
-export type StageSection = { label: string; active: WorkspaceGroup[]; folded: FoldedBucket[] };
+export type StageSection = { label: string; buckets: StageBucket[] };
 
-// The home list: everything needing you in one cross-project list, then per project its active
-// groups and its folded stage buckets. A section takes the place of its first group.
-export function homeSections(
-  sorted: readonly Workspace[],
-  labelOf: (ws: Workspace) => string,
-): { needsYou: WorkspaceGroup[]; sections: StageSection[] } {
-  const groups = nestWorkspaces(sorted);
-  const { needsYou } = splitGroups(groups);
-  const lifted = new Set(needsYou);
+// The home list with stages, grouped by project: each project's stage buckets. A section takes
+// the place of its first group.
+export function homeSections(sorted: readonly Workspace[], labelOf: (ws: Workspace) => string): StageSection[] {
   const byLabel = new Map<string, WorkspaceGroup[]>();
-  for (const group of groups) {
-    if (lifted.has(group) || group.workspace.status === 'parked') continue;
+  for (const group of nestWorkspaces(sorted)) {
+    if (group.workspace.status === 'parked') continue;
     const label = labelOf(group.workspace);
     byLabel.set(label, [...(byLabel.get(label) ?? []), group]);
   }
-  const sections = [...byLabel].map(([label, members]) => {
-    const { active, folded } = splitGroups(members);
-    return { label, active, folded };
-  });
-  return { needsYou, sections };
+  return [...byLabel].map(([label, members]) => ({ label, buckets: splitGroups(members) }));
 }
 
-// The order the home list reads in, folded stages included: needs-you, then the active rows
-// and the folded stages (project by project when `labelOf` is given), then parked. Without
-// stages: the rows, project by project when grouped, then parked.
+// The order the home list reads in, folded stages included: the stage buckets (project by
+// project when `labelOf` is given), then parked. Without stages: the rows, project by project
+// when grouped, then parked.
 export function listOrder(
   sorted: readonly Workspace[],
   labelOf: ((ws: Workspace) => string) | null,
@@ -62,16 +52,9 @@ export function listOrder(
       ...sorted.filter((ws) => ws.status === 'parked'),
     ];
   }
-  const rows = (groups: readonly WorkspaceGroup[]) => groups.flatMap((g) => [g.workspace, ...g.children]);
-  const rest = (s: { active: WorkspaceGroup[]; folded: FoldedBucket[] }) => [
-    ...rows(s.active),
-    ...s.folded.flatMap((b) => rows(b.groups)),
-  ];
+  const rows = (buckets: readonly StageBucket[]) =>
+    buckets.flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]));
   const parked = sorted.filter((ws) => ws.status === 'parked');
-  if (!labelOf) {
-    const home = homeGroups(sorted);
-    return [...rows(home.needsYou), ...rest(home), ...parked];
-  }
-  const home = homeSections(sorted, labelOf);
-  return [...rows(home.needsYou), ...home.sections.flatMap(rest), ...parked];
+  if (!labelOf) return [...rows(homeGroups(sorted)), ...parked];
+  return [...homeSections(sorted, labelOf).flatMap((s) => rows(s.buckets)), ...parked];
 }

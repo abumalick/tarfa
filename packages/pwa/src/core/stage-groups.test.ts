@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { effectiveStage, homeGroups, needsYou } from './stage-groups';
+import { effectiveStage, homeGroups, outOfTheWay } from './stage-groups';
 
 const stages = [
+  { name: 'To do', kind: 'active' as const },
   { name: 'In progress', kind: 'active' as const },
   { name: 'In review', kind: 'waiting' as const },
   { name: 'Blocked', kind: 'waiting' as const },
@@ -21,7 +22,7 @@ const ws = (id: string, status: WorkspaceStatus, extra: Partial<Workspace> = {})
 });
 const stage = (name: string, kind: 'active' | 'waiting' | 'done') => ({ name, kind, since: 1 });
 const ids = (gs: { workspace: Workspace }[]) => gs.map((g) => g.workspace.id);
-const folded = (h: ReturnType<typeof homeGroups>) => h.folded.map((b) => [b.name, ids(b.groups)]);
+const buckets = (h: ReturnType<typeof homeGroups>) => h.map((b) => [b.name, ids(b.groups)]);
 
 describe('effectiveStage', () => {
   it('prefers the workspace stage', () => {
@@ -37,67 +38,67 @@ describe('effectiveStage', () => {
   });
 });
 
-describe('needsYou', () => {
-  it('is true for needs-feedback and needs-hands unless waiting', () => {
-    expect(needsYou(ws('a', 'needs-feedback'))).toBe(true);
-    expect(needsYou(ws('a', 'needs-hands'))).toBe(true);
-    expect(needsYou(ws('a', 'needs-hands', { waiting: true }))).toBe(false);
-    expect(needsYou(ws('a', 'working'))).toBe(false);
-  });
-});
-
 describe('homeGroups', () => {
-  it('keeps a needs-feedback row in needsYou whatever its stage', () => {
+  it('files a needs-feedback row under its stage, with no needs-you bucket', () => {
     const h = homeGroups([ws('a', 'needs-feedback', { stage: stage('In review', 'waiting'), stages })]);
-    expect(ids(h.needsYou)).toEqual(['a']);
-    expect(h.folded).toEqual([]);
+    expect(h).toEqual([{ name: 'In review', kind: 'waiting', groups: [{ workspace: expect.objectContaining({ id: 'a' }), children: [] }] }]);
   });
 
-  it('folds a working row in a waiting stage', () => {
-    const h = homeGroups([ws('a', 'working', { stage: stage('In review', 'waiting'), stages })]);
-    expect(folded(h)).toEqual([['In review', ['a']]]);
-    expect(h.needsYou).toEqual([]);
-  });
-
-  it('folds a waiting:true row, not needsYou', () => {
-    const h = homeGroups([ws('a', 'needs-feedback', { waiting: true, stage: stage('Blocked', 'waiting'), stages })]);
-    expect(h.needsYou).toEqual([]);
-    expect(folded(h)).toEqual([['Blocked', ['a']]]);
-  });
-
-  it('lifts a whole group when a child needs you under a folded parent', () => {
+  it('files a whole thread under its orchestrator stage, a child needing you included', () => {
     const h = homeGroups([
-      ws('c', 'needs-feedback', { parentId: 'p' }),
-      ws('p', 'working', { stage: stage('In review', 'waiting'), stages }),
+      ws('c', 'needs-feedback', { parentId: 'p', stage: stage('In progress', 'active'), stages }),
+      ws('p', 'working', { stage: stage('Blocked', 'waiting'), stages }),
     ]);
-    expect(h.needsYou.map((g) => [g.workspace.id, g.children.map((c) => c.id)])).toEqual([['p', ['c']]]);
-    expect(h.folded).toEqual([]);
+    expect(h.map((b) => [b.name, b.groups.map((g) => [g.workspace.id, g.children.map((c) => c.id)])])).toEqual([
+      ['Blocked', [['p', ['c']]]],
+    ]);
+    expect(outOfTheWay(h).map((w) => w.id)).toEqual(['p']);
   });
 
-  it('folds a legacy status by its name and mapped kind', () => {
+  it('files a legacy status by its name and mapped kind', () => {
     const h = homeGroups([ws('a', 'review'), ws('b', 'finished')]);
-    expect(folded(h)).toEqual([['review', ['a']], ['finished', ['b']]]);
+    expect(h.map((b) => [b.name, b.kind])).toEqual([['review', 'waiting'], ['finished', 'done']]);
   });
 
-  it('puts a row with no stage, or an active stage, in active', () => {
-    const h = homeGroups([ws('a', 'working'), ws('b', 'idle', { stage: stage('In progress', 'active'), stages })]);
-    expect(ids(h.active)).toEqual(['a', 'b']);
+  it('puts the rows with no stage in one unnamed bucket', () => {
+    const h = homeGroups([ws('a', 'working'), ws('b', 'needs-feedback')]);
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ name: '', kind: 'none' });
+    expect(ids(h[0]!.groups)).toEqual(['a', 'b']);
   });
 
-  it('orders buckets waiting before done, then by the list index, then first appearance', () => {
+  it('orders active stages furthest along first, then no stage, then waiting by list index, then done', () => {
     const h = homeGroups([
-      ws('d', 'idle', { stage: stage('Done', 'done'), stages }),
+      ws('d', 'needs-feedback', { stage: stage('Done', 'done'), stages }),
       ws('b', 'idle', { stage: stage('Blocked', 'waiting'), stages }),
+      ws('n', 'idle'),
+      ws('t', 'idle', { stage: stage('To do', 'active'), stages }),
       ws('r', 'idle', { stage: stage('In review', 'waiting'), stages }),
+      ws('i', 'idle', { stage: stage('In progress', 'active'), stages }),
       ws('l1', 'review'),
-      ws('l2', 'blocked'),
     ]);
-    expect(folded(h)).toEqual([['In review', ['r']], ['Blocked', ['b']], ['review', ['l1']], ['blocked', ['l2']], ['Done', ['d']]]);
+    expect(buckets(h)).toEqual([
+      ['In progress', ['i']],
+      ['To do', ['t']],
+      ['', ['n']],
+      ['In review', ['r']],
+      ['Blocked', ['b']],
+      ['review', ['l1']],
+      ['Done', ['d']],
+    ]);
+  });
+
+  it('puts an active stage missing from the list after the listed ones', () => {
+    const h = homeGroups([
+      ws('x', 'idle', { stage: stage('Old', 'active'), stages }),
+      ws('t', 'idle', { stage: stage('To do', 'active'), stages }),
+    ]);
+    expect(buckets(h)).toEqual([['To do', ['t']], ['Old', ['x']]]);
   });
 
   it('keeps list order within a bucket and excludes parked', () => {
     const r = (id: string) => ws(id, 'idle', { stage: stage('In review', 'waiting'), stages });
     const h = homeGroups([r('x'), ws('pk', 'parked'), r('y'), r('z')]);
-    expect(folded(h)).toEqual([['In review', ['x', 'y', 'z']]]);
+    expect(buckets(h)).toEqual([['In review', ['x', 'y', 'z']]]);
   });
 });

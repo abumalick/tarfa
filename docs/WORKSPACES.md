@@ -172,12 +172,22 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   should cover all of them. **The first file that exists wins, and a malformed one gives the
   default stages instead of falling through to the next**: a broken project file must not silently
   hand the project another file's list. Parsed results are cached per file and re-read when its
-  mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: To do, In progress (active), Review, Blocked (waiting), Done (done). The stage lives in the workspace's
+  mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: To do, In progress (active), Review, Blocked (waiting), Done (done). A workspace nobody staged reads as the
+  project's default stage (`defaultStage`: "In progress", else the first active stage), derived
+  by `listWorkspaces` and never stored, so every workspace of an agent with stages has one; To do
+  is for work set aside for later. An old manual status (review, blocked, finished) keeps
+  standing for its own stage. The stage lives in the workspace's
   `status.json` entry (gone with it on close; a parked row reads it from the status store).
   The waiting/needs-you rules are in `docs/ATTENTION-STATUS.md`. With Settings → Task stages
   on (`tarfa.stagesView`, off by default, per device and origin), the phone's home list puts
-  needs-you on top and each waiting and done stage under a line that folds it (open until
-  folded), Next skips the rows under them, and a stage pill over the project's stages sits before
+  every stage under its own heading, coloured by its kind, that folds it (open until folded):
+  the active stages first, the furthest along first (In progress before To do), then the rows
+  with no stage (an agent without stages; headed only when another stage is listed), then the waiting and done stages in
+  their list's order. There is no separate needs-you section: a thread (an orchestrator and its
+  children) is filed under the orchestrator's stage, so a blocked orchestrator takes a child that
+  needs you with it, and rows still sort by urgency inside each stage. Next skips the rows under
+  waiting and done stages unless they ask for something (a permission prompt, a question, a
+  child that needs you), and a stage pill over the project's stages sits before
   the activity pill; off, the list and Next are the ones from before stages, whatever the agent
   supports. The activity picker is the same either way: Needs you, Working, Idle, Needs hands,
   Parked, worded as the pill and the list word them. The waiting

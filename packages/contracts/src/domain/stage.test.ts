@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STAGES, findStage, parseStages } from './stage';
+import { DEFAULT_STAGES, defaultStage, findStage, parseStages } from './stage';
 
 describe('parseStages', () => {
   it('defaults the kind to active', () => {
@@ -42,5 +42,17 @@ describe('DEFAULT_STAGES', () => {
       { name: 'Blocked', kind: 'waiting' },
       { name: 'Done', kind: 'done' },
     ]);
+  });
+});
+
+describe('defaultStage', () => {
+  it('is In progress, matched case-insensitively', () => {
+    expect(defaultStage(DEFAULT_STAGES)).toEqual({ name: 'In progress', kind: 'active' });
+    expect(defaultStage([{ name: 'Todo', kind: 'active' }, { name: 'in Progress', kind: 'active' }])?.name).toBe('in Progress');
+  });
+  it('falls back to the first active stage, then the first stage', () => {
+    expect(defaultStage([{ name: 'Review', kind: 'waiting' }, { name: 'Doing', kind: 'active' }])?.name).toBe('Doing');
+    expect(defaultStage([{ name: 'Review', kind: 'waiting' }, { name: 'Done', kind: 'done' }])?.name).toBe('Review');
+    expect(defaultStage([])).toBeUndefined();
   });
 });

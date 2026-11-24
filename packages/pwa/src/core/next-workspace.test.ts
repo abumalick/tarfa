@@ -69,6 +69,20 @@ describe('nextWorkspace', () => {
     expect(nextWorkspace(list, list[1]!)?.id).toBe('a');
   });
 
+  it('still visits a row under a waiting stage that asks, or a child that needs you under a blocked orchestrator', () => {
+    const blocked = { stage: { name: 'Blocked', kind: 'waiting' as const, since: 0 } };
+    const list = [
+      ws('a', 'needs-feedback'),
+      { ...ws('q', 'needs-hands'), ...blocked },
+      { ...ws('h', 'needs-feedback'), parentId: 'p' },
+      { ...ws('p', 'working'), ...blocked },
+      { ...ws('w', 'needs-feedback'), ...blocked, waiting: true as const },
+    ];
+    expect(nextWorkspace(list, list[0]!)?.id).toBe('q');
+    expect(nextWorkspace(list, list[1]!)?.id).toBe('h');
+    expect(nextWorkspace(list, list[2]!)?.id).toBe('a');
+  });
+
   it('visits a row under a waiting or done stage when stages are off', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
     const list = [ws('a', 'needs-feedback'), { ...ws('d', 'idle'), ...done }, ws('i', 'idle')];

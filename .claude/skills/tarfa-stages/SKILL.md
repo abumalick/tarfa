@@ -13,12 +13,15 @@ A workspace has two separate facts:
   and nobody should.
 - **Stage** is where the task stands: in progress, in review, QA testing, blocked on someone
   outside, done. **Only an explicit `tarfa stage` call or a phone pick changes it**; no hook
-  ever touches it. It stays put across prompts, turns and agent restarts.
+  ever touches it. It stays put across prompts, turns and agent restarts. A workspace nobody staged
+  is "In progress" (the project's first active stage when it has no such stage); To do is for
+  work set aside for later.
 
-With Settings → Task stages on (off by default, per device), the phone's home list puts
-everything that needs the maintainer in a "Needs you" section on top, whatever its stage, and
-groups the tasks waiting on others (kind `waiting`) or finished (kind `done`) under one line per
-stage with a count, open until the maintainer folds it.
+With Settings → Task stages on (off by default, per device), the phone's home list groups
+the rows under one heading per stage, coloured by its kind, with a count, open until the
+maintainer folds it: the active stages first (In progress before To do), then the rows with no
+stage, then those waiting on others (kind `waiting`) and the finished ones (kind `done`). A thread
+sits under its orchestrator's stage; inside a stage, what needs the maintainer sorts first.
 
 ## Commands
 
@@ -108,6 +111,6 @@ Adapt the stage names to the project's list:
 With Settings → Task stages on, a workspace shows two pickers for an agent that supports
 stages: a stage pill listing the project's stages, and an activity pill (Needs you, Working,
 Idle, Needs hands, Parked). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
-so it leaves "Needs you" for its stage in one tap. An activity set by hand lasts until the next hook changes it. An "Idle" or such a
+so it stops reading "Needs you" in one tap. An activity set by hand lasts until the next hook changes it. An "Idle" or such a
 pick holds only until the agent's next turn: until then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.

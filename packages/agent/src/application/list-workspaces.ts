@@ -1,4 +1,4 @@
-import type { ProjectStage, Workspace } from '@tarfa/contracts';
+import { defaultStage, type ProjectStage, type Workspace, type WorkspaceStage } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { RepoRemotePort } from '../ports/repo-remote-port';
@@ -54,8 +54,10 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
         const waitingOnParent = s.parent !== undefined && status === 'working' && (deps.messagedLast?.has(s.name) ?? false);
         // The same rule for a turn that ended on a waiting stage, with no parent required.
         const waiting = status === 'working' && (deps.status.getStagedLast?.(s.name) ?? false);
-        const stage = deps.status.getStage?.(s.name);
         const stages = stagesByPath.get(s.startPath);
+        // An old manual status (review, blocked, finished) still stands for its own stage.
+        const legacy = status === 'review' || status === 'blocked' || status === 'finished';
+        const stage = deps.status.getStage?.(s.name) ?? (legacy ? undefined : unstaged(stages, s.createdAt));
         return {
           machineId: deps.machineId,
           id: s.name,
@@ -82,12 +84,18 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
   return [
     ...live,
     ...parked.map((p) => {
-      const stage = deps.status.getStage?.(p.id);
       const stages = stagesByPath.get(p.projectPath);
+      const stage = deps.status.getStage?.(p.id) ?? unstaged(stages, p.createdAt);
       return { ...toWorkspace(p, deps.machineId), ...(stage ? { stage } : {}), ...(stages ? { stages } : {}) };
     }),
   ];
 }
+
+// A workspace nobody staged reads as its project's default stage, without storing it.
+const unstaged = (stages: readonly ProjectStage[] | undefined, since: number): WorkspaceStage | undefined => {
+  const stage = stages && defaultStage(stages);
+  return stage && { name: stage.name, kind: stage.kind, since };
+};
 
 async function stagesOfProjects(
   stageConfig: ListWorkspacesDeps['stageConfig'],

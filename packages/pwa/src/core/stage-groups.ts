@@ -3,8 +3,8 @@ import { nestWorkspaces, type WorkspaceGroup } from './nest-workspaces';
 
 type LegacyStatus = 'review' | 'blocked' | 'finished';
 export type DisplayStage = WorkspaceStage & { legacy?: LegacyStatus };
-export type FoldedBucket = { name: string; kind: 'waiting' | 'done'; groups: WorkspaceGroup[] };
-export type HomeGroups = { needsYou: WorkspaceGroup[]; active: WorkspaceGroup[]; folded: FoldedBucket[] };
+// `none` holds the rows with no stage; its name is empty.
+export type StageBucket = { name: string; kind: WorkspaceStage['kind'] | 'none'; groups: WorkspaceGroup[] };
 
 const LEGACY_KIND = { review: 'waiting', blocked: 'waiting', finished: 'done' } as const;
 
@@ -15,50 +15,47 @@ export function effectiveStage(ws: Workspace): DisplayStage | undefined {
   return { name: ws.status, kind: LEGACY_KIND[ws.status], since: ws.lastActivityAt, legacy: ws.status };
 }
 
-export const needsYou = (ws: Workspace): boolean =>
-  !ws.waiting && (ws.status === 'needs-feedback' || ws.status === 'needs-hands');
-
 const stageIndex = (ws: Workspace, name: string): number => {
   const i = ws.stages?.findIndex((s) => s.name === name) ?? -1;
   return i < 0 ? Number.POSITIVE_INFINITY : i;
 };
 
-// Splits the nested list. A group needing you anywhere (parent or child) goes to needsYou whole,
-// so nothing needing you is ever folded. `sorted` order is kept within every bucket.
-export const homeGroups = (sorted: readonly Workspace[]): HomeGroups => splitGroups(nestWorkspaces(sorted));
+export const homeGroups = (sorted: readonly Workspace[]): StageBucket[] => splitGroups(nestWorkspaces(sorted));
 
-// Same split over groups already nested; bucket order comes from the stage lists of these groups only.
-export function splitGroups(groups: readonly WorkspaceGroup[]): HomeGroups {
-  const result: HomeGroups = { needsYou: [], active: [], folded: [] };
-  const buckets = new Map<string, FoldedBucket & { index: number; order: number }>();
+// One bucket per stage, filed by the orchestrator's stage so a thread stays together. Active
+// stages come first, the furthest along first (In progress before To do), then the rows with no
+// stage, then the waiting stages and the done ones in their list's order. `sorted` order is kept
+// within every bucket; parked groups are left out.
+export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
+  const buckets = new Map<string, StageBucket & { rank: number; order: number }>();
   for (const group of groups) {
     if (group.workspace.status === 'parked') continue;
-    if (needsYou(group.workspace) || group.children.some(needsYou)) {
-      result.needsYou.push(group);
-      continue;
-    }
     const stage = effectiveStage(group.workspace);
-    if (!stage || stage.kind === 'active') {
-      result.active.push(group);
-      continue;
-    }
-    const key = `${stage.kind}:${stage.name}`;
+    const kind = stage?.kind ?? 'none';
+    const name = stage?.name ?? '';
+    const key = `${kind}:${name}`;
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = {
-        name: stage.name,
-        kind: stage.kind,
-        groups: [],
-        index: stageIndex(group.workspace, stage.name),
-        order: buckets.size,
-      };
+      const index = stage ? stageIndex(group.workspace, stage.name) : 0;
+      const rank = kind === 'active' ? (Number.isFinite(index) ? -index : 0.5) : index;
+      bucket = { name, kind, groups: [], rank, order: buckets.size };
       buckets.set(key, bucket);
     }
     bucket.groups.push(group);
   }
-  const kindRank = { waiting: 0, done: 1 };
-  result.folded = [...buckets.values()]
-    .sort((a, b) => kindRank[a.kind] - kindRank[b.kind] || a.index - b.index || a.order - b.order)
+  const kindRank = { active: 0, none: 1, waiting: 2, done: 3 };
+  return [...buckets.values()]
+    .sort((a, b) => kindRank[a.kind] - kindRank[b.kind] || a.rank - b.rank || a.order - b.order)
     .map(({ name, kind, groups }) => ({ name, kind, groups }));
-  return result;
 }
+
+const needsYou = (ws: Workspace): boolean =>
+  !ws.waiting && (ws.status === 'needs-feedback' || ws.status === 'needs-hands');
+
+// Rows under a waiting or done stage, children included, that are not asking for anything (a
+// permission prompt or a question still is): out of the way for "Next".
+export const outOfTheWay = (buckets: readonly StageBucket[]): Workspace[] =>
+  buckets
+    .filter((b) => b.kind === 'waiting' || b.kind === 'done')
+    .flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]))
+    .filter((ws) => !needsYou(ws));
