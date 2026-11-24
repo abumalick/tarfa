@@ -50,9 +50,10 @@ describe('defaultStage', () => {
     expect(defaultStage(DEFAULT_STAGES)).toEqual({ name: 'In progress', kind: 'active' });
     expect(defaultStage([{ name: 'Todo', kind: 'active' }, { name: 'in Progress', kind: 'active' }])?.name).toBe('in Progress');
   });
-  it('falls back to the first active stage, then the first stage', () => {
+  it('falls back to the first active stage, and is none without one', () => {
     expect(defaultStage([{ name: 'Review', kind: 'waiting' }, { name: 'Doing', kind: 'active' }])?.name).toBe('Doing');
-    expect(defaultStage([{ name: 'Review', kind: 'waiting' }, { name: 'Done', kind: 'done' }])?.name).toBe('Review');
+    expect(defaultStage([{ name: 'In progress', kind: 'waiting' }, { name: 'Doing', kind: 'active' }])?.name).toBe('Doing');
+    expect(defaultStage([{ name: 'Review', kind: 'waiting' }, { name: 'Done', kind: 'done' }])).toBeUndefined();
     expect(defaultStage([])).toBeUndefined();
   });
 });

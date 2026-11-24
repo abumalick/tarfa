@@ -50,8 +50,9 @@ export function findStage(stages: readonly ProjectStage[], name: string): Projec
   return stages.find((s) => sameName(s.name, name));
 }
 
-// The stage of a workspace nobody staged: "In progress", else the first active stage, else the first.
-// To do is for work set aside for later, so a new workspace starts in progress.
+// The stage of a workspace nobody staged: "In progress", else the first active stage; none in a
+// list with no active stage. To do is for work set aside for later, so a new workspace starts in progress.
 export function defaultStage(stages: readonly ProjectStage[]): ProjectStage | undefined {
-  return findStage(stages, 'In progress') ?? stages.find((s) => s.kind === 'active') ?? stages[0];
+  const named = findStage(stages, 'In progress');
+  return named?.kind === 'active' ? named : stages.find((s) => s.kind === 'active');
 }

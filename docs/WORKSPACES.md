@@ -173,7 +173,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   default stages instead of falling through to the next**: a broken project file must not silently
   hand the project another file's list. Parsed results are cached per file and re-read when its
   mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: To do, In progress (active), Review, Blocked (waiting), Done (done). A workspace nobody staged reads as the
-  project's default stage (`defaultStage`: "In progress", else the first active stage), derived
+  project's default stage (`defaultStage`: "In progress", else the first active stage, none without one), derived
   by `listWorkspaces` and never stored, so every workspace of an agent with stages has one; To do
   is for work set aside for later. An old manual status (review, blocked, finished) keeps
   standing for its own stage. The stage lives in the workspace's

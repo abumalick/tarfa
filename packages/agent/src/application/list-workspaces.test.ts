@@ -472,6 +472,14 @@ describe('listWorkspaces stages', () => {
     expect(byId(result, 'perch-c')?.stage).toEqual({ name: 'Todo', kind: 'active', since: 1 });
   });
 
+  it('gives no default stage to an old manual status, which stands for its own', async () => {
+    const status = { ...noStatus, get: (id: string) => (id === 'perch-a' ? ('review' as const) : ('idle' as const)) };
+    const stageConfig = { stagesFor: async () => fooStages };
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked, status, stageConfig });
+    expect(byId(result, 'perch-a')).not.toHaveProperty('stage');
+    expect(byId(result, 'perch-b')?.stage?.name).toBe('Doing');
+  });
+
   it('gives no stage without a stage config', async () => {
     const result = await listWorkspaces({ ...baseDeps, tmux, parked });
     for (const w of result) expect(w).not.toHaveProperty('stage');
