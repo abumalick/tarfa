@@ -441,8 +441,9 @@ Everything below runs from your admin account. `<user>` is the new user, `<uid>`
 
 **The user.** Give it neither `sudo` nor the `docker` group: either one can read every other
 user's files, which defeats the point. Check that your own home is closed to it as well
-(`stat -c %a ~` should say `750` or `700`; older Ubuntu installs made homes `755`). Other users
-can still see command lines in `ps`, which is why Tarfa keeps its secrets off them.
+(`stat -c %a ~` should say `750` or `700`; older Ubuntu installs made homes `755`). A closed
+home is not enough on its own: the next part keeps the users out of each other's processes and
+local ports.
 
 ```bash
 sudo adduser --disabled-password --gecos '' <user>
@@ -452,6 +453,164 @@ id <user>                     # no sudo, no docker among the groups
 
 If the user needs Docker, run it rootless and private to that user
 ([rootless mode](https://docs.docker.com/engine/security/rootless/)).
+
+**Keep the users apart.** By default every Linux user sees every other user's processes and
+full command lines, and can connect to any port another user opens on `127.0.0.1`. For an agent
+that means reading another user's secrets from `ps` and driving their browser: agent-browser's
+Chrome listens on a loopback debugging port with no access control, so whoever reaches it
+controls every site that browser is logged into. Four changes close this: steps 1 and 2 once
+per machine, steps 3 and 4 for each user they protect. They need cgroup v2 and a kernel of 5.13
+or later (Ubuntu 22.04 and newer).
+
+1. *Hide other users' processes.* Mount `/proc` with `hidepid=invisible`. Root and the members
+   of one exempt group still see everything. Polkit needs to be in it, or its rules stop
+   matching; skip that line where `getent passwd polkitd` prints nothing (polkit then runs as
+   root).
+
+   ```bash
+   sudo groupadd --system proc
+   sudo usermod -aG proc polkitd && sudo systemctl restart polkit
+   G=$(getent group proc | cut -d: -f3)
+   sudo mount -o remount,hidepid=invisible,gid=$G /proc
+   grep -q '^proc /proc ' /etc/fstab ||
+     echo "proc /proc proc defaults,hidepid=invisible,gid=$G 0 0" | sudo tee -a /etc/fstab
+   ```
+
+   A service that has to see every process (a resource monitor) gets
+   `SupplementaryGroups=proc` in a drop-in; it then sees every command line too, so keep the
+   group short. Your own admin account now sees only its own processes without `sudo`.
+
+2. *Keep systemd from listing them instead.* `systemctl status <unit>` and `loginctl
+   user-status` print a unit's processes with their command lines: PID 1 reads them as root
+   and answers over D-Bus, which `hidepid` does not stop. Deny those calls in
+   `/etc/dbus-1/system.d/hide-procs.conf` (root keeps them through systemd's own policy), then
+   reload with
+   `sudo busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig`.
+   Without `sudo`, `systemctl status` of a system unit then no longer shows its process tree,
+   yours included; `systemctl --user` is unaffected.
+
+   ```xml
+   <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+    "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+   <busconfig>
+     <policy context="default">
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Manager" send_member="GetUnitProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Service" send_member="GetProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Scope" send_member="GetProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Slice" send_member="GetProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Socket" send_member="GetProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Mount" send_member="GetProcesses"/>
+       <deny send_destination="org.freedesktop.systemd1" send_interface="org.freedesktop.systemd1.Swap" send_member="GetProcesses"/>
+     </policy>
+   </busconfig>
+   ```
+
+3. *Guard the user's loopback ports.* An nftables table resets any loopback TCP connection from
+   another uid to a socket created in that user's slice; root is let through. It covers
+   Chrome's debugging ports, dev servers and the Tarfa agent's own ports, and the user's own
+   tools are unaffected. Each guarded user needs its own table and its own mark bit
+   (`0x01000000`, `0x02000000`, …): with a shared bit, one user's table would mark the other
+   user's connections to its own ports, and that user's table would then reset them.
+
+   ```bash
+   sudo apt install nftables     # the nft command; do not enable nftables.service (below)
+   sudo mkdir -p /etc/nftables.d
+   ```
+
+   `/etc/nftables.d/uid-guard-<uid>.nft`. The second output rule covers the root
+   `tailscaled`: its operator (step 8) can make it proxy to any loopback port with `tailscale
+   serve`, and root is otherwise let through. `<published ports>` are the user's ports that
+   `tailscaled` publishes on purpose, its phone port at least (it only admits paired phones):
+
+   ```
+   table inet uid_guard_<uid>
+   delete table inet uid_guard_<uid>
+   table inet uid_guard_<uid> {
+   	chain output {
+   		type filter hook output priority filter; policy accept;
+   		oifname "lo" ct state new meta l4proto tcp meta skuid != { 0, <uid> } ct mark set ct mark | <bit>
+   		oifname "lo" ct state new meta l4proto tcp tcp dport != { <published ports> } socket cgroupv2 level 2 "system.slice/tailscaled.service" ct mark set ct mark | <bit>
+   	}
+   	chain input {
+   		type filter hook input priority filter; policy accept;
+   		meta l4proto tcp iifname "lo" ct direction original ct mark & <bit> != 0 socket cgroupv2 level 2 "user.slice/user-<uid>.slice" counter limit rate 10/minute burst 5 packets log prefix "uid-guard-<uid>: " level info
+   		meta l4proto tcp iifname "lo" ct direction original ct mark & <bit> != 0 socket cgroupv2 level 2 "user.slice/user-<uid>.slice" reject with tcp reset
+   	}
+   }
+   ```
+
+   Load it from its own unit, `/etc/systemd/system/uid-guard-<uid>-nft.service`, never from
+   `nftables.service`: that one's `/etc/nftables.conf` starts with `flush ruleset`, which also
+   wipes Tailscale's and Docker's rules.
+
+   ```ini
+   [Unit]
+   Description=nftables: keep other local uids off <user>'s loopback sockets
+   # The rule resolves the slice to an inode when it loads: load once the slice exists
+   # (user-runtime-dir@ runs in it) and before the user manager starts any listener.
+   BindsTo=user-<uid>.slice
+   After=user-runtime-dir@<uid>.service
+   Before=user@<uid>.service
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   ExecStart=/usr/sbin/nft -f /etc/nftables.d/uid-guard-<uid>.nft
+   ExecReload=/usr/sbin/nft -f /etc/nftables.d/uid-guard-<uid>.nft
+   ExecStop=-/usr/sbin/nft delete table inet uid_guard_<uid>
+
+   [Install]
+   WantedBy=user@<uid>.service
+   ```
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now uid-guard-<uid>-nft.service
+   ```
+
+   Loading it with the `log` rule alone for a few minutes first (no `reject` line) shows
+   whether some legitimate flow crosses users. Then check that the user's phone still reaches
+   its agent. A guard loaded after the user's services keeps letting in the connections opened
+   before it, which is why the unit orders itself before `user@<uid>`.
+
+   The guard follows the slice a listener was started in, not its uid. Start the user's
+   long-lived listeners (Chrome, dev servers) from its own user manager or session: one started
+   from your shell with `sudo -iu <user>` lives in your slice and is not guarded.
+
+4. *A virtual display only its owner can open.* Where the user runs headed Chrome on Xvfb (to
+   sign in to Google, say), the display is as exposed as the debugging port: anyone who opens it
+   can screenshot it and type into it. Start Xvfb with a cookie, never with `-ac`
+   (`sudo apt install xauth x11-utils`):
+
+   ```bash
+   touch ~/.Xauthority && chmod 600 ~/.Xauthority
+   xauth add :<n> . "$(mcookie)"
+   Xvfb :<n> -screen 0 1920x1080x24 -auth ~/.Xauthority -nolisten tcp -nolisten local &
+   ```
+
+   Chrome finds the cookie in `~/.Xauthority` as long as nothing sets `XAUTHORITY` elsewhere.
+
+Check it as the other user. Every check is by uid, so `sudo -u <other-user>` works, as does a
+shell in that user's own session:
+
+```bash
+sudo -u <other-user> bash -c '
+  ps -u <user> --no-headers | wc -l                  # 0
+  systemctl status user@<uid>.service 2>&1 | grep -q "Access denied" && echo denied
+  curl -s -m 3 http://127.0.0.1:<port>/; echo $?    # 7: reset (<port>: a port <user> listens on)
+  DISPLAY=:<n> xdpyinfo >/dev/null 2>&1; echo $?     # 1: refused'
+```
+
+What this does not cover:
+- An account with `sudo` or `docker` sees everything, and one in `adm` or `systemd-journal`
+  reads the system journal.
+- Any user can still list unit names and their PIDs (under `/sys/fs/cgroup`) and the
+  listening ports (`ss -ltn`), though not reach them.
+- Only TCP on loopback is guarded, not UDP, and not Unix sockets in shared folders such as
+  `/tmp`. The X socket is one of these, which is why step 4 needs the cookie.
+- A secret on a command line or in an environment variable stays readable by every process of
+  the same user, including that user's own agents, whose `ps` output lands in their
+  transcripts. Keep secrets in files only the user can read.
 
 **Memory.** With several users, cap each one's `user-<uid>.slice`, yours included, instead of the
 single `user@<uid>.service` of step 2: the slice also holds the user's SSH logins. Keep the sum
