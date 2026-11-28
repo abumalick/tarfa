@@ -165,15 +165,12 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   `unpark` take any id, and a limit would stop the owner closing from a plain shell.
   **`tarfa stage "<name>"` sets the caller's stage** (`POST /stage`, the hooks secret;
   `application/set-stage.ts`), resolving the workspace like `tarfa send`. The name must be in the
-  project's list (case-insensitive, stored with the list's spelling); an unknown one is refused
-  with the valid names. The list is `.tarfa.json` (`infrastructure/file-stage-config.ts`),
-  looked up from the workspace's fixed `projectPath`, not the pane's live cwd, then from the main
-  checkout of its git repo, because a git-ignored file is absent from a new worktree and one file
-  should cover all of them. **The first file that exists wins, and a malformed one gives the
-  default stages instead of falling through to the next**: a broken project file must not silently
-  hand the project another file's list. Parsed results are cached per file and re-read when its
-  mtime changes. A list that is empty or repeats a name (case-insensitive) is invalid too and gives the defaults. A refused name then names the invalid file (`StageConfigPort.invalidConfig`). No file: To do, In progress (active), Review, Blocked (waiting), Done (done). A workspace nobody staged reads as the
-  project's default stage (`defaultStage`: "In progress", else the first active stage, none without one), derived
+  stage list (case-insensitive, stored with the list's spelling); an unknown one is refused
+  with the valid names. **The list is the same for every project**: To do, In progress (active),
+  Review, Blocked (waiting), Done (done) (`DEFAULT_STAGES`). There is no per-project list: it
+  was more setup than the feature is worth. `StageConfigPort` still takes the project path, so one
+  could come back without touching its callers. A workspace nobody staged reads as the
+  default stage (`defaultStage`: "In progress", else the first active stage, none without one), derived
   by `listWorkspaces` and never stored, so every workspace of an agent with stages has one; To do
   is for work set aside for later. An old manual status (review, blocked, finished) keeps
   standing for its own stage. The stage lives in the workspace's

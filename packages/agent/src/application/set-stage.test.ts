@@ -9,7 +9,7 @@ const stages = [
   { name: 'Shipped', kind: 'done' as StageKind },
 ];
 
-function setup(opts: { ancestor?: boolean; invalid?: string } = {}) {
+function setup(opts: { ancestor?: boolean } = {}) {
   const sessions: TmuxSessionInfo[] = [{ name: 'perch-a', startPath: '/w/proj', command: 'claude', createdAt: 0, title: '' }];
   const tmux = {
     listSessions: async () => sessions,
@@ -25,7 +25,7 @@ function setup(opts: { ancestor?: boolean; invalid?: string } = {}) {
     tmux,
     ancestry: { isAncestor: async () => opts.ancestor ?? true },
     sessionPrefix: 'perch-',
-    stageConfig: { stagesFor, invalidConfig: async () => opts.invalid ?? null },
+    stageConfig: { stagesFor },
     status: { setStage },
     onWaitingStaged,
     onNonWaitingStaged,
@@ -44,13 +44,6 @@ describe('setStageFromCli', () => {
     expect(t.onStaged).not.toHaveBeenCalled();
   });
 
-  it("says when the project's stage file is invalid and the defaults stand in", async () => {
-    const res = await setup({ invalid: '/w/proj/.tarfa.json' }).run('Nope');
-    expect(res).toEqual({
-      result: 'refused',
-      reason: 'unknown stage "Nope"; valid stages: In progress, In review, Shipped (/w/proj/.tarfa.json is invalid; using the defaults)',
-    });
-  });
 
   it("stores a waiting stage with the list's spelling and marks the turn", async () => {
     const t = setup();

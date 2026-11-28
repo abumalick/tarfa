@@ -85,7 +85,7 @@ export interface WsServerDeps {
   hookEventLog?: HookEventLogPort;
   // What `POST /message` (tarfa send) needs. Without it the route is not served.
   messaging?: { ancestry: ProcessAncestry; delivery: MessageDelivery; log: MessageLog };
-  // The stage lists of projects (`.tarfa.json`). `POST /stage` (tarfa stage) is served with `messaging` and this.
+  // The stage list (the same for every project). `POST /stage` (tarfa stage) is served with `messaging` and this.
   stageConfig?: StageConfigPort;
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;

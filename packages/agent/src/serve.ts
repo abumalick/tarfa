@@ -1,3 +1,4 @@
+import { DEFAULT_STAGES } from '@tarfa/contracts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeVoice } from './application/claude-voice';
@@ -55,7 +56,6 @@ import { ensureUtf8Locale } from './infrastructure/ensure-utf8-locale';
 import { locateAgentEnv } from './infrastructure/agent-env-file';
 import { resolveCodexHome } from './infrastructure/codex-home';
 import { isEntrypoint, packageVersion } from './infrastructure/package-root';
-import { FileStageConfig } from './infrastructure/file-stage-config';
 import { announcedAddresses } from './application/pairing-link';
 
 const ROSTER_POLL_MS = 3000;
@@ -140,7 +140,7 @@ export async function main(): Promise<void> {
       }),
       log: new FileMessageLog(config.messageLogPath),
     },
-    stageConfig: new FileStageConfig(),
+    stageConfig: { stagesFor: async () => [...DEFAULT_STAGES] },
     workspaceLog,
     parked,
     liveSnapshot,
