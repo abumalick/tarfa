@@ -487,7 +487,10 @@ or later (Ubuntu 22.04 and newer).
    reload with
    `sudo busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig`.
    Without `sudo`, `systemctl status` of a system unit then no longer shows its process tree,
-   yours included; `systemctl --user` is unaffected.
+   yours included; `systemctl --user` is unaffected. D-Bus skips a policy file it cannot parse
+   and says so only in its journal (a `<deny>` or `<allow>` that names a `send_member` without a
+   `send_interface` or `send_path` is enough), so after every edit and reload check
+   `sudo journalctl -u dbus --since -1min | grep -i error`.
 
    ```xml
    <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
@@ -577,6 +580,18 @@ or later (Ubuntu 22.04 and newer).
    long-lived listeners (Chrome, dev servers) from its own user manager or session: one started
    from your shell with `sudo -iu <user>` lives in your slice and is not guarded.
 
+   Rootless Docker publishes a container port on every address unless it is given one
+   (`-p 127.0.0.1:8080:80`, or `"127.0.0.1:8080:80"` in compose), and the listener is a process
+   in the user's slice, so the LAN and the tailnet reach it too. Bind ports to `127.0.0.1` where
+   only the user's own tools need them. As a backstop, this rule in the same input chain refuses
+   connections from any other interface to every listener in the user's slice, Docker or not;
+   drop `tailscale0` from the set if the user should not reach them from their other devices
+   either:
+
+   ```
+   		meta l4proto tcp iifname != { "lo", "tailscale0" } ct state new socket cgroupv2 level 2 "user.slice/user-<uid>.slice" reject with tcp reset
+   ```
+
 4. *A virtual display only its owner can open.* Where the user runs headed Chrome on Xvfb (to
    sign in to Google, say), the display is as exposed as the debugging port: anyone who opens it
    can screenshot it and type into it. Start Xvfb with a cookie, never with `-ac`
@@ -606,6 +621,24 @@ What this does not cover:
   reads the system journal.
 - Any user can still list unit names and their PIDs (under `/sys/fs/cgroup`) and the
   listening ports (`ss -ltn`), though not reach them.
+- The guard covers sockets in the user's slice only. A system service or a root Docker
+  container that serves one user is reachable by every user: on its published `127.0.0.1` port,
+  straight on the container's bridge address (published or not), and through `tailscale serve`,
+  which proxies as root. Guard them in a separate table, for example
+  `/etc/nftables.d/service-guard.nft`, loaded by its own oneshot unit like step 3's (it needs no
+  slice ordering), with an output chain `type filter hook output priority filter; policy accept;`
+  holding:
+
+  ```
+  		oifname "lo" tcp dport { <service ports>, <serve ports in front of them> } meta skuid != { 0, <uid>, <service accounts that call them> } reject with tcp reset
+  		oifname { "docker0", "br-*" } meta skuid != { 0, <uid>, <service accounts that call them> } reject
+  ```
+
+  Allow the system accounts that call the service (a reverse proxy running as its own user, say),
+  and list only serve ports that front this user's services alone. `docker0` and `br-*` match
+  every root container: when containers serve different users, give each project its own named
+  bridge (`com.docker.network.bridge.name`) and list that name instead. A newly published port
+  has to be added to the list.
 - Only TCP on loopback is guarded, not UDP, and not Unix sockets in shared folders such as
   `/tmp`. The X socket is one of these, which is why step 4 needs the cookie.
 - A secret on a command line or in an environment variable stays readable by every process of
