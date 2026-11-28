@@ -167,9 +167,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   `application/set-stage.ts`), resolving the workspace like `tarfa send`. The name must be in the
   stage list (case-insensitive, stored with the list's spelling); an unknown one is refused
   with the valid names. **The list is the same for every project**: To do, In progress (active),
-  Review, Blocked (waiting), Done (done) (`DEFAULT_STAGES`). There is no per-project list: it
-  was more setup than the feature is worth. `StageConfigPort` still takes the project path, so one
-  could come back without touching its callers. A workspace nobody staged reads as the
+  Review, Blocked (waiting), Done (done) (`DEFAULT_STAGES`). There is no per-project list, on
+  purpose: the home list merges every project's workspaces under shared stage headings, which only
+  works when every project has the same stages in the same order, with the same kind for each name. A workspace nobody staged reads as the
   default stage (`defaultStage`: "In progress", else the first active stage, none without one), derived
   by `listWorkspaces` and never stored, so every workspace of an agent with stages has one; To do
   is for work set aside for later. An old manual status (review, blocked, finished) keeps
