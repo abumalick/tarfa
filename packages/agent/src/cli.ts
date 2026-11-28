@@ -240,7 +240,7 @@ Workspaces on this machine:
   peek           print the end of a workspace's screen
   wait           wait until one of the workspaces stops working
   send           send a message to another workspace
-  stage          set this workspace's stage (e.g. tarfa stage "In review")
+  stage          set this workspace's stage (e.g. tarfa stage "Review")
   unpark         reopen parked workspaces
   rename         rename a workspace (without an id: this one)
   link           print a link that opens a workspace in the app (without an id: this one)

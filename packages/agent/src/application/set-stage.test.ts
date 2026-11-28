@@ -44,7 +44,6 @@ describe('setStageFromCli', () => {
     expect(t.onStaged).not.toHaveBeenCalled();
   });
 
-
   it("stores a waiting stage with the list's spelling and marks the turn", async () => {
     const t = setup();
     expect(await t.run(' in REVIEW ')).toEqual({ result: 'set', stage: stages[1] });
