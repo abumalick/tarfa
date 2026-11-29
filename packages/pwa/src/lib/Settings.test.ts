@@ -37,8 +37,8 @@ function fakeStore(overrides: Record<string, unknown> = {}) {
     setShareLinks: vi.fn(),
     groupByProject: false,
     setGroupByProject: vi.fn(),
-    projectSpotlight: false,
-    setProjectSpotlight: vi.fn(),
+    showProjectChips: false,
+    setShowProjectChips: vi.fn(),
     languageChoice: 'auto',
     dictationKeyFocus: null as { machineId: string; provider: string } | null,
     setLanguageChoice: vi.fn(),
@@ -302,7 +302,7 @@ describe('Settings — workspace list', () => {
     const toggle = screen.getByRole('switch', { name: /project chips/i });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await fireEvent.click(toggle);
-    expect(store.setProjectSpotlight).toHaveBeenCalledWith(true);
+    expect(store.setShowProjectChips).toHaveBeenCalledWith(true);
   });
 
 });

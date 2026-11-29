@@ -227,7 +227,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   no color the phone derives one from the root's label (`core/project-colors.ts`), so every color
   math lives in one place and the label matches the filter's.
 - **Project chips are a second filter** (Settings → Project chips, off by default;
-  `core/spotlight.ts`, `SpotlightChips.svelte`). One chip per project (`project.root`'s label, so
+  `core/project-chips.ts`, `ProjectChips.svelte`). One chip per project (`project.root`'s label, so
   worktrees share one) among the top-level rows the folder filter leaves, named by that path
   relative to the workspace folder and alphabetical, so chips stay put as urgency reorders the
   list. Chips come from the folder-filtered list, not the chip-filtered one, so an unpicked

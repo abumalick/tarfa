@@ -17,7 +17,7 @@ import { checkUploadSize } from './core/upload-limit';
 import { joinBrowserSessions } from './core/browser-sessions';
 import { filterWorkspaces, folderProject, projectFolderLabel, projectLabel, type FilterMode } from './core/project-folders';
 import { projectColor } from './core/project-colors';
-import { spotlightChips, spotlightLabels, type SpotlightChip } from './core/spotlight';
+import { deriveProjectChips, chipLabels, type ProjectChip } from './core/project-chips';
 import { needsYou } from './core/stage-groups';
 import { nextWorkspace } from './core/next-workspace';
 import { BrowserStream, type BrowserStreamDeps } from './core/browser-stream';
@@ -248,8 +248,8 @@ export class TarfaStore {
   stagesView = $state(false);
   // The project chips on the home list (Settings), and the projects picked with them: a second
   // filter after the folder one. Not persisted: a reload always opens on every project.
-  projectSpotlight = $state(false);
-  spotlight = $state<readonly string[]>([]);
+  showProjectChips = $state(false);
+  pickedProjects = $state<readonly string[]>([]);
   // The language picked in Settings; 'auto' follows the phone.
   languageChoice = $state<LanguageChoice>('auto');
   // Global terminal font size (zoom), persisted via settings (loaded in start()).
@@ -485,7 +485,7 @@ export class TarfaStore {
     this.shareLinks = this.deps.settings.shareLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
-    this.projectSpotlight = this.deps.settings.projectSpotlight();
+    this.showProjectChips = this.deps.settings.showProjectChips();
     this.readAloudRate = this.deps.settings.readAloudRate();
     this.readAloudPlayer?.setRate(this.readAloudRate);
     this.audioPlayer?.setRate(this.readAloudRate);
@@ -1519,17 +1519,17 @@ export class TarfaStore {
     return workspace ? this.projectColorOf(workspace) : null;
   }
 
-  setProjectSpotlight(on: boolean): void {
-    this.projectSpotlight = on;
-    if (!on) this.spotlight = [];
-    this.deps.settings.setProjectSpotlight(on);
+  setShowProjectChips(on: boolean): void {
+    this.showProjectChips = on;
+    if (!on) this.pickedProjects = [];
+    this.deps.settings.setShowProjectChips(on);
   }
 
   // One chip per project the folder filter leaves (picked or not, so every chip stays to tap):
   // none with the switch off or with a single project, where there is nothing to pick between.
-  readonly spotlightChips: SpotlightChip[] = $derived.by(() => {
-    if (!this.projectSpotlight) return [];
-    const chips = spotlightChips(this.folderVisible, this.machines);
+  readonly projectChips: ProjectChip[] = $derived.by(() => {
+    if (!this.showProjectChips) return [];
+    const chips = deriveProjectChips(this.folderVisible, this.machines);
     return chips.length > 1 ? chips : [];
   });
 
@@ -1537,25 +1537,25 @@ export class TarfaStore {
   // Only picked projects with a chip on screen count: one that left the list hides nothing, since
   // no chip would be left to turn it off.
   private readonly chipHidden: ReadonlySet<string> = $derived.by(() => {
-    const lit = new Set(this.spotlight.filter((label) => this.spotlightChips.some((c) => c.label === label)));
-    if (lit.size === 0) return new Set<string>();
-    const labelOf = spotlightLabels(this.workspaces, this.machines);
+    const picked = new Set(this.pickedProjects.filter((label) => this.projectChips.some((c) => c.label === label)));
+    if (picked.size === 0) return new Set<string>();
+    const labelOf = chipLabels(this.workspaces, this.machines);
     return new Set(
       this.workspaces
         .filter((ws) => {
           const label = labelOf(ws);
-          return label === null || !lit.has(label);
+          return label === null || !picked.has(label);
         })
         .map((ws) => `${ws.machineId}:${ws.id}`),
     );
   });
 
-  toggleSpotlight(label: string): void {
-    this.spotlight = this.spotlight.includes(label) ? this.spotlight.filter((l) => l !== label) : [...this.spotlight, label];
+  togglePickedProject(label: string): void {
+    this.pickedProjects = this.pickedProjects.includes(label) ? this.pickedProjects.filter((l) => l !== label) : [...this.pickedProjects, label];
   }
 
-  clearSpotlight(): void {
-    this.spotlight = [];
+  clearPickedProjects(): void {
+    this.pickedProjects = [];
   }
 
   isHiddenByChips(workspace: Workspace): boolean {

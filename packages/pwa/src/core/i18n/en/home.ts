@@ -1,8 +1,8 @@
 export const home = {
-  spotlight: (project: string) => `Show ${project}`,
-  spotlightGroup: 'Show projects',
-  spotlightAll: 'All',
-  spotlightAllLabel: 'Show all projects',
+  showProject: (project: string) => `Show ${project}`,
+  projectChipsGroup: 'Show projects',
+  allProjects: 'All',
+  allProjectsLabel: 'Show all projects',
   hiddenNeedYou: (n: number) => `${n} hidden ${n === 1 ? 'needs' : 'need'} you`,
   agentAddress: 'Address other Claude sessions message this one by',
   copiedId: (id: string) => `Copied ${id}`,

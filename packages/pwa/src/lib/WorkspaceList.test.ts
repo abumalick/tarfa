@@ -63,10 +63,10 @@ function fakeStore(
     stagesView: false,
     projectColorOf: (_ws: unknown): string | null => null,
     folderColor: (_key: string): string | null => null,
-    spotlightChips: [] as { label: string; color: string }[],
-    spotlight: [] as string[],
-    toggleSpotlight: vi.fn(),
-    clearSpotlight: vi.fn(),
+    projectChips: [] as { label: string; color: string }[],
+    pickedProjects: [] as string[],
+    togglePickedProject: vi.fn(),
+    clearPickedProjects: vi.fn(),
     isHiddenByChips: (_ws: unknown) => false,
     hiddenNeedingYou: 0,
     collapsedStages: new SvelteSet<string>(),
@@ -754,18 +754,18 @@ describe('WorkspaceList project chips', () => {
   ];
 
   it('shows a chip per project by its relative path, pressed when picked, and toggles it on a tap', async () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/web'] };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: chips, pickedProjects: ['foo/web'] };
     render(WorkspaceList, { props: { store: store as never } });
     const api = screen.getByRole('button', { name: 'Show foo/api' });
     expect(api.textContent?.trim()).toBe('foo/api');
     expect(api.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Show foo/web' }).getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(api);
-    expect(store.toggleSpotlight).toHaveBeenCalledWith('foo/api');
+    expect(store.togglePickedProject).toHaveBeenCalledWith('foo/api');
   });
 
   it('leads with an All chip, pressed while nothing is picked', () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['bar/gone'] };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: chips, pickedProjects: ['bar/gone'] };
     const { container } = render(WorkspaceList, { props: { store: store as never } });
     const all = screen.getByRole('button', { name: 'Show all projects' });
     expect(all.getAttribute('aria-pressed')).toBe('true');
@@ -773,31 +773,31 @@ describe('WorkspaceList project chips', () => {
   });
 
   it('shows every project again from the All chip', async () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/api', 'foo/web'] };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: chips, pickedProjects: ['foo/api', 'foo/web'] };
     render(WorkspaceList, { props: { store: store as never } });
     const all = screen.getByRole('button', { name: 'Show all projects' });
     expect(all.getAttribute('aria-pressed')).toBe('false');
     await fireEvent.click(all);
-    expect(store.clearSpotlight).toHaveBeenCalled();
+    expect(store.clearPickedProjects).toHaveBeenCalled();
   });
 
   it('shows no chips for a single project', () => {
-    const store = { ...fakeStore([at('a1', 'foo/api')]), spotlightChips: chips.slice(0, 1) };
+    const store = { ...fakeStore([at('a1', 'foo/api')]), projectChips: chips.slice(0, 1) };
     render(WorkspaceList, { props: { store: store as never } });
     expect(screen.queryByRole('button', { name: /^Show/ })).toBeNull();
   });
 
   it('hides the rows the chips leave out', () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/api'], isHiddenByChips: (w: { id: string }) => w.id === 'w1' };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: chips, pickedProjects: ['foo/api'], isHiddenByChips: (w: { id: string }) => w.id === 'w1' };
     const { container } = render(WorkspaceList, { props: { store: store as never } });
     expect([...container.querySelectorAll('.row')].map((r) => r.querySelector('.name')?.textContent?.trim())).toEqual(['a1']);
   });
 
   it('says how many hidden workspaces need you, and shows them all on a tap', async () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web', { status: 'needs-feedback' })]), spotlightChips: chips, spotlight: ['foo/api'], isHiddenByChips: (w: { id: string }) => w.id === 'w1', hiddenNeedingYou: 1 };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web', { status: 'needs-feedback' })]), projectChips: chips, pickedProjects: ['foo/api'], isHiddenByChips: (w: { id: string }) => w.id === 'w1', hiddenNeedingYou: 1 };
     render(WorkspaceList, { props: { store: store as never } });
     await fireEvent.click(screen.getByRole('button', { name: '1 hidden needs you' }));
-    expect(store.clearSpotlight).toHaveBeenCalled();
+    expect(store.clearPickedProjects).toHaveBeenCalled();
   });
 });
 

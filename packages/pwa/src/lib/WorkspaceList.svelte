@@ -7,7 +7,7 @@
   import { imageMediaType, type Workspace } from '@tarfa/contracts';
   import type { TarfaStore } from '../store.svelte';
   import ProjectFilterSelect from './ProjectFilterSelect.svelte';
-  import SpotlightChips from './SpotlightChips.svelte';
+  import ProjectChips from './ProjectChips.svelte';
   import MachineLoad from './MachineLoad.svelte';
   import LegalLinks from './LegalLinks.svelte';
   import UpdateBar from './UpdateBar.svelte';
@@ -444,9 +444,9 @@
     total={store.workspaces.length}
     colorOf={(key) => store.folderColor(key)}
   />
-  <SpotlightChips chips={store.spotlightChips} spotlight={store.spotlight} ontoggle={(label) => store.toggleSpotlight(label)} onclear={() => store.clearSpotlight()} />
+  <ProjectChips chips={store.projectChips} picked={store.pickedProjects} ontoggle={(label) => store.togglePickedProject(label)} onclear={() => store.clearPickedProjects()} />
   {#if store.hiddenNeedingYou > 0}
-    <button type="button" class="hidden-need-you" onclick={() => store.clearSpotlight()}>
+    <button type="button" class="hidden-need-you" onclick={() => store.clearPickedProjects()}>
       {msg().home.hiddenNeedYou(store.hiddenNeedingYou)}
     </button>
   {/if}

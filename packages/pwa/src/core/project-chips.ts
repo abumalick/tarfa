@@ -4,14 +4,14 @@ import { projectLabel } from './project-folders';
 import { nestingParents } from './nest-workspaces';
 import { projectColor } from './project-colors';
 
-export interface SpotlightChip {
+export interface ProjectChip {
   label: string;
   color: string;
 }
 
-// The project a row lights with: its own, or its orchestrator's for a nested child, so a child
+// The project a row is filed under for the chips: its own, or its orchestrator's for a nested child, so a child
 // working elsewhere stays with the parent it reports to. Null from an agent that sends no project.
-export function spotlightLabels(
+export function chipLabels(
   workspaces: readonly Workspace[],
   machines: readonly MachineConfig[],
 ): (ws: Workspace) => string | null {
@@ -19,10 +19,10 @@ export function spotlightLabels(
   return (ws) => projectLabel(machines, nestingParent(ws) ?? ws);
 }
 
-// One chip per project a row can light with (top-level rows: a child rides with its
+// One chip per project a row can be filed under (top-level rows: a child rides with its
 // orchestrator), named by its path relative to the workspace folder and alphabetical, so chips
 // stay put as urgency reorders the rows.
-export function spotlightChips(workspaces: readonly Workspace[], machines: readonly MachineConfig[]): SpotlightChip[] {
+export function deriveProjectChips(workspaces: readonly Workspace[], machines: readonly MachineConfig[]): ProjectChip[] {
   const nestingParent = nestingParents(workspaces);
   const projects = new Map<string, Workspace>();
   for (const ws of workspaces) {

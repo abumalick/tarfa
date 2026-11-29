@@ -38,14 +38,14 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(storage).fileWrap()).toBe(true);
   });
 
-  it('persists the project spotlight, off by default', () => {
+  it('persists the project chips switch, off by default', () => {
     const storage = memStorage();
     const store = new SettingsStore(storage);
-    expect(store.projectSpotlight()).toBe(false);
-    store.setProjectSpotlight(true);
-    expect(new SettingsStore(storage).projectSpotlight()).toBe(true);
-    store.setProjectSpotlight(false);
-    expect(new SettingsStore(storage).projectSpotlight()).toBe(false);
+    expect(store.showProjectChips()).toBe(false);
+    store.setShowProjectChips(true);
+    expect(new SettingsStore(storage).showProjectChips()).toBe(true);
+    store.setShowProjectChips(false);
+    expect(new SettingsStore(storage).showProjectChips()).toBe(false);
   });
 
   it('persists the stages view, off by default', () => {

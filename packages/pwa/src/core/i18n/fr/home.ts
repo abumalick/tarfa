@@ -3,10 +3,10 @@ import type { Messages } from '../en';
 const plural = (n: number, one: string, many: string) => (n <= 1 ? one : many);
 
 export const home: Messages['home'] = {
-  spotlight: (project) => `Afficher ${project}`,
-  spotlightGroup: 'Afficher des projets',
-  spotlightAll: 'Tous',
-  spotlightAllLabel: 'Afficher tous les projets',
+  showProject: (project) => `Afficher ${project}`,
+  projectChipsGroup: 'Afficher des projets',
+  allProjects: 'Tous',
+  allProjectsLabel: 'Afficher tous les projets',
   hiddenNeedYou: (n) => plural(n, `${n} espace masqué vous attend`, `${n} espaces masqués vous attendent`),
   agentAddress: 'Adresse par laquelle les autres sessions Claude écrivent à celle-ci',
   copiedId: (id: string) => `${id} copié`,

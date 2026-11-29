@@ -3310,7 +3310,7 @@ describe('TarfaStore project colors', () => {
   });
 });
 
-describe('TarfaStore project spotlight', () => {
+describe('TarfaStore project chips', () => {
   const machine = { ...mac, defaultPath: '/home/u/workspace' };
   const row = (id: string, folder: string | null, over: Record<string, unknown> = {}) => ({
     machineId: 'mac', id, name: id, projectPath: `/home/u/workspace/${folder ?? 'plain'}`, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle',
@@ -3329,116 +3329,116 @@ describe('TarfaStore project spotlight', () => {
 
   it('hides nothing until the switch is on, and persists the switch', () => {
     const { store, byId, storage } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
-    store.toggleSpotlight('foo/a');
+    store.togglePickedProject('foo/a');
     expect(store.isHiddenByChips(byId('b'))).toBe(false);
-    store.setProjectSpotlight(true);
+    store.setShowProjectChips(true);
     expect(storage.read('tarfa.projectSpotlight')).toBe('1');
-    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
+    expect(store.projectChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
   });
 
   it('hides every other project, and a row from an agent with no project, until tapped again', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
     expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, true, true]);
-    store.toggleSpotlight('foo/a');
+    store.togglePickedProject('foo/a');
     expect(store.isHiddenByChips(byId('b'))).toBe(false);
   });
 
   it('lights several projects at once, and untaps one alone', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
-    store.toggleSpotlight('foo/b');
-    expect(store.spotlight).toEqual(['foo/a', 'foo/b']);
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
+    store.togglePickedProject('foo/b');
+    expect(store.pickedProjects).toEqual(['foo/a', 'foo/b']);
     expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, false, true]);
-    store.toggleSpotlight('foo/a');
+    store.togglePickedProject('foo/a');
     expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b'))]).toEqual([true, false]);
   });
 
   it('shows only the pinned projects, keeping a chip for every project', () => {
     const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
-    store.toggleSpotlight('foo/c');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
+    store.togglePickedProject('foo/c');
     expect(store.visibleWorkspaces.map((w) => w.id)).toEqual(['a', 'c']);
-    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b', 'foo/c']);
+    expect(store.projectChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b', 'foo/c']);
   });
 
   it('steps Next through the pinned projects only', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/a', { projectPath: '/home/u/workspace/foo/a/.worktrees/x' })]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
     store.open(byId('a'));
     expect(store.nextWorkspace?.id).toBe('c');
   });
 
   it('counts the hidden workspaces that need you', () => {
     const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b', { status: 'needs-feedback' }), row('c', null, { status: 'needs-hands' }), row('d', 'foo/b')]);
-    store.setProjectSpotlight(true);
+    store.setShowProjectChips(true);
     expect(store.hiddenNeedingYou).toBe(0);
-    store.toggleSpotlight('foo/a');
+    store.togglePickedProject('foo/a');
     expect(store.hiddenNeedingYou).toBe(2);
   });
 
-  it('clears every spotlight in one go', () => {
+  it('clears every pick in one go', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
-    store.toggleSpotlight('foo/b');
-    store.clearSpotlight();
-    expect(store.spotlight).toEqual([]);
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
+    store.togglePickedProject('foo/b');
+    store.clearPickedProjects();
+    expect(store.pickedProjects).toEqual([]);
     expect(store.isHiddenByChips(byId('c'))).toBe(false);
   });
 
-  it('keeps lighting the spotlit projects still listed when one leaves', () => {
+  it('keeps showing the picked projects still listed when one leaves', () => {
     const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
-    store.toggleSpotlight('foo/b');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
+    store.togglePickedProject('foo/b');
     deliver([row('b', 'foo/b'), row('c', 'foo/c')]);
     expect([store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, true]);
   });
 
-  it('stops hiding once the spotlit project leaves the list', () => {
+  it('stops hiding once the picked project leaves the list', () => {
     const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
     deliver([row('b', 'foo/b')]);
     expect(store.isHiddenByChips(byId('b'))).toBe(false);
   });
 
   it('stops hiding once a single project is left, since no chip is shown to clear it', () => {
     const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
     deliver([row('a', 'foo/a'), row('c', null)]);
-    expect(store.spotlightChips).toEqual([]);
+    expect(store.projectChips).toEqual([]);
     expect(store.isHiddenByChips(byId('c'))).toBe(false);
   });
 
-  it('offers chips for the projects the filter leaves, and ignores a spotlight it filters out', () => {
+  it('offers chips for the projects the filter leaves, and ignores a pick it filters out', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('x', 'bar/x')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('bar/x');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('bar/x');
     store.setFolderFilter(['foo']);
-    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
+    expect(store.projectChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
     expect(store.isHiddenByChips(byId('a'))).toBe(false);
   });
 
-  it('clears the spotlight when the switch goes off', () => {
+  it('clears the pick when the switch goes off', () => {
     const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('foo/a');
-    store.setProjectSpotlight(false);
-    store.setProjectSpotlight(true);
-    expect(store.spotlight).toEqual([]);
+    store.setShowProjectChips(true);
+    store.togglePickedProject('foo/a');
+    store.setShowProjectChips(false);
+    store.setShowProjectChips(true);
+    expect(store.pickedProjects).toEqual([]);
   });
 
   it("lights a child with its orchestrator's project", () => {
     const { store, byId } = listed([row('p', 'tool'), row('c', 'foo/web', { parentId: 'p' }), row('x', 'foo/x')]);
-    store.setProjectSpotlight(true);
-    store.toggleSpotlight('tool');
+    store.setShowProjectChips(true);
+    store.togglePickedProject('tool');
     expect([store.isHiddenByChips(byId('c')), store.isHiddenByChips(byId('x'))]).toEqual([false, true]);
   });
 });

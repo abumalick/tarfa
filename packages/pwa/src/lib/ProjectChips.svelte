@@ -1,28 +1,28 @@
 <script lang="ts">
-  import type { SpotlightChip } from '../core/spotlight';
+  import type { ProjectChip } from '../core/project-chips';
   import { msg } from '../i18n.svelte';
 
   let {
     chips,
-    spotlight,
+    picked,
     ontoggle,
     onclear,
-  }: { chips: SpotlightChip[]; spotlight: readonly string[]; ontoggle: (label: string) => void; onclear: () => void } = $props();
+  }: { chips: ProjectChip[]; picked: readonly string[]; ontoggle: (label: string) => void; onclear: () => void } = $props();
 
-  const anyPicked = $derived(chips.some((c) => spotlight.includes(c.label)));
+  const anyPicked = $derived(chips.some((c) => picked.includes(c.label)));
 </script>
 
 {#if chips.length > 1}
-  <div class="chips" role="group" aria-label={msg().home.spotlightGroup}>
-    <button type="button" class="chip" aria-pressed={!anyPicked} aria-label={msg().home.spotlightAllLabel} onclick={onclear}>
-      {msg().home.spotlightAll}
+  <div class="chips" role="group" aria-label={msg().home.projectChipsGroup}>
+    <button type="button" class="chip" aria-pressed={!anyPicked} aria-label={msg().home.allProjectsLabel} onclick={onclear}>
+      {msg().home.allProjects}
     </button>
     {#each chips as chip (chip.label)}
       <button
         type="button"
         class="chip"
-        aria-pressed={spotlight.includes(chip.label)}
-        aria-label={msg().home.spotlight(chip.label)}
+        aria-pressed={picked.includes(chip.label)}
+        aria-label={msg().home.showProject(chip.label)}
         style:--project={chip.color}
         onclick={() => ontoggle(chip.label)}
       >

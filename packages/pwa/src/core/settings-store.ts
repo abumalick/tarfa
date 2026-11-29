@@ -44,7 +44,7 @@ const TERMINAL_FONT_SIZE_KEY = 'tarfa.terminalFontSize';
 const SHARE_LINKS_KEY = 'tarfa.shareLinks';
 const GROUP_BY_PROJECT_KEY = 'tarfa.groupByProject';
 const STAGES_VIEW_KEY = 'tarfa.stagesView';
-const PROJECT_SPOTLIGHT_KEY = 'tarfa.projectSpotlight';
+const PROJECT_CHIPS_KEY = 'tarfa.projectSpotlight';
 const READ_ALOUD_RATE_KEY = 'tarfa.readAloudRate';
 const READ_ALOUD_VOICE_KEY = 'tarfa.readAloudVoice';
 const LANGUAGE_KEY = 'tarfa.language';
@@ -208,13 +208,14 @@ export class SettingsStore {
     this.storage.write(GROUP_BY_PROJECT_KEY, on ? '1' : '0');
   }
 
-  // Project chips on the home list that spotlight one project. Off unless set.
-  projectSpotlight(): boolean {
-    return this.storage.read(PROJECT_SPOTLIGHT_KEY) === '1';
+  // Project chips on the home list, a second filter by project. Off unless set. The key keeps
+  // the feature's first name so a switch already on stays on.
+  showProjectChips(): boolean {
+    return this.storage.read(PROJECT_CHIPS_KEY) === '1';
   }
 
-  setProjectSpotlight(on: boolean): void {
-    this.storage.write(PROJECT_SPOTLIGHT_KEY, on ? '1' : '0');
+  setShowProjectChips(on: boolean): void {
+    this.storage.write(PROJECT_CHIPS_KEY, on ? '1' : '0');
   }
 
   // Workspace stages in the home list and the status picker (being tried out). Off unless set.
