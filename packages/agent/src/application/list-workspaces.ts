@@ -1,10 +1,11 @@
-import { defaultStage, type ProjectStage, type Workspace, type WorkspaceStage } from '@tarfa/contracts';
+import { defaultStage, type ProjectStage, type Workspace, type WorkspaceProject, type WorkspaceStage } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { RepoRemotePort } from '../ports/repo-remote-port';
 import type { ParkedStorePort, ParkedWorkspace } from '../ports/parked-store-port';
 import type { ClaudeSessionsPort } from '../ports/claude-sessions-port';
 import type { StageConfigPort } from '../ports/stage-config-port';
+import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import { deriveWorkspaceName } from './derive-workspace-name';
 
 export interface ListWorkspacesDeps {
@@ -29,6 +30,8 @@ export interface ListWorkspacesDeps {
   // Optional for the same reason. Each workspace carries its project's stage list, so the phone
   // can offer the picker; without it no `stages` are listed.
   stageConfig?: Pick<StageConfigPort, 'stagesFor'>;
+  // Optional for the same reason. Each workspace carries its project (root and declared color).
+  projectIdentity?: Pick<ProjectIdentityPort, 'identify'>;
 }
 
 export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspace[]> {
@@ -37,7 +40,9 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
   // Read once per listing rather than per workspace: one registry read covers them all.
   const addresses = (await deps.claudeSessions?.addressesByTmuxSession()) ?? {};
   const parkedIds = new Set(parked.map((p) => p.id));
-  const stagesByPath = await stagesOfProjects(deps.stageConfig, [...sessions.map((s) => s.startPath), ...parked.map((p) => p.projectPath)]);
+  const paths = [...sessions.map((s) => s.startPath), ...parked.map((p) => p.projectPath)];
+  const stagesByPath = await stagesOfProjects(deps.stageConfig, paths);
+  const projectsByPath = await projectsOf(deps.projectIdentity, paths);
   const live = await Promise.all(
     sessions
       // A parked record shadows a live session of the same id. The only way that collision
@@ -78,6 +83,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
           ...(stage ? { stage } : {}),
           ...(stages ? { stages } : {}),
           ...(waiting ? { waiting: true as const } : {}),
+          ...withProject(projectsByPath, s.startPath),
         };
       }),
   );
@@ -86,7 +92,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
     ...parked.map((p) => {
       const stages = stagesByPath.get(p.projectPath);
       const stage = deps.status.getStage?.(p.id) ?? unstaged(stages, p.createdAt);
-      return { ...toWorkspace(p, deps.machineId), ...(stage ? { stage } : {}), ...(stages ? { stages } : {}) };
+      return { ...toWorkspace(p, deps.machineId), ...(stage ? { stage } : {}), ...(stages ? { stages } : {}), ...withProject(projectsByPath, p.projectPath) };
     }),
   ];
 }
@@ -104,6 +110,19 @@ async function stagesOfProjects(
   if (!stageConfig) return new Map();
   return new Map(await Promise.all([...new Set(paths)].map(async (path) => [path, await stageConfig.stagesFor(path)] as const)));
 }
+
+async function projectsOf(
+  projectIdentity: ListWorkspacesDeps['projectIdentity'],
+  paths: string[],
+): Promise<Map<string, WorkspaceProject>> {
+  if (!projectIdentity) return new Map();
+  return new Map(await Promise.all([...new Set(paths)].map(async (path) => [path, await projectIdentity.identify(path)] as const)));
+}
+
+const withProject = (projects: Map<string, WorkspaceProject>, path: string) => {
+  const project = projects.get(path);
+  return project ? { project } : {};
+};
 
 function toWorkspace(parked: ParkedWorkspace, machineId: string): Workspace {
   return {

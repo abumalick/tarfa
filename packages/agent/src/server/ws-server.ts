@@ -46,6 +46,7 @@ import { sessionOfCodexThread } from '../application/agent-message';
 import { sendMessage } from '../application/send-message';
 import { setStageFromCli } from '../application/set-stage';
 import type { StageConfigPort } from '../ports/stage-config-port';
+import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import type { MessageDelivery } from '../ports/message-delivery-port';
 import type { MessageLog } from '../ports/message-log-port';
 import type { ProcessAncestry } from '../ports/process-ancestry-port';
@@ -87,6 +88,7 @@ export interface WsServerDeps {
   messaging?: { ancestry: ProcessAncestry; delivery: MessageDelivery; log: MessageLog };
   // The stage list (the same for every project). `POST /stage` (tarfa stage) is served with `messaging` and this.
   stageConfig?: StageConfigPort;
+  projectIdentity?: ProjectIdentityPort;
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
@@ -308,7 +310,11 @@ export class WsServer {
   // A socket a phone opened on the phone port, served only through the end-to-end Noise session
   // keyed by the agent's static X25519 key.
   acceptPhoneSocket(socket: FrameSocket, staticPrivate: Uint8Array, options: NoiseClientConnectionOptions): void {
-    const features = this.deps.stageConfig ? { features: [...(options.features ?? FEATURES), AGENT_FEATURES.stages] } : {};
+    const extra = [
+      ...(this.deps.stageConfig ? [AGENT_FEATURES.stages] : []),
+      ...(this.deps.projectIdentity ? [AGENT_FEATURES.projectColors] : []),
+    ];
+    const features = extra.length > 0 ? { features: [...(options.features ?? FEATURES), ...extra] } : {};
     const conn = new NoiseClientConnection(socket, staticPrivate, { ...options, ...features });
     this.phoneClients.add(conn);
     conn.onClose(() => this.phoneClients.delete(conn));
@@ -771,6 +777,7 @@ export class WsServer {
         parked: this.deps.parked,
         messagedLast: this.messagedLast,
         stageConfig: this.deps.stageConfig,
+        projectIdentity: this.deps.projectIdentity,
       });
     } catch {
       return;
@@ -858,6 +865,7 @@ export class WsServer {
         parked: this.deps.parked,
         messagedLast: this.messagedLast,
         stageConfig: this.deps.stageConfig,
+        projectIdentity: this.deps.projectIdentity,
       });
     } catch {
       return;

@@ -403,6 +403,20 @@ describe('workspaceSchema', () => {
     expect(parsed).toEqual(sampleWorkspace);
   });
 
+  it('keeps the project root and its declared color on the wire', () => {
+    const colored = { ...sampleWorkspace, project: { root: '/h/w/acme', color: '#1c805a', source: 'project' as const } };
+    expect(workspaceSchema.parse(colored)).toEqual(colored);
+  });
+
+  it('drops a malformed project without failing the workspace', () => {
+    expect(workspaceSchema.parse({ ...sampleWorkspace, project: { root: 3 } })).toEqual(sampleWorkspace);
+  });
+
+  it('drops a project color that is not #RRGGBB, keeping the root', () => {
+    const parsed = workspaceSchema.parse({ ...sampleWorkspace, project: { root: '/x', color: 'red', source: 'project' } });
+    expect(parsed.project).toEqual({ root: '/x', source: 'project' });
+  });
+
   it('rejects an invalid status', () => {
     expect(() => workspaceSchema.parse({ ...sampleWorkspace, status: 'busy' })).toThrow();
   });

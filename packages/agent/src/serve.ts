@@ -55,6 +55,7 @@ import { assertPrivateFiles, securePrivateDir } from './infrastructure/private-d
 import { ensureUtf8Locale } from './infrastructure/ensure-utf8-locale';
 import { locateAgentEnv } from './infrastructure/agent-env-file';
 import { resolveCodexHome } from './infrastructure/codex-home';
+import { FileProjectIdentity } from './infrastructure/file-project-identity';
 import { isEntrypoint, packageVersion } from './infrastructure/package-root';
 import { announcedAddresses } from './application/pairing-link';
 
@@ -141,6 +142,7 @@ export async function main(): Promise<void> {
       log: new FileMessageLog(config.messageLogPath),
     },
     stageConfig: { stagesFor: async () => [...DEFAULT_STAGES] },
+    projectIdentity: new FileProjectIdentity(config.defaultPath ?? homedir(), (file, problem) => process.stderr.write(`tarfa agent: ignoring ${file}: ${problem}\n`)),
     workspaceLog,
     parked,
     liveSnapshot,

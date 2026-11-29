@@ -480,6 +480,26 @@ describe('listWorkspaces stages', () => {
     expect(byId(result, 'perch-b')?.stage?.name).toBe('Doing');
   });
 
+  it('stamps each live and parked workspace with its project, identifying each path once', async () => {
+    const asked: string[] = [];
+    const projectIdentity = {
+      identify: async (path: string) => {
+        asked.push(path);
+        return path === '/w/foo' ? { root: '/w/foo', color: '#1c805a', source: 'project' as const } : { root: '/w' };
+      },
+    };
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked, projectIdentity });
+    expect(byId(result, 'perch-a')?.project).toEqual({ root: '/w/foo', color: '#1c805a', source: 'project' });
+    expect(byId(result, 'perch-c')?.project).toEqual({ root: '/w' });
+    expect(byId(result, 'perch-p')?.project).toEqual({ root: '/w' });
+    expect(asked.sort()).toEqual(['/w/bar', '/w/foo']);
+  });
+
+  it('lists no project without a project identity', async () => {
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked });
+    for (const w of result) expect(w).not.toHaveProperty('project');
+  });
+
   it('gives no stage without a stage config', async () => {
     const result = await listWorkspaces({ ...baseDeps, tmux, parked });
     for (const w of result) expect(w).not.toHaveProperty('stage');

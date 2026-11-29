@@ -2638,7 +2638,7 @@ describe('WsServer lost-workspace tracking', () => {
 });
 
 describe('WsServer POST /stage', () => {
-  async function stageServer(opts: { stageConfig?: boolean; program?: { current: { state: string; changedAt: number } } } = {}) {
+  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; program?: { current: { state: string; changedAt: number } } } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'perch-stage-'));
     dirs.push(home);
     const tmux: TmuxPort = {
@@ -2678,6 +2678,7 @@ describe('WsServer POST /stage', () => {
               },
             },
           }),
+      ...(opts.projectIdentity === false ? {} : { projectIdentity: { identify: async (root: string) => ({ root }) } }),
     });
     await server.start();
     const port = server.address().port;
@@ -2854,7 +2855,7 @@ describe('WsServer POST /stage', () => {
   });
 
   it('names stages among the features of a phone session only with a stage config', async () => {
-    const features = async (opts: { stageConfig?: boolean }) => {
+    const features = async (opts: { stageConfig?: boolean; projectIdentity?: boolean }) => {
       await stageServer(opts);
       const keys = generateAgentKeys();
       const known = generateDeviceKeys();
@@ -2879,6 +2880,8 @@ describe('WsServer POST /stage', () => {
     };
     expect(await features({})).toContain('stages');
     expect(await features({ stageConfig: false })).not.toContain('stages');
+    expect(await features({})).toContain('projectColors');
+    expect(await features({ projectIdentity: false })).not.toContain('projectColors');
   });
 
   it('401 without the secret, 400 for a malformed body, 404 without a stage config', async () => {

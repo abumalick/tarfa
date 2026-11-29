@@ -208,6 +208,21 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   **tmux listing no session at all on the first look is an error, not `gone`:** tmux says
   `error connecting to` for a socket a Codex sandbox blocks too, which `isNoServer` reads as no
   server, and every child would read as gone.
+- **Project colors: the agent finds the project, the phone picks the color.** Each listed
+  workspace carries `project: { root, color?, source? }` (`FileProjectIdentity`, feature
+  `projectColors`). `root` is the main checkout of the workspace's repo, found from the
+  filesystem with no git process (`.git` dir, or a `.git` file's `gitdir` and `commondir`; no
+  `commondir` means a submodule, its own project), after `realpath`, so worktrees, subfolders
+  and a checkout reached through a symlink are one project. The base (`TARFA_DEFAULT_PATH`, else
+  home) bounds it: a repo at or above the base would make every folder one project, so the folder
+  itself is used then. `color` comes from `.tarfa.json` (`{ "color": "#RRGGBB" }`) at the root
+  (`project`), else the nearest one above it up to the base, never higher (`company`). **The agent
+  never writes the file**: a file appearing in every repo would dirty checkouts and two machines
+  would disagree; `tarfa color [<#RRGGBB>] [--company]` shows or writes it, and `--company`
+  refuses the base itself, which would color every project. An untracked `.tarfa.json` in a main
+  checkout blocks clean-tree checks (`deploy/land.sh`, `deploy/pwa-deploy.sh`), so commit it. With
+  no color the phone derives one from the root's label (`core/project-colors.ts`), so every color
+  math lives in one place and the label matches the filter's.
 - **Workspace links open the app on one workspace** (`tarfa link [<id>] [--pwa <origin>]`, for a
   session to hand the owner in its terminal or a chat message). The link is
   `<TARFA_PWA_ORIGIN>/#open?k=<agent key>&w=<workspace id>` (`workspaceLink` in contracts): the

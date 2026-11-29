@@ -51,6 +51,17 @@ export interface Workspace {
   // waiting stage (the agent's durable `stagedLast` mark): the turn ended waiting on someone
   // outside, not on the user. The PWA reads "Waiting" and keeps the row out of Needs you.
   waiting?: true;
+  // The project this workspace belongs to. Absent from an agent without `projectColors`.
+  project?: WorkspaceProject;
+}
+
+// `root` is the main checkout of the workspace's git repo (absolute), so a repo's worktrees and
+// subfolders share it. `color` is what a `.tarfa.json` declared, in the root (`project`) or in a
+// folder above it (`company`); with none, the phone derives a color from the root's label.
+export interface WorkspaceProject {
+  root: string;
+  color?: string;
+  source?: 'project' | 'company';
 }
 
 export interface Machine {

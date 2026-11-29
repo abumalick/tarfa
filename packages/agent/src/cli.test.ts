@@ -92,7 +92,7 @@ describe('tarfa --help', () => {
   it('lists every command with no agent.env, for a bare tarfa, --help, -h and help', async () => {
     for (const argv of [[], ['--help'], ['-h'], ['help']]) {
       const help = await run(argv, {}, '/nonexistent');
-      for (const command of ['setup', 'pair', 'update', 'apply', 'devices', 'dictation-key', 'install-hooks', 'serve', 'ls', 'spawn', 'peek', 'wait', 'send', 'unpark', 'rename', 'link', 'close']) {
+      for (const command of ['setup', 'pair', 'update', 'apply', 'devices', 'dictation-key', 'install-hooks', 'serve', 'ls', 'spawn', 'peek', 'wait', 'send', 'unpark', 'rename', 'link', 'close', 'color']) {
         expect(help).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
       }
     }
@@ -1627,5 +1627,52 @@ describe('tarfa dictation-key', () => {
     await writeFile(path, '{"openrouter":', { mode: 0o600 });
     await expect(run(['dictation-key', 'set', 'elevenlabs'], env, home, secret('sk_testkey1testkey1testkey1testkey1testkey1'))).rejects.toThrow(`${path} is malformed`);
     expect(await readFile(path, 'utf8')).toBe('{"openrouter":');
+  });
+});
+
+describe('tarfa color', () => {
+  async function workspaceDir() {
+    const base = await realpath(await mkdtemp(join(tmpdir(), 'tarfa-color-')));
+    tmpDirs.push(base);
+    await mkdir(join(base, 'acme-org', 'acme', '.git'), { recursive: true });
+    await mkdir(join(base, 'acme-org', 'acme', 'pkg'), { recursive: true });
+    const color = (argv: string[], cwd = join(base, 'acme-org', 'acme', 'pkg')) =>
+      run(['color', ...argv], { TARFA_DEFAULT_PATH: base }, base, { cwd });
+    return { base, root: join(base, 'acme-org', 'acme'), color };
+  }
+
+  it('says when no file sets a color', async () => {
+    const { color } = await workspaceDir();
+    expect(await color([])).toBe('none: the app picks one from the project name');
+  });
+
+  it("prints the project's color and where it comes from", async () => {
+    const { base, root, color } = await workspaceDir();
+    await writeFile(join(base, 'acme-org', '.tarfa.json'), '{"color":"#0175C2"}');
+    expect(await color([])).toBe(`#0175c2 (company, ${join(base, 'acme-org', '.tarfa.json')})`);
+    await writeFile(join(root, '.tarfa.json'), '{"color":"#1c805a"}');
+    expect(await color([])).toBe(`#1c805a (project, ${join(root, '.tarfa.json')})`);
+  });
+
+  it("writes the color at the project root, keeping the file's other keys", async () => {
+    const { root, color } = await workspaceDir();
+    await writeFile(join(root, '.tarfa.json'), '{"x":1}');
+    expect(await color(['#1C805A'])).toBe(`set #1c805a in ${join(root, '.tarfa.json')} — commit it: an untracked file blocks clean-tree checks`);
+    expect(JSON.parse(await readFile(join(root, '.tarfa.json'), 'utf8'))).toEqual({ x: 1, color: '#1c805a' });
+  });
+
+  it("writes a company color in the project's parent folder, never in the base", async () => {
+    const { base, color } = await workspaceDir();
+    await color(['#0175c2', '--company']);
+    expect(JSON.parse(await readFile(join(base, 'acme-org', '.tarfa.json'), 'utf8'))).toEqual({ color: '#0175c2' });
+    await mkdir(join(base, 'solo', '.git'), { recursive: true });
+    await expect(color(['#0175c2', '--company'], join(base, 'solo'))).rejects.toThrow(
+      `refusing --company: ${base} is the base folder, it would color every project`,
+    );
+  });
+
+  it('refuses a color that is not #RRGGBB', async () => {
+    const { color } = await workspaceDir();
+    await expect(color(['red'])).rejects.toMatchObject({ exitCode: 2, message: expect.stringContaining('usage: tarfa color') });
   });
 });

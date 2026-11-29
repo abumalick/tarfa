@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { homedir, hostname, userInfo } from 'node:os';
-import { readFile, mkdir, realpath } from 'node:fs/promises';
+import { readFile, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join as joinPath, resolve as resolvePath } from 'node:path';
 import { installKind, isEntrypoint, packageRoot, packageVersion, type InstallKind } from './infrastructure/package-root';
 import { loadConfig, withLegacyEnv, type AgentConfig } from './infrastructure/config';
+import { FileProjectIdentity, PROJECT_FILE } from './infrastructure/file-project-identity';
 import { migrateStateDir, stateDirLayout } from './infrastructure/state-dir';
 import { systemClock, systemPathResolver } from './infrastructure/system';
 import { ShortWorkspaceIds } from './application/short-workspace-ids';
@@ -144,6 +145,7 @@ export async function run(argv: string[], rawEnv: NodeJS.ProcessEnv, home: strin
     throw new UsageError(RELAYS_GONE);
   }
   if (argv[0] === 'pair') return pair(argv.slice(1), env, home);
+  if (argv[0] === 'color') return color(argv.slice(1), env, home, io);
   if (argv[0] === 'ls' || argv[0] === 'spawn' || argv[0] === 'peek' || argv[0] === 'unpark' || argv[0] === 'rename' || argv[0] === 'link' || argv[0] === 'send' || argv[0] === 'stage' || argv[0] === 'close' || argv[0] === 'wait') {
     return orchestration(argv[0], argv.slice(1), env, home, io);
   }
@@ -245,13 +247,14 @@ Workspaces on this machine:
   rename         rename a workspace (without an id: this one)
   link           print a link that opens a workspace in the app (without an id: this one)
   close          close workspaces
+  color          show or set this project's color on the phone (.tarfa.json)
   list, create, recent, browse   the agent's own views, as JSON
 
   --version      print the version`;
 
 const COMMANDS = new Set([
   'setup', 'apply', 'update', 'pair', 'connect', 'relay-key', 'devices', 'dictation-key', 'install-hooks',
-  'ls', 'spawn', 'peek', 'unpark', 'rename', 'link', 'send', 'stage', 'close', 'wait',
+  'ls', 'spawn', 'peek', 'unpark', 'rename', 'link', 'send', 'stage', 'close', 'wait', 'color',
   'list', 'create', 'recent', 'browse',
 ]);
 
@@ -266,6 +269,37 @@ const SEND_USAGE = 'usage: tarfa send <workspace id> "<message>"   (or the messa
 const STAGE_USAGE = 'usage: tarfa stage <stage name>   (the workspace this runs in)';
 const CLOSE_USAGE = 'usage: tarfa close <workspace id>...';
 const WAIT_USAGE = 'usage: tarfa wait <workspace id>... [--timeout <seconds, at least 10>]';
+
+const COLOR_USAGE = 'usage: tarfa color [<#RRGGBB>] [--company]   (the project of the current folder)';
+
+// Reads and writes `.tarfa.json` directly: no running agent is needed, and the agent picks the
+// change up on its next listing.
+async function color(argv: string[], env: NodeJS.ProcessEnv, home: string, io: CliIo): Promise<string> {
+  const args = argv.filter((a) => a !== '--company');
+  const company = args.length !== argv.length;
+  const [value, ...extra] = args;
+  if (extra.length > 0 || (value !== undefined && !/^#[0-9a-fA-F]{6}$/.test(value)) || (company && value === undefined)) {
+    throw new UsageError(COLOR_USAGE);
+  }
+  const values = await agentEnvValues(env, home).catch(() => ({}) as Record<string, string>);
+  const config = loadConfig({ TARFA_MACHINE_ID: hostname().split('.')[0], ...env, ...values }, home);
+  const identity = new FileProjectIdentity(config.defaultPath ?? home);
+  const cwd = io.cwd ?? process.cwd();
+  if (value === undefined) {
+    const { project, file } = await identity.resolve(cwd);
+    return project.color ? `${project.color} (${project.source}, ${file})` : 'none: the app picks one from the project name';
+  }
+  const root = await identity.rootOf(cwd);
+  const dir = company ? dirname(root) : root;
+  if (company && dir === (await identity.baseDir())) {
+    throw new Error(`refusing --company: ${dir} is the base folder, it would color every project`);
+  }
+  const file = joinPath(dir, PROJECT_FILE);
+  const existing = await readFile(file, 'utf8').then((text) => JSON.parse(text) as Record<string, unknown>, () => ({}));
+  const next = value.toLowerCase();
+  await writeFile(file, `${JSON.stringify({ ...existing, color: next }, null, 2)}\n`);
+  return `set ${next} in ${file} — commit it: an untracked file blocks clean-tree checks`;
+}
 
 // `ls`, `spawn` and `peek` serve sessions in any repo, so none of them needs deploy/agent.env:
 // it only lends the machine id, and the store paths come from $HOME.

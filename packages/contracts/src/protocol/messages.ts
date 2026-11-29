@@ -40,6 +40,14 @@ export const workspaceSchema = z.object({
     .catch(undefined),
   stages: z.array(z.object({ name: z.string(), kind: stageKindSchema })).optional().catch(undefined),
   waiting: z.literal(true).optional().catch(undefined),
+  project: z
+    .object({
+      root: z.string(),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().catch(undefined),
+      source: z.enum(['project', 'company']).optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 // Compile-time guarantee that the schema and the domain type stay in sync.
@@ -169,6 +177,7 @@ export const AGENT_FEATURES = {
   voiceCancel: 'voiceCancel',
   openUrl: 'openUrl',
   stages: 'stages',
+  projectColors: 'projectColors',
 } as const;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [

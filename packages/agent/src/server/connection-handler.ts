@@ -30,6 +30,7 @@ import type { WorkspaceLogPort } from '../ports/workspace-log-port';
 import type { ParkedStorePort } from '../ports/parked-store-port';
 import type { ProcessScopePort } from '../ports/process-scope-port';
 import type { StageConfigPort } from '../ports/stage-config-port';
+import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import { isHiddenPath } from '../application/is-hidden-path';
 import { listWorkspaces } from '../application/list-workspaces';
 import { createWorkspace } from '../application/create-workspace';
@@ -93,6 +94,7 @@ export interface ConnectionHandlerDeps {
   messagedLast?: Pick<ReadonlySet<string>, 'has'>;
   // Without it the phone is offered no stages and a `setStage` is ignored.
   stageConfig?: StageConfigPort;
+  projectIdentity?: ProjectIdentityPort;
   // Marks the workspace dismissed in WsServer, so the idle prompt Claude Code sends 60s after a
   // turn ends does not put back the "Needs you" the phone just dismissed.
   dismiss?: (id: string) => void;
@@ -270,6 +272,7 @@ export class ConnectionHandler {
             parked: this.deps.parked,
             messagedLast: this.deps.messagedLast,
             stageConfig: this.deps.stageConfig,
+            projectIdentity: this.deps.projectIdentity,
           })
         ).filter((w) => !isHiddenPath(w.projectPath, hidden));
         const claudeVoice = (await this.deps.claudeVoice?.available()) ?? false;
