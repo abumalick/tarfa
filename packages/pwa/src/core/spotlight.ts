@@ -21,7 +21,7 @@ export function spotlightLabels(
 }
 
 // One chip per project a row can light with (top-level rows: a child rides with its
-// orchestrator), alphabetical so chips stay put as urgency reorders the rows. A chip is
+// orchestrator), alphabetical by the name each shows, so chips stay put as urgency reorders the rows. A chip is
 // named by its last segment unless another chip would read the same.
 export function spotlightChips(workspaces: readonly Workspace[], machines: readonly MachineConfig[]): SpotlightChip[] {
   const nestingParent = nestingParents(workspaces);
@@ -34,11 +34,12 @@ export function spotlightChips(workspaces: readonly Workspace[], machines: reado
   const lastSegment = (label: string) => label.slice(label.lastIndexOf('/') + 1) || label;
   const shortCounts = new Map<string, number>();
   for (const label of projects.keys()) shortCounts.set(lastSegment(label), (shortCounts.get(lastSegment(label)) ?? 0) + 1);
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
   return [...projects.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
     .map(([label, ws]) => ({
       label,
       short: shortCounts.get(lastSegment(label))! > 1 ? label : lastSegment(label),
       color: projectColor({ label, color: ws.project?.color, source: ws.project?.source }),
-    }));
+    }))
+    .sort((a, b) => byName(a.short, b.short) || byName(a.label, b.label));
 }

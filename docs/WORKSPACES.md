@@ -228,7 +228,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   math lives in one place and the label matches the filter's.
 - **The project spotlight dims, it never hides** (Settings → Project spotlight, off by default;
   `core/spotlight.ts`, `SpotlightChips.svelte`). One chip per project (`project.root`'s label, so
-  worktrees share one) among the top-level rows the filter leaves, alphabetical so chips stay put
+  worktrees share one) among the top-level rows the filter leaves, alphabetical by the name each chip shows so chips stay put
   as urgency reorders the list. A tap fades every row not filed under that project (a child rides
   with its orchestrator's; a row from an agent that sends no project fades too); a second tap, or
   the project leaving the list, ends it. The filter is the only thing that removes rows: a second
