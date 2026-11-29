@@ -4,7 +4,7 @@ import { readFile, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join as joinPath, resolve as resolvePath } from 'node:path';
 import { installKind, isEntrypoint, packageRoot, packageVersion, type InstallKind } from './infrastructure/package-root';
 import { loadConfig, withLegacyEnv, type AgentConfig } from './infrastructure/config';
-import { FileProjectIdentity, PROJECT_FILE } from './infrastructure/file-project-identity';
+import { FileProjectIdentity, PROJECT_FILE, within } from './infrastructure/file-project-identity';
 import { migrateStateDir, stateDirLayout } from './infrastructure/state-dir';
 import { systemClock, systemPathResolver } from './infrastructure/system';
 import { ShortWorkspaceIds } from './application/short-workspace-ids';
@@ -290,12 +290,26 @@ async function color(argv: string[], env: NodeJS.ProcessEnv, home: string, io: C
     return project.color ? `${project.color} (${project.source}, ${file})` : 'none: the app picks one from the project name';
   }
   const root = await identity.rootOf(cwd);
+  const base = await identity.baseDir();
   const dir = company ? dirname(root) : root;
-  if (company && dir === (await identity.baseDir())) {
-    throw new Error(`refusing --company: ${dir} is the base folder, it would color every project`);
+  // A file at or above the base would be read as every project's company color; a company file
+  // outside the base is never read, since the agent walks up only below it.
+  if (dir === base || within(base, dir)) {
+    throw new Error(`refusing${company ? ' --company' : ''}: ${dir} is the base folder, it would color every project`);
+  }
+  if (company && !within(dir, base)) {
+    throw new Error(`refusing --company: ${dir} is not below the base folder, no company color is read there`);
   }
   const file = joinPath(dir, PROJECT_FILE);
-  const existing = await readFile(file, 'utf8').then((text) => JSON.parse(text) as Record<string, unknown>, () => ({}));
+  const text = await readFile(file, 'utf8').catch(() => null);
+  let existing: Record<string, unknown> = {};
+  if (text !== null) {
+    try {
+      existing = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new Error(`${file} is not valid JSON: fix it first`);
+    }
+  }
   const next = value.toLowerCase();
   await writeFile(file, `${JSON.stringify({ ...existing, color: next }, null, 2)}\n`);
   return `set ${next} in ${file} — commit it: an untracked file blocks clean-tree checks`;

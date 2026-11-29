@@ -1671,6 +1671,30 @@ describe('tarfa color', () => {
     );
   });
 
+  it('refuses to write at the base folder, which would color every project', async () => {
+    const { base, color } = await workspaceDir();
+    await expect(color(['#0175c2'], base)).rejects.toThrow(`refusing: ${base} is the base folder, it would color every project`);
+    await expect(color(['#0175c2', '--company'], base)).rejects.toThrow('refusing');
+  });
+
+  it('refuses --company for a project outside the base, where no company color is read', async () => {
+    const { color } = await workspaceDir();
+    const outside = await realpath(await mkdtemp(join(tmpdir(), 'tarfa-outside-')));
+    tmpDirs.push(outside);
+    await mkdir(join(outside, 'acme', '.git'), { recursive: true });
+    await expect(color(['#0175c2', '--company'], join(outside, 'acme'))).rejects.toThrow(
+      `refusing --company: ${outside} is not below the base folder, no company color is read there`,
+    );
+    expect(await color(['#0175c2'], join(outside, 'acme'))).toContain(`set #0175c2 in ${join(outside, 'acme', '.tarfa.json')}`);
+  });
+
+  it('refuses to replace a .tarfa.json that is not valid JSON', async () => {
+    const { root, color } = await workspaceDir();
+    await writeFile(join(root, '.tarfa.json'), '{oops');
+    await expect(color(['#0175c2'])).rejects.toThrow(`${join(root, '.tarfa.json')} is not valid JSON: fix it first`);
+    expect(await readFile(join(root, '.tarfa.json'), 'utf8')).toBe('{oops');
+  });
+
   it('refuses a color that is not #RRGGBB', async () => {
     const { color } = await workspaceDir();
     await expect(color(['red'])).rejects.toMatchObject({ exitCode: 2, message: expect.stringContaining('usage: tarfa color') });

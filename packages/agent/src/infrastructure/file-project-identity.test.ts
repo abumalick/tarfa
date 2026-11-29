@@ -95,11 +95,12 @@ describe('FileProjectIdentity: project root', () => {
     expect(await rootOf(at('alias', 'pkg'))).toBe(at('acme'));
   });
 
-  it('accepts a base reached through a symlink', async () => {
-    await repo(at('real', 'acme'));
+  it('reports a root under a symlinked base by the base the agent was given', async () => {
+    await repo(at('real', 'acme-org', 'widgets'));
     await symlink(at('real'), at('link'));
     const identity = new FileProjectIdentity(at('link'));
-    expect((await identity.identify(at('link', 'acme'))).root).toBe(at('real', 'acme'));
+    expect((await identity.identify(at('real', 'acme-org', 'widgets'))).root).toBe(at('link', 'acme-org', 'widgets'));
+    expect((await identity.identify(at('link', 'acme-org', 'widgets'))).root).toBe(at('link', 'acme-org', 'widgets'));
   });
 
   it('falls back to the path when it does not exist', async () => {

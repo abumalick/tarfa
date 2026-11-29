@@ -218,8 +218,11 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   itself is used then. `color` comes from `.tarfa.json` (`{ "color": "#RRGGBB" }`) at the root
   (`project`), else the nearest one above it up to the base, never higher (`company`). **The agent
   never writes the file**: a file appearing in every repo would dirty checkouts and two machines
-  would disagree; `tarfa color [<#RRGGBB>] [--company]` shows or writes it, and `--company`
-  refuses the base itself, which would color every project. An untracked `.tarfa.json` in a main
+  would disagree; `tarfa color [<#RRGGBB>] [--company]` shows or writes it. It refuses to write at
+  or above the base (that file would be every project's company color), `--company` outside the
+  base (never read there), and over a `.tarfa.json` that is not valid JSON. A root under a base
+  reached through a symlink is sent spelled under the base as configured, which is what the phone
+  labels it against. An untracked `.tarfa.json` in a main
   checkout blocks clean-tree checks (`deploy/land.sh`, `deploy/pwa-deploy.sh`), so commit it. With
   no color the phone derives one from the root's label (`core/project-colors.ts`), so every color
   math lives in one place and the label matches the filter's.

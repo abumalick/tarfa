@@ -32,12 +32,13 @@ export class FileProjectIdentity implements ProjectIdentityPort {
 
   async resolve(projectPath: string): Promise<ResolvedProject> {
     try {
-      const root = await this.rootOf(projectPath);
-      const own = await this.colorIn(root);
-      if (own) return { project: { root, color: own.color, source: 'project' }, file: own.file };
+      const real = await this.rootOf(projectPath);
       const base = await this.baseDir();
-      if (!within(root, base)) return { project: { root } };
-      for (let dir = dirname(root); within(dir, base) || dir === base; dir = dirname(dir)) {
+      const root = this.asGiven(real, base);
+      const own = await this.colorIn(real);
+      if (own) return { project: { root, color: own.color, source: 'project' }, file: own.file };
+      if (!within(real, base)) return { project: { root } };
+      for (let dir = dirname(real); within(dir, base) || dir === base; dir = dirname(dir)) {
         const company = await this.colorIn(dir);
         if (company) return { project: { root, color: company.color, source: 'company' }, file: company.file };
         if (dir === base) break;
@@ -46,6 +47,13 @@ export class FileProjectIdentity implements ProjectIdentityPort {
     } catch {
       return { project: { root: projectPath } };
     }
+  }
+
+  // The phone labels a root against the default path it was paired with, the base as configured,
+  // so a root under a base reached through a symlink is spelled under that base, not its target.
+  private asGiven(real: string, realBase: string): string {
+    if (this.base === realBase || !(real === realBase || within(real, realBase))) return real;
+    return this.base.replace(/\/+$/, '') + real.slice(realBase.length);
   }
 
   baseDir(): Promise<string> {
@@ -99,7 +107,7 @@ export class FileProjectIdentity implements ProjectIdentityPort {
 }
 
 // Whether `path` lies strictly below `dir`.
-function within(path: string, dir: string): boolean {
+export function within(path: string, dir: string): boolean {
   return path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
