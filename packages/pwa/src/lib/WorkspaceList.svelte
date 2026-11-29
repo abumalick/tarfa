@@ -92,7 +92,9 @@
     if (hidden.length !== store.folderHidden.length) store.setFolderHidden(hidden);
   });
   const visibleWorkspaces = $derived(
-    filterWorkspaces(store.workspaces, store.machines, selected, store.folderFilterMode),
+    filterWorkspaces(store.workspaces, store.machines, selected, store.folderFilterMode).filter(
+      (ws) => !store.isHiddenByChips(ws),
+    ),
   );
   const labelOf = (ws: Workspace) => projectFolderLabel(store.machines, ws);
   // With stages: one headed bucket per stage, per project when grouped. Without: the rows as
@@ -248,7 +250,6 @@
   <button
     type="button"
     class="row"
-    class:dim={store.isDimmed(ws)}
     data-status={ws.status}
     aria-current={ws.machineId === store.active?.machineId && ws.id === store.active?.id ? 'true' : undefined}
     onclick={() => store.open(ws)}
@@ -444,6 +445,11 @@
     colorOf={(key) => store.folderColor(key)}
   />
   <SpotlightChips chips={store.spotlightChips} spotlight={store.spotlight} ontoggle={(label) => store.toggleSpotlight(label)} onclear={() => store.clearSpotlight()} />
+  {#if store.hiddenNeedingYou > 0}
+    <button type="button" class="hidden-need-you" onclick={() => store.clearSpotlight()}>
+      {msg().home.hiddenNeedYou(store.hiddenNeedingYou)}
+    </button>
+  {/if}
   {#if visibleWorkspaces.length === 0}
     <!-- Reachable only in hide mode (an `only` selection always keeps at least one session,
          since you can only select a folder that has some). The "No workspaces yet" view above
@@ -645,10 +651,20 @@
     -webkit-touch-callout: none;
   }
   .row:active { background: var(--surface-press); }
-  /* Out of the spotlight: faded, never hidden or disabled. */
-  .row { transition: opacity 150ms ease; }
-  .row.dim { opacity: 0.4; }
-  @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
+  .hidden-need-you {
+    display: block;
+    min-height: 32px;
+    margin-top: 0.35rem;
+    padding: 0.2rem 0;
+    border: 0;
+    background: none;
+    color: var(--attention);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: start;
+    touch-action: manipulation;
+  }
   .row:global([data-held]) { border-color: var(--accent); background: var(--surface-press); }
   .copy-notice {
     position: fixed;

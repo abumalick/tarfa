@@ -3327,22 +3327,22 @@ describe('TarfaStore project spotlight', () => {
     return { store, byId, storage, deliver: (w: unknown[]) => sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces: w }) };
   }
 
-  it('dims nothing until the switch is on, and persists the switch', () => {
+  it('hides nothing until the switch is on, and persists the switch', () => {
     const { store, byId, storage } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
     store.toggleSpotlight('foo/a');
-    expect(store.isDimmed(byId('b'))).toBe(false);
+    expect(store.isHiddenByChips(byId('b'))).toBe(false);
     store.setProjectSpotlight(true);
     expect(storage.read('tarfa.projectSpotlight')).toBe('1');
     expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
   });
 
-  it('dims every other project, and a row from an agent with no project, until tapped again', () => {
+  it('hides every other project, and a row from an agent with no project, until tapped again', () => {
     const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
     store.setProjectSpotlight(true);
     store.toggleSpotlight('foo/a');
-    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, true, true]);
+    expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, true, true]);
     store.toggleSpotlight('foo/a');
-    expect(store.isDimmed(byId('b'))).toBe(false);
+    expect(store.isHiddenByChips(byId('b'))).toBe(false);
   });
 
   it('lights several projects at once, and untaps one alone', () => {
@@ -3351,9 +3351,34 @@ describe('TarfaStore project spotlight', () => {
     store.toggleSpotlight('foo/a');
     store.toggleSpotlight('foo/b');
     expect(store.spotlight).toEqual(['foo/a', 'foo/b']);
-    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, false, true]);
+    expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, false, true]);
     store.toggleSpotlight('foo/a');
-    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b'))]).toEqual([true, false]);
+    expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b'))]).toEqual([true, false]);
+  });
+
+  it('shows only the pinned projects, keeping a chip for every project', () => {
+    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.toggleSpotlight('foo/c');
+    expect(store.visibleWorkspaces.map((w) => w.id)).toEqual(['a', 'c']);
+    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b', 'foo/c']);
+  });
+
+  it('steps Next through the pinned projects only', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/a', { projectPath: '/home/u/workspace/foo/a/.worktrees/x' })]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.open(byId('a'));
+    expect(store.nextWorkspace?.id).toBe('c');
+  });
+
+  it('counts the hidden workspaces that need you', () => {
+    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b', { status: 'needs-feedback' }), row('c', null, { status: 'needs-hands' }), row('d', 'foo/b')]);
+    store.setProjectSpotlight(true);
+    expect(store.hiddenNeedingYou).toBe(0);
+    store.toggleSpotlight('foo/a');
+    expect(store.hiddenNeedingYou).toBe(2);
   });
 
   it('clears every spotlight in one go', () => {
@@ -3363,7 +3388,7 @@ describe('TarfaStore project spotlight', () => {
     store.toggleSpotlight('foo/b');
     store.clearSpotlight();
     expect(store.spotlight).toEqual([]);
-    expect(store.isDimmed(byId('c'))).toBe(false);
+    expect(store.isHiddenByChips(byId('c'))).toBe(false);
   });
 
   it('keeps lighting the spotlit projects still listed when one leaves', () => {
@@ -3372,24 +3397,24 @@ describe('TarfaStore project spotlight', () => {
     store.toggleSpotlight('foo/a');
     store.toggleSpotlight('foo/b');
     deliver([row('b', 'foo/b'), row('c', 'foo/c')]);
-    expect([store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, true]);
+    expect([store.isHiddenByChips(byId('b')), store.isHiddenByChips(byId('c'))]).toEqual([false, true]);
   });
 
-  it('stops dimming once the spotlit project leaves the list', () => {
+  it('stops hiding once the spotlit project leaves the list', () => {
     const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
     store.setProjectSpotlight(true);
     store.toggleSpotlight('foo/a');
     deliver([row('b', 'foo/b')]);
-    expect(store.isDimmed(byId('b'))).toBe(false);
+    expect(store.isHiddenByChips(byId('b'))).toBe(false);
   });
 
-  it('stops dimming once a single project is left, since no chip is shown to clear it', () => {
+  it('stops hiding once a single project is left, since no chip is shown to clear it', () => {
     const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
     store.setProjectSpotlight(true);
     store.toggleSpotlight('foo/a');
     deliver([row('a', 'foo/a'), row('c', null)]);
     expect(store.spotlightChips).toEqual([]);
-    expect(store.isDimmed(byId('c'))).toBe(false);
+    expect(store.isHiddenByChips(byId('c'))).toBe(false);
   });
 
   it('offers chips for the projects the filter leaves, and ignores a spotlight it filters out', () => {
@@ -3398,7 +3423,7 @@ describe('TarfaStore project spotlight', () => {
     store.toggleSpotlight('bar/x');
     store.setFolderFilter(['foo']);
     expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
-    expect(store.isDimmed(byId('a'))).toBe(false);
+    expect(store.isHiddenByChips(byId('a'))).toBe(false);
   });
 
   it('clears the spotlight when the switch goes off', () => {
@@ -3414,7 +3439,7 @@ describe('TarfaStore project spotlight', () => {
     const { store, byId } = listed([row('p', 'tool'), row('c', 'foo/web', { parentId: 'p' }), row('x', 'foo/x')]);
     store.setProjectSpotlight(true);
     store.toggleSpotlight('tool');
-    expect([store.isDimmed(byId('c')), store.isDimmed(byId('x'))]).toEqual([false, true]);
+    expect([store.isHiddenByChips(byId('c')), store.isHiddenByChips(byId('x'))]).toEqual([false, true]);
   });
 });
 

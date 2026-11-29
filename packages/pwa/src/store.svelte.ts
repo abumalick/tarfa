@@ -18,6 +18,7 @@ import { joinBrowserSessions } from './core/browser-sessions';
 import { filterWorkspaces, folderProject, projectFolderLabel, projectLabel, type FilterMode } from './core/project-folders';
 import { projectColor } from './core/project-colors';
 import { spotlightChips, spotlightLabels, type SpotlightChip } from './core/spotlight';
+import { needsYou } from './core/stage-groups';
 import { nextWorkspace } from './core/next-workspace';
 import { BrowserStream, type BrowserStreamDeps } from './core/browser-stream';
 import { SessionChannels } from './core/session-channels';
@@ -245,8 +246,8 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
-  // The project chips on the home list (Settings), and the projects they spotlight. The
-  // spotlight is not persisted: a reload never opens on a dimmed list.
+  // The project chips on the home list (Settings), and the projects picked with them: a second
+  // filter after the folder one. Not persisted: a reload always opens on every project.
   projectSpotlight = $state(false);
   spotlight = $state<readonly string[]>([]);
   // The language picked in Settings; 'auto' follows the phone.
@@ -828,10 +829,19 @@ export class TarfaStore {
     this.view = 'terminal';
   }
 
-  // The workspaces the home list shows, in its order: the folder filter applied.
+  // The workspaces the home list shows, in its order: the folder filter, then the project chips.
   get visibleWorkspaces(): Workspace[] {
+    return this.folderVisible.filter((ws) => !this.isHiddenByChips(ws));
+  }
+
+  private get folderVisible(): Workspace[] {
     const selected = new Set(this.folderFilterMode === 'hide' ? this.folderHidden : this.folderFilter);
     return filterWorkspaces(this.workspaces, this.machines, selected, this.folderFilterMode);
+  }
+
+  // The workspaces the chips hide that are waiting on the user, so the list can say so.
+  get hiddenNeedingYou(): number {
+    return this.folderVisible.filter((ws) => needsYou(ws) && this.isHiddenByChips(ws)).length;
   }
 
   get nextWorkspace(): Workspace | null {
@@ -1515,18 +1525,18 @@ export class TarfaStore {
     this.deps.settings.setProjectSpotlight(on);
   }
 
-  // One chip per project on the list as filtered: none with the switch off or with a single
-  // project, where there is nothing to tell apart.
+  // One chip per project the folder filter leaves (picked or not, so every chip stays to tap):
+  // none with the switch off or with a single project, where there is nothing to pick between.
   readonly spotlightChips: SpotlightChip[] = $derived.by(() => {
     if (!this.projectSpotlight) return [];
-    const chips = spotlightChips(this.visibleWorkspaces, this.machines);
+    const chips = spotlightChips(this.folderVisible, this.machines);
     return chips.length > 1 ? chips : [];
   });
 
-  // The rows that fade, by `machineId:id`, computed once per change rather than per row. Only
-  // spotlit projects with a chip on screen count: one that left the list dims nothing, since no
-  // chip would be left to turn it off.
-  private readonly dimmed: ReadonlySet<string> = $derived.by(() => {
+  // The rows the chips hide, by `machineId:id`, computed once per change rather than per row.
+  // Only picked projects with a chip on screen count: one that left the list hides nothing, since
+  // no chip would be left to turn it off.
+  private readonly chipHidden: ReadonlySet<string> = $derived.by(() => {
     const lit = new Set(this.spotlight.filter((label) => this.spotlightChips.some((c) => c.label === label)));
     if (lit.size === 0) return new Set<string>();
     const labelOf = spotlightLabels(this.workspaces, this.machines);
@@ -1548,8 +1558,8 @@ export class TarfaStore {
     this.spotlight = [];
   }
 
-  isDimmed(workspace: Workspace): boolean {
-    return this.dimmed.has(`${workspace.machineId}:${workspace.id}`);
+  isHiddenByChips(workspace: Workspace): boolean {
+    return this.chipHidden.has(`${workspace.machineId}:${workspace.id}`);
   }
 
   setShareLinks(on: boolean): void {

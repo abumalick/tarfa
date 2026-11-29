@@ -296,10 +296,10 @@ describe('Settings — workspace list', () => {
     expect(store.setGroupByProject).toHaveBeenCalledWith(true);
   });
 
-  it('turns the project spotlight on', async () => {
+  it('turns the project chips on', async () => {
     const store = fakeStore();
     render(Settings, { props: { store: store as never } });
-    const toggle = screen.getByRole('switch', { name: /project spotlight/i });
+    const toggle = screen.getByRole('switch', { name: /project chips/i });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await fireEvent.click(toggle);
     expect(store.setProjectSpotlight).toHaveBeenCalledWith(true);

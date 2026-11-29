@@ -49,7 +49,7 @@ export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
     .map(({ name, kind, groups }) => ({ name, kind, groups }));
 }
 
-const needsYou = (ws: Workspace): boolean =>
+export const needsYou = (ws: Workspace): boolean =>
   !ws.waiting && (ws.status === 'needs-feedback' || ws.status === 'needs-hands');
 
 // Rows under a waiting or done stage, children included, that are not asking for anything (a

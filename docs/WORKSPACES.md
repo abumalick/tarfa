@@ -226,16 +226,17 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   checkout blocks clean-tree checks (`deploy/land.sh`, `deploy/pwa-deploy.sh`), so commit it. With
   no color the phone derives one from the root's label (`core/project-colors.ts`), so every color
   math lives in one place and the label matches the filter's.
-- **The project spotlight dims, it never hides** (Settings → Project spotlight, off by default;
+- **Project chips are a second filter** (Settings → Project chips, off by default;
   `core/spotlight.ts`, `SpotlightChips.svelte`). One chip per project (`project.root`'s label, so
-  worktrees share one) among the top-level rows the filter leaves, named by that path relative to
-  the workspace folder and alphabetical, so chips stay put as urgency reorders the list. Each tap
-  adds or removes a project; every row not filed under a spotlit one fades (a child rides with its
-  orchestrator's; a row from an agent that sends no project fades too). A Clear chip, shown while
-  any spotlit project is on screen, ends it in one tap; a spotlit project that leaves the list
-  stops counting. The filter is the only thing that removes rows: a second
-  layer of hiding would make the counts and the empty states lie. Not persisted, so a reload never
-  opens on a faded list.
+  worktrees share one) among the top-level rows the folder filter leaves, named by that path
+  relative to the workspace folder and alphabetical, so chips stay put as urgency reorders the
+  list. Chips come from the folder-filtered list, not the chip-filtered one, so an unpicked
+  project keeps its chip. Each tap adds or removes a project; the list, its count and Next then
+  hold only rows filed under a picked one (a child rides with its orchestrator's; a row from an
+  agent that sends no project is hidden). An All chip leads the row, pressed while nothing is
+  picked, and clears the pick. A hidden workspace that needs you is never silent: a line under
+  the chips counts them and clears the pick on a tap. A picked project that leaves the list stops
+  counting. Not persisted, so a reload always opens on every project.
 - **Workspace links open the app on one workspace** (`tarfa link [<id>] [--pwa <origin>]`, for a
   session to hand the owner in its terminal or a chat message). The link is
   `<TARFA_PWA_ORIGIN>/#open?k=<agent key>&w=<workspace id>` (`workspaceLink` in contracts): the
