@@ -38,6 +38,16 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(storage).fileWrap()).toBe(true);
   });
 
+  it('persists the project spotlight, off by default', () => {
+    const storage = memStorage();
+    const store = new SettingsStore(storage);
+    expect(store.projectSpotlight()).toBe(false);
+    store.setProjectSpotlight(true);
+    expect(new SettingsStore(storage).projectSpotlight()).toBe(true);
+    store.setProjectSpotlight(false);
+    expect(new SettingsStore(storage).projectSpotlight()).toBe(false);
+  });
+
   it('persists the stages view, off by default', () => {
     const storage = memStorage();
     const store = new SettingsStore(storage);

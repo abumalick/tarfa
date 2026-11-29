@@ -226,6 +226,14 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   checkout blocks clean-tree checks (`deploy/land.sh`, `deploy/pwa-deploy.sh`), so commit it. With
   no color the phone derives one from the root's label (`core/project-colors.ts`), so every color
   math lives in one place and the label matches the filter's.
+- **The project spotlight dims, it never hides** (Settings → Project spotlight, off by default;
+  `core/spotlight.ts`, `SpotlightChips.svelte`). One chip per project (`project.root`'s label, so
+  worktrees share one) among the top-level rows the filter leaves, alphabetical so chips stay put
+  as urgency reorders the list. A tap fades every row not filed under that project (a child rides
+  with its orchestrator's; a row from an agent that sends no project fades too); a second tap, or
+  the project leaving the list, ends it. The filter is the only thing that removes rows: a second
+  layer of hiding would make the counts and the empty states lie. Not persisted, so a reload never
+  opens on a faded list.
 - **Workspace links open the app on one workspace** (`tarfa link [<id>] [--pwa <origin>]`, for a
   session to hand the owner in its terminal or a chat message). The link is
   `<TARFA_PWA_ORIGIN>/#open?k=<agent key>&w=<workspace id>` (`workspaceLink` in contracts): the

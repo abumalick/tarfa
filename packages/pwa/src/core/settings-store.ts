@@ -44,6 +44,7 @@ const TERMINAL_FONT_SIZE_KEY = 'tarfa.terminalFontSize';
 const SHARE_LINKS_KEY = 'tarfa.shareLinks';
 const GROUP_BY_PROJECT_KEY = 'tarfa.groupByProject';
 const STAGES_VIEW_KEY = 'tarfa.stagesView';
+const PROJECT_SPOTLIGHT_KEY = 'tarfa.projectSpotlight';
 const READ_ALOUD_RATE_KEY = 'tarfa.readAloudRate';
 const READ_ALOUD_VOICE_KEY = 'tarfa.readAloudVoice';
 const LANGUAGE_KEY = 'tarfa.language';
@@ -205,6 +206,15 @@ export class SettingsStore {
 
   setGroupByProject(on: boolean): void {
     this.storage.write(GROUP_BY_PROJECT_KEY, on ? '1' : '0');
+  }
+
+  // Project chips on the home list that spotlight one project. Off unless set.
+  projectSpotlight(): boolean {
+    return this.storage.read(PROJECT_SPOTLIGHT_KEY) === '1';
+  }
+
+  setProjectSpotlight(on: boolean): void {
+    this.storage.write(PROJECT_SPOTLIGHT_KEY, on ? '1' : '0');
   }
 
   // Workspace stages in the home list and the status picker (being tried out). Off unless set.

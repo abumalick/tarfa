@@ -7,6 +7,7 @@
   import { imageMediaType, type Workspace } from '@tarfa/contracts';
   import type { TarfaStore } from '../store.svelte';
   import ProjectFilterSelect from './ProjectFilterSelect.svelte';
+  import SpotlightChips from './SpotlightChips.svelte';
   import MachineLoad from './MachineLoad.svelte';
   import LegalLinks from './LegalLinks.svelte';
   import UpdateBar from './UpdateBar.svelte';
@@ -247,6 +248,7 @@
   <button
     type="button"
     class="row"
+    class:dim={store.isDimmed(ws)}
     data-status={ws.status}
     aria-current={ws.machineId === store.active?.machineId && ws.id === store.active?.id ? 'true' : undefined}
     onclick={() => store.open(ws)}
@@ -441,6 +443,7 @@
     total={store.workspaces.length}
     colorOf={(key) => store.folderColor(key)}
   />
+  <SpotlightChips chips={store.spotlightChips} spotlight={store.spotlight} ontoggle={(label) => store.toggleSpotlight(label)} />
   {#if visibleWorkspaces.length === 0}
     <!-- Reachable only in hide mode (an `only` selection always keeps at least one session,
          since you can only select a folder that has some). The "No workspaces yet" view above
@@ -642,6 +645,10 @@
     -webkit-touch-callout: none;
   }
   .row:active { background: var(--surface-press); }
+  /* Out of the spotlight: faded, never hidden or disabled. */
+  .row { transition: opacity 150ms ease; }
+  .row.dim { opacity: 0.4; }
+  @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
   .row:global([data-held]) { border-color: var(--accent); background: var(--surface-press); }
   .copy-notice {
     position: fixed;

@@ -37,6 +37,8 @@ function fakeStore(overrides: Record<string, unknown> = {}) {
     setShareLinks: vi.fn(),
     groupByProject: false,
     setGroupByProject: vi.fn(),
+    projectSpotlight: false,
+    setProjectSpotlight: vi.fn(),
     languageChoice: 'auto',
     dictationKeyFocus: null as { machineId: string; provider: string } | null,
     setLanguageChoice: vi.fn(),
@@ -292,6 +294,15 @@ describe('Settings — workspace list', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await fireEvent.click(toggle);
     expect(store.setGroupByProject).toHaveBeenCalledWith(true);
+  });
+
+  it('turns the project spotlight on', async () => {
+    const store = fakeStore();
+    render(Settings, { props: { store: store as never } });
+    const toggle = screen.getByRole('switch', { name: /project spotlight/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await fireEvent.click(toggle);
+    expect(store.setProjectSpotlight).toHaveBeenCalledWith(true);
   });
 
 });

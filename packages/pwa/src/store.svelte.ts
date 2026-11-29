@@ -17,6 +17,7 @@ import { checkUploadSize } from './core/upload-limit';
 import { joinBrowserSessions } from './core/browser-sessions';
 import { filterWorkspaces, folderProject, projectFolderLabel, projectLabel, type FilterMode } from './core/project-folders';
 import { projectColor } from './core/project-colors';
+import { spotlightChips, spotlightLabels, type SpotlightChip } from './core/spotlight';
 import { nextWorkspace } from './core/next-workspace';
 import { BrowserStream, type BrowserStreamDeps } from './core/browser-stream';
 import { SessionChannels } from './core/session-channels';
@@ -244,6 +245,10 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
+  // The project chips on the home list (Settings), and the project one of them spotlights. The
+  // spotlight is not persisted: a reload never opens on a dimmed list.
+  projectSpotlight = $state(false);
+  spotlight = $state<string | null>(null);
   // The language picked in Settings; 'auto' follows the phone.
   languageChoice = $state<LanguageChoice>('auto');
   // Global terminal font size (zoom), persisted via settings (loaded in start()).
@@ -479,6 +484,7 @@ export class TarfaStore {
     this.shareLinks = this.deps.settings.shareLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
+    this.projectSpotlight = this.deps.settings.projectSpotlight();
     this.readAloudRate = this.deps.settings.readAloudRate();
     this.readAloudPlayer?.setRate(this.readAloudRate);
     this.audioPlayer?.setRate(this.readAloudRate);
@@ -1501,6 +1507,28 @@ export class TarfaStore {
   folderColor(key: string): string | null {
     const workspace = folderProject(this.workspaces, this.machines, key);
     return workspace ? this.projectColorOf(workspace) : null;
+  }
+
+  setProjectSpotlight(on: boolean): void {
+    this.projectSpotlight = on;
+    this.deps.settings.setProjectSpotlight(on);
+  }
+
+  // One chip per project on the list as filtered; empty with the switch off.
+  get spotlightChips(): SpotlightChip[] {
+    return this.projectSpotlight ? spotlightChips(this.visibleWorkspaces, this.machines) : [];
+  }
+
+  toggleSpotlight(label: string): void {
+    this.spotlight = this.spotlight === label ? null : label;
+  }
+
+  // Whether a row fades behind the spotlit project. A spotlight whose project left the list
+  // lights nothing, so nothing dims.
+  isDimmed(workspace: Workspace): boolean {
+    const label = this.spotlight;
+    if (label === null || !this.spotlightChips.some((c) => c.label === label)) return false;
+    return spotlightLabels(this.workspaces, this.machines)(workspace) !== label;
   }
 
   setShareLinks(on: boolean): void {

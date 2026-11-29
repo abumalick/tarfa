@@ -191,6 +191,20 @@
       </div>
       <p class="hint">{msg().settings.groupByProjectHint}</p>
       <div class="row">
+        <span class="text"><span class="name">{msg().settings.projectSpotlight}</span></span>
+        <button
+          type="button"
+          role="switch"
+          class="switch"
+          aria-checked={store.projectSpotlight}
+          aria-label={msg().settings.projectSpotlight}
+          onclick={() => store.setProjectSpotlight(!store.projectSpotlight)}
+        >
+          <span class="knob"></span>
+        </button>
+      </div>
+      <p class="hint">{msg().settings.projectSpotlightHint}</p>
+      <div class="row">
         <span class="text"><span class="name">{msg().settings.stagesView}</span></span>
         <button
           type="button"

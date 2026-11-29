@@ -3310,6 +3310,65 @@ describe('TarfaStore project colors', () => {
   });
 });
 
+describe('TarfaStore project spotlight', () => {
+  const machine = { ...mac, defaultPath: '/home/u/workspace' };
+  const row = (id: string, folder: string | null, over: Record<string, unknown> = {}) => ({
+    machineId: 'mac', id, name: id, projectPath: `/home/u/workspace/${folder ?? 'plain'}`, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle',
+    ...(folder === null ? {} : { project: { root: `/home/u/workspace/${folder}` } }),
+    ...over,
+  });
+  function listed(workspaces: unknown[]) {
+    const { store, sockets, storage } = build([machine]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces });
+    const byId = (id: string) => store.workspaces.find((w) => w.id === id)!;
+    return { store, byId, storage, deliver: (w: unknown[]) => sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces: w }) };
+  }
+
+  it('dims nothing until the switch is on, and persists the switch', () => {
+    const { store, byId, storage } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
+    store.toggleSpotlight('foo/a');
+    expect(store.isDimmed(byId('b'))).toBe(false);
+    store.setProjectSpotlight(true);
+    expect(storage.read('tarfa.projectSpotlight')).toBe('1');
+    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
+  });
+
+  it('dims every other project, and a row from an agent with no project, until tapped again', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, true, true]);
+    store.toggleSpotlight('foo/a');
+    expect(store.isDimmed(byId('b'))).toBe(false);
+  });
+
+  it('switches to another project with one tap', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.toggleSpotlight('foo/b');
+    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b'))]).toEqual([true, false]);
+  });
+
+  it('stops dimming once the spotlit project leaves the list', () => {
+    const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    deliver([row('b', 'foo/b')]);
+    expect(store.isDimmed(byId('b'))).toBe(false);
+  });
+
+  it("lights a child with its orchestrator's project", () => {
+    const { store, byId } = listed([row('p', 'tool'), row('c', 'foo/web', { parentId: 'p' }), row('x', 'foo/x')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('tool');
+    expect([store.isDimmed(byId('c')), store.isDimmed(byId('x'))]).toEqual([false, true]);
+  });
+});
+
 describe('TarfaStore workspace links', () => {
   const w = (id: string) => ({ machineId: 'mac', id, name: id, projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const });
   const setup = () => {
