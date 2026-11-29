@@ -128,3 +128,25 @@ export function filterWorkspaces(
     return inSelection === (mode === 'only');
   });
 }
+
+// The project label of a workspace's repo (its root shown like the filter shows folders), or null
+// from an agent that does not send `project`.
+export function projectLabel(machines: readonly MachineConfig[], workspace: Workspace): string | null {
+  if (!workspace.project) return null;
+  const defaultPath = machines.find((m) => m.id === workspace.machineId)?.defaultPath;
+  return displayProjectPath(defaultPath, workspace.project.root);
+}
+
+// The one project a folder entry stands for: the top-level rows filed in it (a child rides with
+// its orchestrator, as in the filter) when they all share one project, else null.
+export function folderProject(
+  workspaces: readonly Workspace[],
+  machines: readonly MachineConfig[],
+  key: string,
+): Workspace | null {
+  const nestingParent = nestingParents(workspaces);
+  const labelOf = filingLabels(workspaces, machines);
+  const rows = workspaces.filter((ws) => !nestingParent(ws) && ws.project && inFolder(labelOf(ws), key));
+  const labels = new Set(rows.map((ws) => projectLabel(machines, ws)));
+  return labels.size === 1 ? rows[0]! : null;
+}

@@ -45,6 +45,14 @@ describe('ProjectFilterSelect', () => {
     expect(ontoggle).toHaveBeenCalledWith('bar/baz');
   });
 
+  it('paints an entry that stands for one project in its color', async () => {
+    render(ProjectFilterSelect, { props: props({ colorOf: (key: string) => (key === 'tarfa' ? '#7fd1a8' : null) }) });
+    await fireEvent.click(screen.getByLabelText(/filter by project/i));
+    const label = (name: RegExp) => screen.getByRole('checkbox', { name }).closest('label')!.querySelector('.label') as HTMLElement;
+    expect(label(/tarfa/).style.color).toBe('rgb(127, 209, 168)');
+    expect(label(/other/).style.color).toBe('');
+  });
+
   it('summarizes a single nested selection by its full path', () => {
     const tree: ProjectFolder[] = [
       { key: 'bar', label: 'bar', count: 2, depth: 0 },

@@ -121,6 +121,7 @@ function fakeStore(
     browserSessionsFor: vi.fn(() => [] as string[]),
     supportsBrowser: vi.fn(() => false),
     supportsStages: vi.fn(() => false),
+    projectColorOf: vi.fn((): string | null => null),
     setWorkspaceStage: vi.fn(),
     openBrowserView: vi.fn(),
     startBrowser: vi.fn(),
@@ -286,6 +287,12 @@ describe('TerminalView', () => {
     });
     expect(screen.getByTestId('header-project').textContent).toBe('tarfa');
     expect(screen.getByTestId('header-name').textContent).toBe('api');
+  });
+
+  it("paints the project in its color when it has one", () => {
+    const store = { ...fakeStore(), projectColorOf: vi.fn(() => '#7fd1a8') };
+    render(TerminalView, { props: { store: store as never } });
+    expect(screen.getByTestId('header-project').style.color).toBe('rgb(127, 209, 168)');
   });
 
   it('names the machine only when more than one machine is connectable', () => {

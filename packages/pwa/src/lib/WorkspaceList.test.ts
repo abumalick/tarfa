@@ -61,6 +61,8 @@ function fakeStore(
       if (!this.expandedParents.delete(key)) this.expandedParents.add(key);
     },
     stagesView: false,
+    projectColorOf: (_ws: unknown): string | null => null,
+    folderColor: (_key: string): string | null => null,
     collapsedStages: new SvelteSet<string>(),
     toggleStage(name: string) {
       if (!this.collapsedStages.delete(name)) this.collapsedStages.add(name);
@@ -709,6 +711,32 @@ describe('WorkspaceList in French', () => {
     } finally {
       setLanguage('en');
     }
+  });
+});
+
+describe('WorkspaceList project colors', () => {
+  const at = (id: string, folder: string) => ({ ...ws, id, name: id, projectPath: `/home/u/workspace/${folder}` });
+  const machines = [{ id: 'mac', name: 'Mac', defaultPath: '/home/u/workspace' }];
+  const colored = (store: ReturnType<typeof fakeStore>) => ({
+    ...store,
+    projectColorOf: (w: { id: string }) => (w.id === 'a1' ? '#7fd1a8' : null),
+    folderColor: (key: string) => (key === 'api' ? '#7fd1a8' : null),
+  });
+
+  it("paints a row's project name in its color, leaving the others and the rail alone", () => {
+    const { container } = render(WorkspaceList, { props: { store: colored(fakeStore([at('a1', 'api'), at('w1', 'web')], machines)) as never } });
+    const [api, web] = [...container.querySelectorAll('.row')] as HTMLElement[];
+    expect((api!.querySelector('.path') as HTMLElement).style.color).toBe('rgb(127, 209, 168)');
+    expect(api!.querySelector('.path')!.classList.contains('colored')).toBe(true);
+    expect((web!.querySelector('.path') as HTMLElement).style.color).toBe('');
+    expect(api!.style.borderLeftColor).toBe('');
+  });
+
+  it("paints a project header that stands for one project", () => {
+    const store = { ...colored(fakeStore([at('a1', 'api'), at('w1', 'web')], machines)), groupByProject: true };
+    const { container } = render(WorkspaceList, { props: { store: store as never } });
+    const names = [...container.querySelectorAll('section.project .project-name')] as HTMLElement[];
+    expect(names.map((n) => [n.textContent, n.style.color])).toEqual([['api', 'rgb(127, 209, 168)'], ['web', '']]);
   });
 });
 

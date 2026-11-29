@@ -460,7 +460,7 @@
     <button type="button" class="icon" aria-label={msg().terminal.back} onclick={() => store.back()}>‹</button>
     <span class="title">
       <span class="project-line">
-        <span class="project" data-testid="header-project">{projectLabel}</span>
+        <span class="project" data-testid="header-project" style:color={store.active ? store.projectColorOf(store.active) : null}>{projectLabel}</span>
         {#if showMachine && activeMachine?.name}
           <span class="machine" data-testid="header-machine">{activeMachine.name}</span>
         {/if}

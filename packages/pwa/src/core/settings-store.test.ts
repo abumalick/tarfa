@@ -38,6 +38,16 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(storage).fileWrap()).toBe(true);
   });
 
+  it('persists project colors, off by default', () => {
+    const storage = memStorage();
+    const store = new SettingsStore(storage);
+    expect(store.projectColors()).toBe(false);
+    store.setProjectColors(true);
+    expect(new SettingsStore(storage).projectColors()).toBe(true);
+    store.setProjectColors(false);
+    expect(new SettingsStore(storage).projectColors()).toBe(false);
+  });
+
   it('persists the stages view, off by default', () => {
     const storage = memStorage();
     const store = new SettingsStore(storage);

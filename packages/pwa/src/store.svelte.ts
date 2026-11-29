@@ -15,7 +15,8 @@ import { audioFiles } from './core/audio-nav';
 import { readSharedFile, consumeSharedFile, type CacheLike } from './core/shared-file';
 import { checkUploadSize } from './core/upload-limit';
 import { joinBrowserSessions } from './core/browser-sessions';
-import { filterWorkspaces, projectFolderLabel, type FilterMode } from './core/project-folders';
+import { filterWorkspaces, folderProject, projectFolderLabel, projectLabel, type FilterMode } from './core/project-folders';
+import { projectColor } from './core/project-colors';
 import { nextWorkspace } from './core/next-workspace';
 import { BrowserStream, type BrowserStreamDeps } from './core/browser-stream';
 import { SessionChannels } from './core/session-channels';
@@ -243,6 +244,8 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
+  // Each project's name in its color (Settings); see `projectColorOf`.
+  projectColors = $state(false);
   // The language picked in Settings; 'auto' follows the phone.
   languageChoice = $state<LanguageChoice>('auto');
   // Global terminal font size (zoom), persisted via settings (loaded in start()).
@@ -478,6 +481,7 @@ export class TarfaStore {
     this.shareLinks = this.deps.settings.shareLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
+    this.projectColors = this.deps.settings.projectColors();
     this.readAloudRate = this.deps.settings.readAloudRate();
     this.readAloudPlayer?.setRate(this.readAloudRate);
     this.audioPlayer?.setRate(this.readAloudRate);
@@ -1486,6 +1490,26 @@ export class TarfaStore {
   setStagesView(on: boolean): void {
     this.stagesView = on;
     this.deps.settings.setStagesView(on);
+  }
+
+  setProjectColors(on: boolean): void {
+    this.projectColors = on;
+    this.deps.settings.setProjectColors(on);
+  }
+
+  // A workspace's project color, or null with the setting off or from an agent that sends no
+  // project. The label is the root shown like the filter's folders, so colors and folders agree.
+  projectColorOf(workspace: Workspace): string | null {
+    if (!this.projectColors || !workspace.project) return null;
+    const label = projectLabel(this.machines, workspace);
+    if (label === null) return null;
+    return projectColor({ label, color: workspace.project.color, source: workspace.project.source });
+  }
+
+  // The color of a project header or a filter entry: only when the folder stands for one project.
+  folderColor(key: string): string | null {
+    const workspace = folderProject(this.workspaces, this.machines, key);
+    return workspace ? this.projectColorOf(workspace) : null;
   }
 
   setShareLinks(on: boolean): void {

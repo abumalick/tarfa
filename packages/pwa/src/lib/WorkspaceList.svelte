@@ -255,7 +255,7 @@
     <span class="body">
       <span class="path-line">
         {#if section === null || labelOf(ws) !== section}
-          <span class="path">{displayPath(ws.machineId, ws.projectPath)}</span>
+          <span class="path" class:colored={store.projectColorOf(ws) !== null} style:color={store.projectColorOf(ws)}>{displayPath(ws.machineId, ws.projectPath)}</span>
         {/if}
         {#if showMachine && machineFor(ws.machineId)?.name}
           <span class="machine">{machineFor(ws.machineId)?.name}</span>
@@ -439,6 +439,7 @@
     onclear={() => setSelected([])}
     shown={visibleWorkspaces.length}
     total={store.workspaces.length}
+    colorOf={(key) => store.folderColor(key)}
   />
   {#if visibleWorkspaces.length === 0}
     <!-- Reachable only in hide mode (an `only` selection always keeps at least one session,
@@ -463,7 +464,7 @@
         out:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}
       >
         <h2>
-          <span class="project-name">{section.label}</span>
+          <span class="project-name" style:color={store.folderColor(section.label)}>{section.label}</span>
           <span class="project-count">{bucketsSize(section.buckets)}</span>
         </h2>
         {@render stageBuckets(section.buckets, section.label)}
@@ -716,6 +717,7 @@
   /* flex: 0 1 auto — size to the folder text (so the machine pill sits snug right after it)
      but still shrink to ellipsis when the path is long enough to crowd the pill. */
   .path { flex: 0 1 auto; min-width: 0; color: var(--text-dim); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path.colored { font-weight: 600; }
 
   /* margin-left: auto right-aligns the badge + chevron at the end of the first line,
      while the folder and machine pill stay packed at the start. */

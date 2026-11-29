@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { generateAgentKeys, pairingLink } from '@tarfa/secure-channel';
 import { audioMediaType, imageMediaType, pdfMediaType } from '@tarfa/contracts';
+import { projectColor } from './core/project-colors';
 import { describe, it, expect, vi } from 'vitest';
 import { KEY_SAVE_REPLY_MS, TarfaStore, VOICE_REPLY_MS } from './store.svelte';
 import { setLanguage } from './i18n.svelte';
@@ -3256,6 +3257,62 @@ describe('TarfaStore stages setting', () => {
     storage.write('tarfa.stagesView', '1');
     store.start();
     expect(store.stagesView).toBe(true);
+  });
+});
+
+describe('TarfaStore project colors', () => {
+  const machine = { ...mac, defaultPath: '/home/u/workspace' };
+  const row = (id: string, projectPath: string, over: Record<string, unknown> = {}) => ({
+    machineId: 'mac', id, name: id, projectPath, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle', ...over,
+  });
+  function listed(workspaces: unknown[]) {
+    const { store, sockets } = build([machine]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces });
+    const byId = (id: string) => store.workspaces.find((w) => w.id === id)!;
+    return { store, byId };
+  }
+  const root = (path: string) => ({ project: { root: path } });
+
+  it('colors nothing until the setting is on, and persists it', () => {
+    const { store, byId } = listed([row('a-1', '/home/u/workspace/foo/a', root('/home/u/workspace/foo/a'))]);
+    expect(store.projectColors).toBe(false);
+    expect(store.projectColorOf(byId('a-1'))).toBeNull();
+    store.setProjectColors(true);
+    expect(store.projectColorOf(byId('a-1'))).toBe(projectColor({ label: 'foo/a' }));
+  });
+
+  it('gives a worktree the color of its main checkout, and a declared color as declared', () => {
+    const { store, byId } = listed([
+      row('a-1', '/home/u/workspace/foo/a', { project: { root: '/home/u/workspace/foo/a', color: '#1c805a', source: 'project' } }),
+      row('a-2', '/home/u/workspace/foo/a/.worktrees/x', { project: { root: '/home/u/workspace/foo/a', color: '#1c805a', source: 'project' } }),
+    ]);
+    store.setProjectColors(true);
+    expect(store.projectColorOf(byId('a-2'))).toBe(store.projectColorOf(byId('a-1')));
+    expect(store.projectColorOf(byId('a-1'))).toBe(projectColor({ label: 'foo/a', color: '#1c805a', source: 'project' }));
+  });
+
+  it('leaves a workspace from an older agent uncolored beside a colored one', () => {
+    const { store, byId } = listed([row('a-1', '/home/u/workspace/foo/a', root('/home/u/workspace/foo/a')), row('b-1', '/home/u/workspace/bar')]);
+    store.setProjectColors(true);
+    expect(store.projectColorOf(byId('a-1'))).not.toBeNull();
+    expect(store.projectColorOf(byId('b-1'))).toBeNull();
+  });
+
+  it('colors a folder only when its top-level rows are one project', () => {
+    const { store } = listed([
+      row('a-1', '/home/u/workspace/foo/a', root('/home/u/workspace/foo/a')),
+      row('b-1', '/home/u/workspace/foo/b', root('/home/u/workspace/foo/b')),
+      row('t-1', '/home/u/workspace/tool', root('/home/u/workspace/tool')),
+      row('t-2', '/home/u/workspace/foo/a', { ...root('/home/u/workspace/foo/a'), parentId: 't-1' }),
+    ]);
+    store.setProjectColors(true);
+    expect(store.folderColor('foo')).toBeNull();
+    expect(store.folderColor('foo/a')).toBe(projectColor({ label: 'foo/a' }));
+    expect(store.folderColor('tool')).toBe(projectColor({ label: 'tool' }));
+    expect(store.folderColor('nothing')).toBeNull();
   });
 });
 

@@ -11,6 +11,7 @@
     onclear,
     shown,
     total,
+    colorOf = () => null,
   }: {
     folders: ProjectFolder[];
     selected: ReadonlySet<string>;
@@ -20,6 +21,7 @@
     onclear: () => void;
     shown: number;
     total: number;
+    colorOf?: (key: string) => string | null;
   } = $props();
 
   // Collapsed summary: no selection means the list is unfiltered in either mode; one selection
@@ -92,7 +94,7 @@
               checked={selected.has(folder.key)}
               onchange={() => ontoggle(folder.key)}
             />
-            <span class="label">{folder.label}</span>
+            <span class="label" style:color={colorOf(folder.key)}>{folder.label}</span>
             <span class="count">{folder.count}</span>
           </label>
         {/each}
