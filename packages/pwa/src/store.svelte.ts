@@ -1511,24 +1511,34 @@ export class TarfaStore {
 
   setProjectSpotlight(on: boolean): void {
     this.projectSpotlight = on;
+    if (!on) this.spotlight = null;
     this.deps.settings.setProjectSpotlight(on);
   }
 
-  // One chip per project on the list as filtered; empty with the switch off.
-  get spotlightChips(): SpotlightChip[] {
-    return this.projectSpotlight ? spotlightChips(this.visibleWorkspaces, this.machines) : [];
-  }
+  // One chip per project on the list as filtered: none with the switch off or with a single
+  // project, where there is nothing to tell apart.
+  readonly spotlightChips: SpotlightChip[] = $derived.by(() => {
+    if (!this.projectSpotlight) return [];
+    const chips = spotlightChips(this.visibleWorkspaces, this.machines);
+    return chips.length > 1 ? chips : [];
+  });
+
+  // The rows that fade, by `machineId:id`, computed once per change rather than per row. A
+  // spotlight with no chip on screen (its project left the list) dims nothing, since nothing
+  // would be left to turn it off.
+  private readonly dimmed: ReadonlySet<string> = $derived.by(() => {
+    const label = this.spotlight;
+    if (label === null || !this.spotlightChips.some((c) => c.label === label)) return new Set<string>();
+    const labelOf = spotlightLabels(this.workspaces, this.machines);
+    return new Set(this.workspaces.filter((ws) => labelOf(ws) !== label).map((ws) => `${ws.machineId}:${ws.id}`));
+  });
 
   toggleSpotlight(label: string): void {
     this.spotlight = this.spotlight === label ? null : label;
   }
 
-  // Whether a row fades behind the spotlit project. A spotlight whose project left the list
-  // lights nothing, so nothing dims.
   isDimmed(workspace: Workspace): boolean {
-    const label = this.spotlight;
-    if (label === null || !this.spotlightChips.some((c) => c.label === label)) return false;
-    return spotlightLabels(this.workspaces, this.machines)(workspace) !== label;
+    return this.dimmed.has(`${workspace.machineId}:${workspace.id}`);
   }
 
   setShareLinks(on: boolean): void {

@@ -3361,6 +3361,33 @@ describe('TarfaStore project spotlight', () => {
     expect(store.isDimmed(byId('b'))).toBe(false);
   });
 
+  it('stops dimming once a single project is left, since no chip is shown to clear it', () => {
+    const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', null)]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    deliver([row('a', 'foo/a'), row('c', null)]);
+    expect(store.spotlightChips).toEqual([]);
+    expect(store.isDimmed(byId('c'))).toBe(false);
+  });
+
+  it('offers chips for the projects the filter leaves, and ignores a spotlight it filters out', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('x', 'bar/x')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('bar/x');
+    store.setFolderFilter(['foo']);
+    expect(store.spotlightChips.map((c) => c.label)).toEqual(['foo/a', 'foo/b']);
+    expect(store.isDimmed(byId('a'))).toBe(false);
+  });
+
+  it('clears the spotlight when the switch goes off', () => {
+    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.setProjectSpotlight(false);
+    store.setProjectSpotlight(true);
+    expect(store.spotlight).toBeNull();
+  });
+
   it("lights a child with its orchestrator's project", () => {
     const { store, byId } = listed([row('p', 'tool'), row('c', 'foo/web', { parentId: 'p' }), row('x', 'foo/x')]);
     store.setProjectSpotlight(true);
