@@ -15,19 +15,14 @@ describe('spotlightChips', () => {
   it('lists each project once, alphabetically, with its color', () => {
     const chips = spotlightChips([at('a', 'tool'), at('b', 'foo/web'), at('c', 'foo/web', { projectPath: '/home/u/workspace/foo/web/.worktrees/x' })], machines);
     expect(chips).toEqual([
-      { label: 'tool', short: 'tool', color: projectColor({ label: 'tool' }) },
-      { label: 'foo/web', short: 'web', color: projectColor({ label: 'foo/web' }) },
+      { label: 'foo/web', color: projectColor({ label: 'foo/web' }) },
+      { label: 'tool', color: projectColor({ label: 'tool' }) },
     ]);
   });
 
-  it('orders chips by the name they show', () => {
-    const chips = spotlightChips([at('a', 'zed/alpha'), at('b', 'beta'), at('c', 'acme/gamma')], machines);
-    expect(chips.map((c) => c.short)).toEqual(['alpha', 'beta', 'gamma']);
-  });
-
-  it('names a project by its full label when two would read the same', () => {
-    const chips = spotlightChips([at('a', 'foo/app'), at('b', 'bar/app'), at('c', 'baz/web')], machines);
-    expect(chips.map((c) => c.short)).toEqual(['bar/app', 'foo/app', 'web']);
+  it('names each chip by its path relative to the workspace folder, in that order', () => {
+    const chips = spotlightChips([at('a', 'zed/alpha'), at('b', 'beta'), at('c', 'Acme/gamma')], machines);
+    expect(chips.map((c) => c.label)).toEqual(['Acme/gamma', 'beta', 'zed/alpha']);
   });
 
   it('gives no chip to a workspace whose agent sends no project', () => {

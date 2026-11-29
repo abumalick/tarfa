@@ -63,7 +63,7 @@ function fakeStore(
     stagesView: false,
     projectColorOf: (_ws: unknown): string | null => null,
     folderColor: (_key: string): string | null => null,
-    spotlightChips: [] as { label: string; short: string; color: string }[],
+    spotlightChips: [] as { label: string; color: string }[],
     spotlight: null as string | null,
     toggleSpotlight: vi.fn(),
     isDimmed: (_ws: unknown) => false,
@@ -747,14 +747,15 @@ describe('WorkspaceList project colors', () => {
 describe('WorkspaceList project spotlight', () => {
   const at = (id: string, folder: string) => ({ ...ws, id, name: id, projectPath: `/home/u/workspace/${folder}` });
   const chips = [
-    { label: 'foo/api', short: 'api', color: '#7fd1a8' },
-    { label: 'foo/web', short: 'web', color: '#d6aaea' },
+    { label: 'foo/api', color: '#7fd1a8' },
+    { label: 'foo/web', color: '#d6aaea' },
   ];
 
   it('shows a chip per project, pressed when spotlit, and toggles it on a tap', async () => {
     const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: 'foo/web' };
     render(WorkspaceList, { props: { store: store as never } });
     const api = screen.getByRole('button', { name: 'Spotlight foo/api' });
+    expect(api.textContent?.trim()).toBe('foo/api');
     expect(api.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Spotlight foo/web' }).getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(api);

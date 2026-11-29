@@ -6,7 +6,6 @@ import { projectColor } from './project-colors';
 
 export interface SpotlightChip {
   label: string;
-  short: string;
   color: string;
 }
 
@@ -21,8 +20,8 @@ export function spotlightLabels(
 }
 
 // One chip per project a row can light with (top-level rows: a child rides with its
-// orchestrator), alphabetical by the name each shows, so chips stay put as urgency reorders the rows. A chip is
-// named by its last segment unless another chip would read the same.
+// orchestrator), named by its path relative to the workspace folder and alphabetical, so chips
+// stay put as urgency reorders the rows.
 export function spotlightChips(workspaces: readonly Workspace[], machines: readonly MachineConfig[]): SpotlightChip[] {
   const nestingParent = nestingParents(workspaces);
   const projects = new Map<string, Workspace>();
@@ -31,15 +30,7 @@ export function spotlightChips(workspaces: readonly Workspace[], machines: reado
     const label = projectLabel(machines, ws);
     if (label !== null && !projects.has(label)) projects.set(label, ws);
   }
-  const lastSegment = (label: string) => label.slice(label.lastIndexOf('/') + 1) || label;
-  const shortCounts = new Map<string, number>();
-  for (const label of projects.keys()) shortCounts.set(lastSegment(label), (shortCounts.get(lastSegment(label)) ?? 0) + 1);
-  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
   return [...projects.entries()]
-    .map(([label, ws]) => ({
-      label,
-      short: shortCounts.get(lastSegment(label))! > 1 ? label : lastSegment(label),
-      color: projectColor({ label, color: ws.project?.color, source: ws.project?.source }),
-    }))
-    .sort((a, b) => byName(a.short, b.short) || byName(a.label, b.label));
+    .map(([label, ws]) => ({ label, color: projectColor({ label, color: ws.project?.color, source: ws.project?.source }) }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
 }

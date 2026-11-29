@@ -20,7 +20,7 @@
         style:--project={chip.color}
         onclick={() => ontoggle(chip.label)}
       >
-        <span class="dot" aria-hidden="true"></span>{chip.short}
+        <span class="dot" aria-hidden="true"></span>{chip.label}
       </button>
     {/each}
   </div>
