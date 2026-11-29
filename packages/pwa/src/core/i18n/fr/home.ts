@@ -7,7 +7,7 @@ export const home: Messages['home'] = {
   spotlightGroup: 'Afficher des projets',
   spotlightAll: 'Tous',
   spotlightAllLabel: 'Afficher tous les projets',
-  hiddenNeedYou: (n) => plural(n, `${n} masqué vous attend`, `${n} masqués vous attendent`),
+  hiddenNeedYou: (n) => plural(n, `${n} espace masqué vous attend`, `${n} espaces masqués vous attendent`),
   agentAddress: 'Adresse par laquelle les autres sessions Claude écrivent à celle-ci',
   copiedId: (id: string) => `${id} copié`,
   tapToCopyId: (id: string) => `Touchez pour copier ${id}`,
