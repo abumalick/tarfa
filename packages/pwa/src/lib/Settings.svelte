@@ -191,20 +191,6 @@
       </div>
       <p class="hint">{msg().settings.groupByProjectHint}</p>
       <div class="row">
-        <span class="text"><span class="name">{msg().settings.projectColors}</span></span>
-        <button
-          type="button"
-          role="switch"
-          class="switch"
-          aria-checked={store.projectColors}
-          aria-label={msg().settings.projectColors}
-          onclick={() => store.setProjectColors(!store.projectColors)}
-        >
-          <span class="knob"></span>
-        </button>
-      </div>
-      <p class="hint">{msg().settings.projectColorsHint}</p>
-      <div class="row">
         <span class="text"><span class="name">{msg().settings.stagesView}</span></span>
         <button
           type="button"

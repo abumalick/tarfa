@@ -3276,11 +3276,8 @@ describe('TarfaStore project colors', () => {
   }
   const root = (path: string) => ({ project: { root: path } });
 
-  it('colors nothing until the setting is on, and persists it', () => {
+  it("colors a workspace by its project's label", () => {
     const { store, byId } = listed([row('a-1', '/home/u/workspace/foo/a', root('/home/u/workspace/foo/a'))]);
-    expect(store.projectColors).toBe(false);
-    expect(store.projectColorOf(byId('a-1'))).toBeNull();
-    store.setProjectColors(true);
     expect(store.projectColorOf(byId('a-1'))).toBe(projectColor({ label: 'foo/a' }));
   });
 
@@ -3289,14 +3286,12 @@ describe('TarfaStore project colors', () => {
       row('a-1', '/home/u/workspace/foo/a', { project: { root: '/home/u/workspace/foo/a', color: '#1c805a', source: 'project' } }),
       row('a-2', '/home/u/workspace/foo/a/.worktrees/x', { project: { root: '/home/u/workspace/foo/a', color: '#1c805a', source: 'project' } }),
     ]);
-    store.setProjectColors(true);
     expect(store.projectColorOf(byId('a-2'))).toBe(store.projectColorOf(byId('a-1')));
     expect(store.projectColorOf(byId('a-1'))).toBe(projectColor({ label: 'foo/a', color: '#1c805a', source: 'project' }));
   });
 
   it('leaves a workspace from an older agent uncolored beside a colored one', () => {
     const { store, byId } = listed([row('a-1', '/home/u/workspace/foo/a', root('/home/u/workspace/foo/a')), row('b-1', '/home/u/workspace/bar')]);
-    store.setProjectColors(true);
     expect(store.projectColorOf(byId('a-1'))).not.toBeNull();
     expect(store.projectColorOf(byId('b-1'))).toBeNull();
   });
@@ -3308,7 +3303,6 @@ describe('TarfaStore project colors', () => {
       row('t-1', '/home/u/workspace/tool', root('/home/u/workspace/tool')),
       row('t-2', '/home/u/workspace/foo/a', { ...root('/home/u/workspace/foo/a'), parentId: 't-1' }),
     ]);
-    store.setProjectColors(true);
     expect(store.folderColor('foo')).toBeNull();
     expect(store.folderColor('foo/a')).toBe(projectColor({ label: 'foo/a' }));
     expect(store.folderColor('tool')).toBe(projectColor({ label: 'tool' }));

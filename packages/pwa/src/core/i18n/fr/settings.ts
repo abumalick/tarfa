@@ -18,8 +18,6 @@ export const settings: Messages['settings'] = {
   workspaceList: 'Liste des espaces de travail',
   groupByProject: 'Regrouper par projet',
   groupByProjectHint: 'Un projet remonte dès qu’un de ses espaces de travail a besoin de vous.',
-  projectColors: 'Couleurs des projets',
-  projectColorsHint: 'Le nom de chaque projet dans sa couleur : sa marque, choisie avec tarfa color dans le projet, ou une couleur commune à son dossier parent.',
   stagesView: 'Étapes des tâches',
   stagesViewHint: 'Regroupe la liste par étape, les étapes actives d’abord, chaque fil sous l’étape de son orchestrateur. Demande une machine à jour. Un tour qu’un agent termine sur une étape d’attente s’affiche En attente dans tous les cas.',
   dictation: 'Dictée',

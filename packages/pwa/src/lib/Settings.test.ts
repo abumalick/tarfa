@@ -37,8 +37,6 @@ function fakeStore(overrides: Record<string, unknown> = {}) {
     setShareLinks: vi.fn(),
     groupByProject: false,
     setGroupByProject: vi.fn(),
-    projectColors: false,
-    setProjectColors: vi.fn(),
     languageChoice: 'auto',
     dictationKeyFocus: null as { machineId: string; provider: string } | null,
     setLanguageChoice: vi.fn(),
@@ -296,15 +294,6 @@ describe('Settings — workspace list', () => {
     expect(store.setGroupByProject).toHaveBeenCalledWith(true);
   });
 
-  it('turns project colors on, and says how to set one', async () => {
-    const store = fakeStore();
-    render(Settings, { props: { store: store as never } });
-    const toggle = screen.getByRole('switch', { name: /project colors/i });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    await fireEvent.click(toggle);
-    expect(store.setProjectColors).toHaveBeenCalledWith(true);
-    expect(screen.getByText(/tarfa color/)).toBeInTheDocument();
-  });
 });
 
 describe('Settings — terminal links', () => {

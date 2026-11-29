@@ -244,8 +244,6 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
-  // Each project's name in its color (Settings); see `projectColorOf`.
-  projectColors = $state(false);
   // The language picked in Settings; 'auto' follows the phone.
   languageChoice = $state<LanguageChoice>('auto');
   // Global terminal font size (zoom), persisted via settings (loaded in start()).
@@ -481,7 +479,6 @@ export class TarfaStore {
     this.shareLinks = this.deps.settings.shareLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
-    this.projectColors = this.deps.settings.projectColors();
     this.readAloudRate = this.deps.settings.readAloudRate();
     this.readAloudPlayer?.setRate(this.readAloudRate);
     this.audioPlayer?.setRate(this.readAloudRate);
@@ -1492,15 +1489,9 @@ export class TarfaStore {
     this.deps.settings.setStagesView(on);
   }
 
-  setProjectColors(on: boolean): void {
-    this.projectColors = on;
-    this.deps.settings.setProjectColors(on);
-  }
-
-  // A workspace's project color, or null with the setting off or from an agent that sends no
-  // project. The label is the root shown like the filter's folders, so colors and folders agree.
+  // A workspace's project color, or null from an agent that sends no project. The label is the root shown like the filter's folders, so colors and folders agree.
   projectColorOf(workspace: Workspace): string | null {
-    if (!this.projectColors || !workspace.project) return null;
+    if (!workspace.project) return null;
     const label = projectLabel(this.machines, workspace);
     if (label === null) return null;
     return projectColor({ label, color: workspace.project.color, source: workspace.project.source });

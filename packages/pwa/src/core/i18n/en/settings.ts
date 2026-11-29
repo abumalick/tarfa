@@ -16,8 +16,6 @@ export const settings = {
   workspaceList: 'Workspace list',
   groupByProject: 'Group by project',
   groupByProjectHint: 'A project moves up as soon as one of its workspaces needs you.',
-  projectColors: 'Project colors',
-  projectColorsHint: 'Each project’s name in its color: its brand, set with tarfa color in the project, or one shared by its parent folder.',
   stagesView: 'Task stages',
   stagesViewHint: 'Groups the list by stage, the active ones first, each thread under its orchestrator’s stage. Needs an up-to-date machine. A turn an agent ends on a waiting stage reads Waiting either way.',
   dictation: 'Dictation',
