@@ -3345,12 +3345,34 @@ describe('TarfaStore project spotlight', () => {
     expect(store.isDimmed(byId('b'))).toBe(false);
   });
 
-  it('switches to another project with one tap', () => {
-    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b')]);
+  it('lights several projects at once, and untaps one alone', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
     store.setProjectSpotlight(true);
     store.toggleSpotlight('foo/a');
     store.toggleSpotlight('foo/b');
+    expect(store.spotlight).toEqual(['foo/a', 'foo/b']);
+    expect([store.isDimmed(byId('a')), store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, false, true]);
+    store.toggleSpotlight('foo/a');
     expect([store.isDimmed(byId('a')), store.isDimmed(byId('b'))]).toEqual([true, false]);
+  });
+
+  it('clears every spotlight in one go', () => {
+    const { store, byId } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.toggleSpotlight('foo/b');
+    store.clearSpotlight();
+    expect(store.spotlight).toEqual([]);
+    expect(store.isDimmed(byId('c'))).toBe(false);
+  });
+
+  it('keeps lighting the spotlit projects still listed when one leaves', () => {
+    const { store, byId, deliver } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
+    store.setProjectSpotlight(true);
+    store.toggleSpotlight('foo/a');
+    store.toggleSpotlight('foo/b');
+    deliver([row('b', 'foo/b'), row('c', 'foo/c')]);
+    expect([store.isDimmed(byId('b')), store.isDimmed(byId('c'))]).toEqual([false, true]);
   });
 
   it('stops dimming once the spotlit project leaves the list', () => {
@@ -3385,7 +3407,7 @@ describe('TarfaStore project spotlight', () => {
     store.toggleSpotlight('foo/a');
     store.setProjectSpotlight(false);
     store.setProjectSpotlight(true);
-    expect(store.spotlight).toBeNull();
+    expect(store.spotlight).toEqual([]);
   });
 
   it("lights a child with its orchestrator's project", () => {

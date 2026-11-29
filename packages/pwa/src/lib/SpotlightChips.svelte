@@ -6,7 +6,10 @@
     chips,
     spotlight,
     ontoggle,
-  }: { chips: SpotlightChip[]; spotlight: string | null; ontoggle: (label: string) => void } = $props();
+    onclear,
+  }: { chips: SpotlightChip[]; spotlight: readonly string[]; ontoggle: (label: string) => void; onclear: () => void } = $props();
+
+  const anyLit = $derived(chips.some((c) => spotlight.includes(c.label)));
 </script>
 
 {#if chips.length > 1}
@@ -15,7 +18,7 @@
       <button
         type="button"
         class="chip"
-        aria-pressed={spotlight === chip.label}
+        aria-pressed={spotlight.includes(chip.label)}
         aria-label={msg().home.spotlight(chip.label)}
         style:--project={chip.color}
         onclick={() => ontoggle(chip.label)}
@@ -23,6 +26,11 @@
         <span class="dot" aria-hidden="true"></span>{chip.label}
       </button>
     {/each}
+    {#if anyLit}
+      <button type="button" class="chip clear" aria-label={msg().home.spotlightClearLabel} onclick={onclear}>
+        <span aria-hidden="true">✕</span>{msg().home.spotlightClear}
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -40,8 +48,12 @@
     color: var(--text);
     font: inherit;
     font-size: 0.8rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
     touch-action: manipulation;
   }
   .chip[aria-pressed='true'] { border-color: var(--project); background: var(--surface-press); }
+  .clear { color: var(--text-dim); }
   .dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--project); flex: 0 0 auto; }
 </style>

@@ -245,10 +245,10 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
-  // The project chips on the home list (Settings), and the project one of them spotlights. The
+  // The project chips on the home list (Settings), and the projects they spotlight. The
   // spotlight is not persisted: a reload never opens on a dimmed list.
   projectSpotlight = $state(false);
-  spotlight = $state<string | null>(null);
+  spotlight = $state<readonly string[]>([]);
   // The language picked in Settings; 'auto' follows the phone.
   languageChoice = $state<LanguageChoice>('auto');
   // Global terminal font size (zoom), persisted via settings (loaded in start()).
@@ -1511,7 +1511,7 @@ export class TarfaStore {
 
   setProjectSpotlight(on: boolean): void {
     this.projectSpotlight = on;
-    if (!on) this.spotlight = null;
+    if (!on) this.spotlight = [];
     this.deps.settings.setProjectSpotlight(on);
   }
 
@@ -1523,18 +1523,29 @@ export class TarfaStore {
     return chips.length > 1 ? chips : [];
   });
 
-  // The rows that fade, by `machineId:id`, computed once per change rather than per row. A
-  // spotlight with no chip on screen (its project left the list) dims nothing, since nothing
-  // would be left to turn it off.
+  // The rows that fade, by `machineId:id`, computed once per change rather than per row. Only
+  // spotlit projects with a chip on screen count: one that left the list dims nothing, since no
+  // chip would be left to turn it off.
   private readonly dimmed: ReadonlySet<string> = $derived.by(() => {
-    const label = this.spotlight;
-    if (label === null || !this.spotlightChips.some((c) => c.label === label)) return new Set<string>();
+    const lit = new Set(this.spotlight.filter((label) => this.spotlightChips.some((c) => c.label === label)));
+    if (lit.size === 0) return new Set<string>();
     const labelOf = spotlightLabels(this.workspaces, this.machines);
-    return new Set(this.workspaces.filter((ws) => labelOf(ws) !== label).map((ws) => `${ws.machineId}:${ws.id}`));
+    return new Set(
+      this.workspaces
+        .filter((ws) => {
+          const label = labelOf(ws);
+          return label === null || !lit.has(label);
+        })
+        .map((ws) => `${ws.machineId}:${ws.id}`),
+    );
   });
 
   toggleSpotlight(label: string): void {
-    this.spotlight = this.spotlight === label ? null : label;
+    this.spotlight = this.spotlight.includes(label) ? this.spotlight.filter((l) => l !== label) : [...this.spotlight, label];
+  }
+
+  clearSpotlight(): void {
+    this.spotlight = [];
   }
 
   isDimmed(workspace: Workspace): boolean {

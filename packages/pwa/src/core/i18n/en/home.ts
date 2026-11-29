@@ -1,6 +1,8 @@
 export const home = {
   spotlight: (project: string) => `Spotlight ${project}`,
-  spotlightGroup: 'Spotlight a project',
+  spotlightGroup: 'Spotlight projects',
+  spotlightClear: 'Clear',
+  spotlightClearLabel: 'Clear the spotlight',
   agentAddress: 'Address other Claude sessions message this one by',
   copiedId: (id: string) => `Copied ${id}`,
   tapToCopyId: (id: string) => `Tap to copy ${id}`,

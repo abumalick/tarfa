@@ -17,7 +17,7 @@ export const settings = {
   groupByProject: 'Group by project',
   groupByProjectHint: 'A project moves up as soon as one of its workspaces needs you.',
   projectSpotlight: 'Project spotlight',
-  projectSpotlightHint: 'A chip per project under the filter: tap one to fade the other projects’ workspaces, tap it again to bring them back. Nothing is hidden.',
+  projectSpotlightHint: 'A chip per project under the filter: tap one or several to fade the other projects’ workspaces, tap again or Clear to bring them back. Nothing is hidden.',
   stagesView: 'Task stages',
   stagesViewHint: 'Groups the list by stage, the active ones first, each thread under its orchestrator’s stage. Needs an up-to-date machine. A turn an agent ends on a waiting stage reads Waiting either way.',
   dictation: 'Dictation',

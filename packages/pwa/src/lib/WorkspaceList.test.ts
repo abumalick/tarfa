@@ -64,8 +64,9 @@ function fakeStore(
     projectColorOf: (_ws: unknown): string | null => null,
     folderColor: (_key: string): string | null => null,
     spotlightChips: [] as { label: string; color: string }[],
-    spotlight: null as string | null,
+    spotlight: [] as string[],
     toggleSpotlight: vi.fn(),
+    clearSpotlight: vi.fn(),
     isDimmed: (_ws: unknown) => false,
     collapsedStages: new SvelteSet<string>(),
     toggleStage(name: string) {
@@ -752,7 +753,7 @@ describe('WorkspaceList project spotlight', () => {
   ];
 
   it('shows a chip per project, pressed when spotlit, and toggles it on a tap', async () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: 'foo/web' };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/web'] };
     render(WorkspaceList, { props: { store: store as never } });
     const api = screen.getByRole('button', { name: 'Spotlight foo/api' });
     expect(api.textContent?.trim()).toBe('foo/api');
@@ -762,6 +763,21 @@ describe('WorkspaceList project spotlight', () => {
     expect(store.toggleSpotlight).toHaveBeenCalledWith('foo/api');
   });
 
+  it('presses every spotlit chip, and clears them all from one chip', async () => {
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/api', 'foo/web'] };
+    render(WorkspaceList, { props: { store: store as never } });
+    expect(screen.getByRole('button', { name: 'Spotlight foo/api' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Spotlight foo/web' }).getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear the spotlight' }));
+    expect(store.clearSpotlight).toHaveBeenCalled();
+  });
+
+  it('offers no clear chip with nothing spotlit on screen', () => {
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['bar/gone'] };
+    render(WorkspaceList, { props: { store: store as never } });
+    expect(screen.queryByRole('button', { name: 'Clear the spotlight' })).toBeNull();
+  });
+
   it('shows no chips for a single project', () => {
     const store = { ...fakeStore([at('a1', 'foo/api')]), spotlightChips: chips.slice(0, 1) };
     render(WorkspaceList, { props: { store: store as never } });
@@ -769,7 +785,7 @@ describe('WorkspaceList project spotlight', () => {
   });
 
   it('dims the rows the spotlight leaves out, keeping them listed', () => {
-    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: 'foo/api', isDimmed: (w: { id: string }) => w.id === 'w1' };
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), spotlightChips: chips, spotlight: ['foo/api'], isDimmed: (w: { id: string }) => w.id === 'w1' };
     const { container } = render(WorkspaceList, { props: { store: store as never } });
     const rows = [...container.querySelectorAll('.row')];
     expect(rows.map((r) => r.classList.contains('dim'))).toEqual([false, true]);

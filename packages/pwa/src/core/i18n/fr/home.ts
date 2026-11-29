@@ -4,7 +4,9 @@ const plural = (n: number, one: string, many: string) => (n <= 1 ? one : many);
 
 export const home: Messages['home'] = {
   spotlight: (project) => `Mettre en avant ${project}`,
-  spotlightGroup: 'Mettre un projet en avant',
+  spotlightGroup: 'Mettre des projets en avant',
+  spotlightClear: 'Effacer',
+  spotlightClearLabel: 'Effacer la mise en avant',
   agentAddress: 'Adresse par laquelle les autres sessions Claude écrivent à celle-ci',
   copiedId: (id: string) => `${id} copié`,
   tapToCopyId: (id: string) => `Touchez pour copier ${id}`,

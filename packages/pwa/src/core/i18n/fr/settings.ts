@@ -19,7 +19,7 @@ export const settings: Messages['settings'] = {
   groupByProject: 'Regrouper par projet',
   groupByProjectHint: 'Un projet remonte dès qu’un de ses espaces de travail a besoin de vous.',
   projectSpotlight: 'Mise en avant des projets',
-  projectSpotlightHint: 'Une pastille par projet sous le filtre : touchez-en une pour estomper les espaces de travail des autres projets, touchez-la à nouveau pour les rétablir. Rien n’est masqué.',
+  projectSpotlightHint: 'Une pastille par projet sous le filtre : touchez-en une ou plusieurs pour estomper les espaces de travail des autres projets, touchez à nouveau ou Effacer pour les rétablir. Rien n’est masqué.',
   stagesView: 'Étapes des tâches',
   stagesViewHint: 'Regroupe la liste par étape, les étapes actives d’abord, chaque fil sous l’étape de son orchestrateur. Demande une machine à jour. Un tour qu’un agent termine sur une étape d’attente s’affiche En attente dans tous les cas.',
   dictation: 'Dictée',

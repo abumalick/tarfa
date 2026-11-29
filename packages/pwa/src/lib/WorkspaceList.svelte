@@ -443,7 +443,7 @@
     total={store.workspaces.length}
     colorOf={(key) => store.folderColor(key)}
   />
-  <SpotlightChips chips={store.spotlightChips} spotlight={store.spotlight} ontoggle={(label) => store.toggleSpotlight(label)} />
+  <SpotlightChips chips={store.spotlightChips} spotlight={store.spotlight} ontoggle={(label) => store.toggleSpotlight(label)} onclear={() => store.clearSpotlight()} />
   {#if visibleWorkspaces.length === 0}
     <!-- Reachable only in hide mode (an `only` selection always keeps at least one session,
          since you can only select a folder that has some). The "No workspaces yet" view above
