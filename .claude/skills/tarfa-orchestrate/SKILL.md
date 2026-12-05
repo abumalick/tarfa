@@ -88,6 +88,11 @@ again, wait on it again.
   prompt. So keep one running while a child works (from the spawn, and after an answer that sets
   it going again). A stop with no message from that child: look at it (`tarfa peek <id>`), and
   nudge it or tell the user. After a `needs-orchestrator`, its message is already with you.
+- **Text after the `❯` prompt in a `tarfa peek` (or a pane capture) is usually nobody's.** Claude
+  Code shows a suggested next prompt there, in grey, until someone presses → to accept it; a
+  plain-text capture drops the grey, so it reads like a message the user typed and never sent.
+  Never report it as the user's unsent instruction, and never press Enter on it. What the user
+  asked is what they told you; ask them when unsure.
 - **`tarfa ls --mine` shows every child and its state.** `needs-orchestrator` means the child
   ended its turn right after messaging you: a question or its final report is waiting.
   `needs-feedback` means it stopped for the user (a permission prompt, an error).
