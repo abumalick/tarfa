@@ -16,6 +16,7 @@ const PROXIES_TASKS_MAX = 256;
 // QEMU's own overhead on top of the guest's RAM.
 const VM_MEMORY_OVERHEAD_MIB = 1024;
 const DEACTIVATING_POLLS = 30;
+const QEMU_PATH = '/usr/bin/qemu-system-x86_64';
 const DEFAULT_BOOT_TIMEOUT_MS = 30 * 60_000;
 const DOWNLOAD_TIMEOUT_SEC = 30 * 60;
 const SUMS_TIMEOUT_SEC = 60;
@@ -86,6 +87,7 @@ async function startUnit(
   properties: readonly string[],
   command: readonly string[],
   pollMs: number,
+  beforeStart: () => Promise<void> = async () => {},
 ): Promise<void> {
   let state = await unitState(shell, unit);
   for (let i = 0; state === 'deactivating' && i < DEACTIVATING_POLLS; i++) {
@@ -94,6 +96,7 @@ async function startUnit(
   }
   if (state === 'deactivating') throw new Error(`${unit} is still stopping; try again once it has stopped`);
   if (state === 'active' || state === 'activating') return;
+  await beforeStart();
   if (state === 'failed') await shell.run('systemctl', ['--user', 'reset-failed', unit]);
   await must(shell, 'systemd-run', ['--user', `--unit=${unit}`, ...properties.flatMap((p) => ['-p', p]), '--', ...command]);
 }
@@ -117,11 +120,21 @@ async function ensureBaseImage(shell: Shell, paths: BoxPaths): Promise<void> {
     await shell.run('rm', ['-f', part]);
     throw new Error(`${name}: SHA256 mismatch (expected ${expected}, got ${actual})`);
   }
-  // A backing file would let the image name any host file as its content.
-  const info = JSON.parse((await must(shell, 'qemu-img', ['info', '--output=json', part])).stdout.toString()) as Record<string, unknown>;
-  if ('backing-filename' in info || 'full-backing-filename' in info) {
+  // A backing or external data file would let the image name any host file as its content.
+  const info = JSON.parse(
+    (await must(shell, 'qemu-img', ['info', '-f', 'qcow2', '--output=json', part])).stdout.toString(),
+  ) as { format?: unknown; 'backing-filename'?: unknown; 'full-backing-filename'?: unknown; 'format-specific'?: { data?: { 'data-file'?: unknown } } };
+  const refusal =
+    info.format !== 'qcow2'
+      ? 'it is not qcow2'
+      : 'backing-filename' in info || 'full-backing-filename' in info
+        ? 'it has a backing file'
+        : info['format-specific']?.data?.['data-file'] !== undefined
+          ? 'it has an external data file'
+          : undefined;
+  if (refusal) {
     await shell.run('rm', ['-f', part]);
-    throw new Error(`${name}: refusing a base image with a backing file`);
+    throw new Error(`${name}: refusing the base image: ${refusal}`);
   }
   await must(shell, 'mv', [part, paths.baseImage]);
 }
@@ -144,10 +157,13 @@ async function ensureSeed(shell: Shell, paths: BoxPaths, sshPubKey: string): Pro
   await must(shell, 'genisoimage', ['-quiet', '-output', paths.seedIso, '-volid', 'cidata', '-joliet', '-rock', userDataPath, metaDataPath]);
 }
 
+function portAnswers(shell: Shell, port: number): Promise<boolean> {
+  return shell.run('bash', ['-c', `exec 3<>/dev/tcp/127.0.0.1/${port}`], { timeoutMs: 5000 }).then((r) => r.code === 0);
+}
+
 async function waitForPort(shell: Shell, port: number, deadline: number, pollMs: number): Promise<void> {
   for (;;) {
-    const probe = await shell.run('bash', ['-c', `exec 3<>/dev/tcp/127.0.0.1/${port}`], { timeoutMs: 5000 });
-    if (probe.code === 0) return;
+    if (await portAnswers(shell, port)) return;
     if (Date.now() >= deadline) {
       throw new Error(`proxy port 127.0.0.1:${port} did not open; see journalctl --user -u ${PROXIES_UNIT}`);
     }
@@ -208,6 +224,9 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   if (!nc || !`${nc.stdout.toString()}${nc.stderr}`.includes('OpenBSD netcat')) {
     throw new Error(`${NC_PATH} must be OpenBSD netcat (Debian/Ubuntu package netcat-openbsd)`);
   }
+  if ((await shell.run('test', ['-x', QEMU_PATH])).code !== 0) {
+    throw new Error(`${QEMU_PATH} not found (Debian/Ubuntu package qemu-system-x86)`);
+  }
   const pollMs = cfg.pollMs ?? 1000;
   const deadline = Date.now() + (cfg.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS);
 
@@ -217,6 +236,13 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
     [`MemoryMax=${PROXIES_MEMORY_MAX}`, `TasksMax=${PROXIES_TASKS_MAX}`],
     cfg.proxiesCommand,
     pollMs,
+    async () => {
+      for (const port of [cfg.egressPort, cfg.modelPort]) {
+        if (await portAnswers(shell, port)) {
+          throw new Error(`127.0.0.1:${port} is already in use by another process; ${PROXIES_UNIT} needs it`);
+        }
+      }
+    },
   );
 
   await must(shell, 'mkdir', ['-p', paths.stateDir]);
@@ -253,7 +279,7 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
       `TasksMax=${VM_TASKS_MAX}`,
       `CPUQuota=${cfg.cpus * 100}%`,
     ],
-    ['qemu-system-x86_64', ...args],
+    [QEMU_PATH, ...args],
     pollMs,
   );
 

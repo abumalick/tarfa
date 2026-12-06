@@ -81,6 +81,9 @@ describe.skipIf(!live)('box VM (live)', () => {
   it('gets no UDP answer from slirp DNS, a public resolver or the tailnet resolver', async () => {
     // An A query for example.com; the same nc command run on the host gets a reply from 1.1.1.1.
     const query = String.raw`\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01`;
+    const tool = await guest('command -v dig || command -v nc');
+    expect(tool.code, `the guest needs dig or nc for the UDP probe: ${tool.out}`).toBe(0);
+    console.log(`udp probe tool: ${tool.out}`);
     for (const host of ['10.0.2.3', '1.1.1.1', '100.100.100.100']) {
       const r = await guest(
         `if command -v dig >/dev/null; then dig +time=2 +tries=1 @${host} example.com; ` +
@@ -88,6 +91,7 @@ describe.skipIf(!live)('box VM (live)', () => {
       );
       expect(r.code, `UDP ${host}:53 must not answer (${r.out})`).not.toBe(0);
       expect(r.code, `ssh failed while probing UDP ${host}:53: ${r.out}`).not.toBe(255);
+      expect(r.out).not.toMatch(/not found/);
       console.log(`closed udp ${host}:53 (exit ${r.code})`);
     }
   });

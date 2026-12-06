@@ -14,6 +14,8 @@ class FakeShell implements Shell {
   present = new Set<string>();
   /** A unit's state; a list is read one entry per query, the last one sticking. */
   states = new Map<string, string | string[]>();
+  /** Ports something other than the proxies already listens on. */
+  squatted = new Set<number>();
   constructor(private readonly respond: Responder = () => undefined) {}
 
   async run(cmd: string, args: readonly string[], opts?: { input?: Buffer }): Promise<ShellResult> {
@@ -24,6 +26,12 @@ class FakeShell implements Shell {
     if (cmd === 'systemctl' && args[1] === 'is-active') {
       const state = this.state(args[2]!);
       return { code: state === 'active' ? 0 : 3, stdout: Buffer.from(`${state}\n`), stderr: '' };
+    }
+    const portProbe = cmd === 'bash' ? /\/dev\/tcp\/127\.0\.0\.1\/(\d+)/.exec(args.join(' ')) : null;
+    if (portProbe) {
+      const proxies = this.states.get('tarfa-box-proxies');
+      const listening = this.squatted.has(Number(portProbe[1])) || proxies === 'active';
+      return { code: listening ? 0 : 1, stdout: Buffer.alloc(0), stderr: '' };
     }
     if (cmd === 'systemd-run') this.states.set(args[1]!.slice('--unit='.length), 'active');
     if (cmd === '/usr/bin/nc') return { code: 1, stdout: Buffer.alloc(0), stderr: 'OpenBSD netcat (Debian patchlevel 1.226-1ubuntu2)\nusage: nc [-46CDdFhklNnrStUuvZz]\n' };
@@ -116,7 +124,7 @@ describe('vmUp', () => {
       'CPUQuota=800%',
       '--',
     ]);
-    expect(args[11]).toBe('qemu-system-x86_64');
+    expect(args[11]).toBe('/usr/bin/qemu-system-x86_64');
     expect(args[args.indexOf('-netdev') + 1]).toContain('restrict=on');
   });
 
@@ -279,6 +287,38 @@ describe('vmUp', () => {
       expect(c.args.join(' ')).toContain('--proto =https --proto-redir =https');
       expect(c.args).toContain('--max-time');
     }
+  });
+
+  it('refuses proxy ports already taken before starting the proxies', async () => {
+    const shell = readyShell();
+    shell.squatted.add(cfg.modelPort);
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/127\.0\.0\.1:47180 is already in use/);
+    expect(shell.index(startsUnit('tarfa-box-proxies'))).toBe(-1);
+    expect(shell.index(startsUnit('tarfa-box-vm'))).toBe(-1);
+  });
+
+  it('refuses when QEMU is not installed at its absolute path', async () => {
+    const shell = new FakeShell((c) =>
+      c.cmd === 'test' && c.args.join(' ') === '-x /usr/bin/qemu-system-x86_64' ? { code: 1 } : undefined,
+    );
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/\/usr\/bin\/qemu-system-x86_64/);
+    expect(shell.index((c) => c.cmd === 'systemd-run')).toBe(-1);
+  });
+
+  it.each([
+    ['a base image that is not qcow2', '{"format": "raw"}', /not qcow2/],
+    ['a base image with an external data file', '{"format": "qcow2", "format-specific": {"type": "qcow2", "data": {"data-file": "/dev/sda"}}}', /data file/],
+  ])('refuses %s', async (_name, info, message) => {
+    const shell = new FakeShell((c) => (c.cmd === 'qemu-img' && c.args[0] === 'info' ? { stdout: Buffer.from(info) } : undefined));
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(message);
+    expect(shell.index((c) => c.cmd === 'mv')).toBe(-1);
+  });
+
+  it('reads the image info as qcow2, never probing the format', async () => {
+    const shell = new FakeShell();
+    await vmUp(shell, paths, cfg);
+    const info = shell.calls.find((c) => c.cmd === 'qemu-img' && c.args[0] === 'info')!;
+    expect(info.args).toEqual(['info', '-f', 'qcow2', '--output=json', `${paths.baseImage}.part`]);
   });
 
   it('refuses a base image that has a backing file', async () => {
