@@ -1,6 +1,6 @@
 import type { Shell, ShellResult } from '../ports/shell';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_PROXY, containerArgs, MODEL_HOST } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, containerArgs } from './container-args';
 import { parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
@@ -42,7 +42,7 @@ async function mustGuest(
 
 export async function buildImage(shell: Shell, target: GuestTarget, contextTar: Buffer): Promise<void> {
   // Predefined proxy build args reach RUN steps without being kept in the image.
-  const proxyArgs = Object.entries({ HTTP_PROXY: BOX_PROXY, HTTPS_PROXY: BOX_PROXY, NO_PROXY: MODEL_HOST }).flatMap(
+  const proxyArgs = Object.entries({ HTTP_PROXY: BOX_PROXY, HTTPS_PROXY: BOX_PROXY, NO_PROXY: BOX_NO_PROXY }).flatMap(
     ([key, value]) => ['--build-arg', `${key}=${value}`, '--build-arg', `${key.toLowerCase()}=${value}`],
   );
   await mustGuest(shell, target, 'docker build', sudo(['docker', 'build', '-t', BOX_IMAGE, ...proxyArgs, '-']), contextTar, BUILD_TIMEOUT_MS);

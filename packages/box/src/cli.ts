@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './box/boxes';
-import { BOX_IMAGE, parseMemMiB } from './box/container-args';
+import { BOX_IMAGE, parseCpus, parseMemMiB } from './box/container-args';
 import { parseBoxName } from './box/name';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
@@ -91,7 +91,7 @@ async function runImage(action: string | undefined): Promise<void> {
   if (action !== 'build') throw new Error(USAGE);
   const shell = new NodeShell();
   const context = fileURLToPath(new URL('../image', import.meta.url));
-  const tar = await shell.run('tar', ['-C', context, '-c', '.']);
+  const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh']);
   if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr.trim()}`);
   const started = Date.now();
   await buildImage(shell, await guestTarget(), tar.stdout);
@@ -115,7 +115,7 @@ async function runCreate(args: string[]): Promise<void> {
   await createBox(new NodeShell(), await guestTarget(), {
     name: parseBoxName(name),
     memMiB: mem === undefined ? undefined : parseMemMiB(mem),
-    cpus: cpus === undefined ? undefined : Number(cpus),
+    cpus: cpus === undefined ? undefined : parseCpus(cpus),
   });
   console.log(`box ${name} created`);
 }

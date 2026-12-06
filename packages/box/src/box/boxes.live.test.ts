@@ -30,6 +30,14 @@ async function inBox(name: string, cmd: string, timeoutMs = 60_000): Promise<{ c
   return { code: r.code, out: `${r.stdout.toString()}${r.stderr}`.trim() };
 }
 
+/** OOM kills counted in the box's own cgroup, its nested containers included. */
+async function oomKills(name: string): Promise<number> {
+  const events = await inBox(name, 'cat /sys/fs/cgroup/memory.events');
+  const kills = /^oom_kill (\d+)$/m.exec(events.out)?.[1];
+  if (events.code !== 0 || kills === undefined) throw new Error(`memory.events in ${name}: ${events.out}`);
+  return Number(kills);
+}
+
 async function removeTestBoxes(): Promise<void> {
   const present = new Set((await listBoxes(shell, target)).map((b) => b.name));
   for (const name of NAMES) if (present.has(name)) await removeBox(shell, target, name);
@@ -79,17 +87,30 @@ describe.skipIf(!live)('boxes (live)', () => {
     for (const name of NAMES) {
       const ready = await inBox(name, 'for i in $(seq 60); do docker exec pg pg_isready -h 127.0.0.1 && exit 0; sleep 1; done; exit 1', 120_000);
       expect(ready.code, `pg_isready in ${name}: ${ready.out}`).toBe(0);
-      const page = await inBox(name, "curl -fsS --noproxy '*' http://127.0.0.1:8080/ | grep -c nginx");
+      const page = await inBox(name, "curl -fsS http://127.0.0.1:8080/ | grep -c nginx");
       expect(page.code, `nginx in ${name}: ${page.out}`).toBe(0);
     }
   }, 40 * 60_000);
 
-  it("kills a memory bomb at box A's cap while both databases keep answering", async () => {
+  it("kills a memory bomb at box A's own cap while both databases keep answering", async () => {
+    const before = { a: await oomKills('lt-a'), b: await oomKills('lt-b') };
     const bomb = await inBox('lt-a', 'docker run --rm alpine tail /dev/zero; echo "exit=$?"', 10 * 60_000);
     expect(bomb.out).toMatch(/^exit=137$/m);
+    expect(await oomKills('lt-a'), "the OOM kill happened in box A's own cgroup").toBeGreaterThan(before.a);
+    expect(await oomKills('lt-b')).toBe(before.b);
     for (const name of NAMES) {
       const ready = await inBox(name, 'docker exec pg pg_isready -h 127.0.0.1');
       expect(ready.code, `pg_isready in ${name} after the bomb: ${ready.out}`).toBe(0);
     }
   }, 15 * 60_000);
+
+  it("keeps the tmux session once claude has run, whatever its exit", async () => {
+    const ready = await inBox('lt-a', 'mkdir -p /work/.box && touch /work/.box/ready');
+    expect(ready.code, ready.out).toBe(0);
+    // Long enough for the pane to start claude and, today, see it exit.
+    await new Promise((resolve) => setTimeout(resolve, 20_000));
+    const session = await inBox('lt-a', 'tmux -L box has-session -t main && tmux -L box capture-pane -p -t main');
+    expect(session.code, session.out).toBe(0);
+    console.log(`lt-a pane after ready:\n${session.out}`);
+  }, 120_000);
 });

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BOX_DEFAULTS, BOX_IMAGE, containerArgs, parseMemMiB, type BoxSpec } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
 
 const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE, runtime: 'privileged' };
 
@@ -49,8 +51,8 @@ describe('containerArgs', () => {
     expect(envOf(containerArgs(spec))).toMatchObject({
       HTTP_PROXY: 'http://10.0.2.100:3128',
       HTTPS_PROXY: 'http://10.0.2.100:3128',
-      NO_PROXY: '10.0.2.101',
-      ANTHROPIC_BASE_URL: 'http://10.0.2.101',
+      NO_PROXY: '10.0.2.101,localhost,127.0.0.1,::1',
+      ANTHROPIC_BASE_URL: 'http://10.0.2.101:80',
       ANTHROPIC_API_KEY: 'box-proxy',
     });
   });
@@ -89,5 +91,29 @@ describe('parseMemMiB', () => {
 
   it.each(['', '2', '2k', '-1g', '0g', 'g', '1e3m', '2g;rm'])('refuses %j', (s) => {
     expect(() => parseMemMiB(s)).toThrow('invalid memory');
+  });
+});
+
+describe('parseCpus', () => {
+  it('reads a whole or decimal number', () => {
+    expect(parseCpus('2')).toBe(2);
+    expect(parseCpus('1.5')).toBe(1.5);
+  });
+
+  it.each(['', '0', '-1', '1e3', '0x2', '2 ', ' 2', 'Infinity', '.5', '2.'])('refuses %j', (s) => {
+    expect(() => parseCpus(s)).toThrow('invalid cpus');
+  });
+});
+
+describe('entrypoint.sh', () => {
+  const entrypoint = readFileSync(fileURLToPath(new URL('../../image/entrypoint.sh', import.meta.url)), 'utf8');
+
+  it('keeps the session after claude exits', () => {
+    expect(entrypoint).toContain('bash -lc "claude --dangerously-skip-permissions"; exec bash -l');
+    expect(entrypoint).not.toMatch(/exec claude/);
+  });
+
+  it("gives the nested dockerd the box's NO_PROXY", () => {
+    expect(entrypoint).toContain(`NO_PROXY=${BOX_NO_PROXY} no_proxy=${BOX_NO_PROXY}`);
   });
 });

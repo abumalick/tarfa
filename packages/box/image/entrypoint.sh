@@ -13,7 +13,8 @@ fi
 # Left over by a stop, they keep a restarted dockerd from starting.
 rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid /var/run/docker.sock
 
-dockerd --host unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+NO_PROXY=10.0.2.101,localhost,127.0.0.1,::1 no_proxy=10.0.2.101,localhost,127.0.0.1,::1 \
+  dockerd --host unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
 dockerd_pid=$!
 trap 'kill -TERM "$dockerd_pid" 2>/dev/null || true' TERM INT
 
@@ -23,9 +24,10 @@ for _ in $(seq 120); do
   sleep 0.5
 done
 
+# The pane outlives claude: a failed start stays visible on attach, and the session is not lost.
 if ! runuser -u agent -- tmux -L box has-session -t main 2>/dev/null; then
   runuser -u agent -- tmux -L box new-session -d -s main -c /work \
-    'while [ ! -e /work/.box/ready ]; do sleep 1; done; exec bash -lc "exec claude --dangerously-skip-permissions"'
+    'while [ ! -e /work/.box/ready ]; do sleep 1; done; bash -lc "claude --dangerously-skip-permissions"; exec bash -l'
 fi
 
 set +e

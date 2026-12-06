@@ -6,6 +6,7 @@ export const BOX_DEFAULTS = { memMiB: 2048, cpus: 2, pids: 4096 } as const;
 
 export const BOX_PROXY = `http://${EGRESS_GUEST_ADDRESS}`;
 export const MODEL_HOST = MODEL_GUEST_ADDRESS.split(':')[0]!;
+export const BOX_NO_PROXY = `${MODEL_HOST},localhost,127.0.0.1,::1`;
 
 export interface BoxSpec {
   name: string;
@@ -28,8 +29,8 @@ export function containerArgs(b: BoxSpec): string[] {
   const env = {
     HTTP_PROXY: BOX_PROXY,
     HTTPS_PROXY: BOX_PROXY,
-    NO_PROXY: MODEL_HOST,
-    ANTHROPIC_BASE_URL: `http://${MODEL_HOST}`,
+    NO_PROXY: BOX_NO_PROXY,
+    ANTHROPIC_BASE_URL: `http://${MODEL_GUEST_ADDRESS}`,
     // A placeholder: the model proxy drops it and adds the real key on the host.
     ANTHROPIC_API_KEY: 'box-proxy',
   };
@@ -57,4 +58,10 @@ export function parseMemMiB(s: string): number {
   const mib = match ? Number(match[1]) * (match[2] === 'g' ? 1024 : 1) : Number.NaN;
   if (!Number.isSafeInteger(mib) || mib < 1) throw new Error(`invalid memory: ${JSON.stringify(s)} (e.g. 2g or 1536m)`);
   return mib;
+}
+
+export function parseCpus(s: string): number {
+  const cpus = /^\d+(\.\d+)?$/.test(s) ? Number(s) : Number.NaN;
+  if (!(cpus > 0)) throw new Error(`invalid cpus: ${JSON.stringify(s)} (e.g. 2 or 1.5)`);
+  return cpus;
 }
