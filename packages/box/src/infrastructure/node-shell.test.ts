@@ -42,6 +42,11 @@ describe('NodeShell', () => {
     expect(result.stderr.slice(64 * 1024)).toBe(`\n[… ${1_000_000 - 64 * 1024} bytes dropped]`);
   });
 
+  it('runs the command with the given environment only', async () => {
+    const result = await shell.run('sh', ['-c', 'echo "$TARFA_BOX_A|${HOME-unset}"'], { env: { TARFA_BOX_A: 'x', PATH: process.env.PATH } });
+    expect(result.stdout.toString()).toBe('x|unset\n');
+  });
+
   it('rejects when the command does not exist', async () => {
     await expect(shell.run('tarfa-box-no-such-command', [])).rejects.toThrow(/ENOENT/);
   });

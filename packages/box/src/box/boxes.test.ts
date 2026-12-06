@@ -125,6 +125,12 @@ describe('boxExecFor', () => {
     ]);
   });
 
+  it('runs a non-login shell when asked, for data streams', async () => {
+    const shell = new FakeShell();
+    await boxExecFor(shell, target, 'feat-1').run('git bundle create - HEAD', undefined, { login: false });
+    expect(guestArgv(shell.guestCmds()[0]!).slice(-2)).toEqual(['-c', 'git bundle create - HEAD']);
+  });
+
   it('validates the name before building anything', () => {
     expect(() => boxExecFor(new FakeShell(), target, 'A')).toThrow('invalid box name');
   });

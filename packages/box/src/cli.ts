@@ -129,7 +129,8 @@ async function runPush(args: string[]): Promise<void> {
   for (let spec = option(args, '--extra'); spec !== undefined; spec = option(args, '--extra')) extras.push(parseExtra(spec));
   const [name, ...rest] = args;
   if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
-  await pushIn(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name, ref, extras, { force });
+  const shell = new NodeShell();
+  await pushIn(shell, boxExecFor(shell, await guestTarget(), parseBoxName(name)), repo, name, ref, extras, { force });
   console.log(`pushed ${ref} into box ${name}`);
 }
 
@@ -140,11 +141,12 @@ async function runFetch(args: string[]): Promise<void> {
   const [name, ...rest] = args;
   if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
   if (forget) {
-    await forgetBase(repo, name);
+    await forgetBase(new NodeShell(), repo, name);
     console.log(`forgot the base of box ${name}; box/${name} is kept`);
     return;
   }
-  const result = await fetchOut(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name, { force });
+  const shell = new NodeShell();
+  const result = await fetchOut(shell, boxExecFor(shell, await guestTarget(), parseBoxName(name)), repo, name, { force });
   console.log(`${result.ref}: ${result.commits} new commit${result.commits === 1 ? '' : 's'}\n${result.diffstat}`);
 }
 

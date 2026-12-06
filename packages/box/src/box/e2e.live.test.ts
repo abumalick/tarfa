@@ -156,7 +156,7 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
       up = await inBox('docker info >/dev/null', 30_000);
     }
     expect(up.code, `nested dockerd: ${up.out}`).toBe(0);
-    await pushIn(boxExecFor(shell, target, NAME), repo, NAME, 'HEAD', []);
+    await pushIn(shell, boxExecFor(shell, target, NAME), repo, NAME, 'HEAD', []);
 
     // Done before claude runs, so its turns go to the task and not to downloads.
     const prepared = await inBox('npm install --no-audit --no-fund && docker compose up -d --wait --quiet-pull && npm test', 20 * 60_000);
@@ -180,7 +180,7 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     const status = await inBox('git status --porcelain', 60_000);
     expect(status, 'the box work tree is clean after the run').toEqual({ code: 0, out: '' });
 
-    const result = await fetchOut(boxExecFor(shell, target, NAME), repo, NAME);
+    const result = await fetchOut(shell, boxExecFor(shell, target, NAME), repo, NAME);
     console.log(`${result.ref}: ${result.commits} commit(s)\n${git('log', '--oneline', result.ref, '-3')}\n${result.diffstat}`);
     expect(result.commits).toBeGreaterThanOrEqual(1);
     const oid = git('rev-parse', '--verify', `refs/heads/box/${NAME}^{commit}`);

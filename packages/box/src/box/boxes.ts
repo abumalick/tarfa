@@ -8,8 +8,11 @@ const MIB = 1024 * 1024;
 const DEFAULT_MAX_STDOUT_BYTES = 16 * MIB;
 
 export interface BoxExec {
-  /** Rejects with `OutputLimitError` once stdout passes `maxStdoutBytes` (16 MiB unless given). */
-  run(cmd: string, input?: Buffer, opts?: { maxStdoutBytes?: number }): Promise<ShellResult>;
+  /**
+   * Rejects with `OutputLimitError` once stdout passes `maxStdoutBytes` (16 MiB unless given).
+   * `login: false` runs `bash -c` instead of `bash -lc`, so profile output cannot mix into a data stream.
+   */
+  run(cmd: string, input?: Buffer, opts?: { maxStdoutBytes?: number; login?: boolean }): Promise<ShellResult>;
 }
 
 export interface CreateBoxOptions {
@@ -86,7 +89,7 @@ export function boxExecFor(shell: Shell, target: GuestTarget, name: string): Box
       guestExec(
         shell,
         target,
-        sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', '-lc', cmd]),
+        sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', opts?.login === false ? '-c' : '-lc', cmd]),
         input,
         undefined,
         opts?.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES,

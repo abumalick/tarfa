@@ -9,6 +9,8 @@ export interface ShellOptions {
   timeoutMs?: number;
   /** Past this many stdout bytes the command is killed and `run` rejects with `OutputLimitError`. */
   maxStdoutBytes?: number;
+  /** The whole environment of the command, replacing the caller's. */
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface Shell {

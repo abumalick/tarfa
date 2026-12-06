@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shq, type BoxExec } from '../box/boxes';
 import { NodeShell } from '../infrastructure/node-shell';
+import { OutputLimitError, type Shell } from '../ports/shell';
 import { fetchOut, forgetBase, pushIn } from './transfer';
+
+const hostShell = new NodeShell();
 
 // The suite also runs inside git hooks, which export GIT_DIR / GIT_INDEX_FILE.
 const cleanEnv: NodeJS.ProcessEnv = {
@@ -23,14 +26,17 @@ function gitBytes(dir: string, ...args: string[]): Buffer {
 }
 
 /** Stands in for a box: runs each command in `work`, the box's /work, through the real NodeShell. */
-function localBox(work: string): BoxExec & { cmds: string[] } {
+function localBox(work: string): BoxExec & { cmds: string[]; logins: (boolean | undefined)[] } {
   const cmds: string[] = [];
+  const logins: (boolean | undefined)[] = [];
   const shell = new NodeShell();
   const prelude = `unset $(compgen -e | grep '^GIT_'); export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; cd ${shq(work)} || exit 1\n`;
   return {
     cmds,
+    logins,
     run: (cmd, input, opts) => {
       cmds.push(cmd);
+      logins.push(opts?.login);
       return shell.run('bash', ['-c', prelude + cmd], { input, maxStdoutBytes: opts?.maxStdoutBytes });
     },
   };
@@ -85,7 +91,7 @@ function attackerRepo(): string {
 describe('pushIn', () => {
   it('clones the base commit into the box with no remotes, a neutral identity and a ready marker', async () => {
     const box = localBox(work);
-    await pushIn(box, host, 'feat-1', 'HEAD', []);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', []);
     expect(git(work, 'rev-parse', 'HEAD')).toBe(base);
     expect(git(work, 'remote')).toBe('');
     expect(readFileSync(join(work, 'a.txt'), 'utf8')).toBe('base\n');
@@ -98,11 +104,11 @@ describe('pushIn', () => {
 
   it('refuses a box whose /work is already a repository, unless forced', async () => {
     const box = localBox(work);
-    await pushIn(box, host, 'feat-1', 'HEAD', []);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', []);
     writeFileSync(join(work, 'agent-work.txt'), 'x\n');
-    await expect(pushIn(box, host, 'feat-1', 'HEAD', [])).rejects.toThrow('already has a git repository');
+    await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [])).rejects.toThrow('already has a git repository');
     expect(existsSync(join(work, 'agent-work.txt'))).toBe(true);
-    await pushIn(box, host, 'feat-1', 'HEAD', [], { force: true });
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { force: true });
     expect(existsSync(join(work, 'agent-work.txt'))).toBe(false);
     expect(git(work, 'rev-parse', 'HEAD')).toBe(base);
   });
@@ -115,7 +121,7 @@ describe('pushIn', () => {
     symlinkSync(join(root, 'secret.txt'), join(extra, 'link'));
     const single = join(root, 'single.env');
     writeFileSync(single, 'A=1\n');
-    await pushIn(localBox(work), host, 'feat-1', 'HEAD', [
+    await pushIn(hostShell, localBox(work), host, 'feat-1', 'HEAD', [
       { hostPath: extra, boxPath: '/work/cfg' },
       { hostPath: single, boxPath: '/work/env/.env' },
     ]);
@@ -126,7 +132,7 @@ describe('pushIn', () => {
 
   it.each(['/etc/x', '/work/../etc', 'work/x', '/work', '/workshop/x'])('refuses the box path %s before touching the box', async (boxPath) => {
     const box = localBox(work);
-    await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath: host, boxPath }])).rejects.toThrow('under /work');
+    await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: host, boxPath }])).rejects.toThrow('under /work');
     expect(box.cmds).toEqual([]);
   });
 
@@ -134,7 +140,7 @@ describe('pushIn', () => {
     const box = localBox(work);
     writeFileSync(join(root, 'target.env'), 'A=1\n');
     symlinkSync(join(root, 'target.env'), join(root, 'link.env'));
-    await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'link.env'), boxPath: '/work/.env' }])).rejects.toThrow('symlink');
+    await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'link.env'), boxPath: '/work/.env' }])).rejects.toThrow('symlink');
     expect(box.cmds).toEqual([]);
   });
 
@@ -148,7 +154,7 @@ describe('pushIn', () => {
     symlinkSync(join(home, '.aws'), join(root, 'via', 'aws'));
     const box = localBox(work);
     for (const hostPath of [join(home, '.ssh'), join(home, '.ssh', 'id_ed25519'), join(home, '.config', 'Bitwarden CLI'), home, `${join(root, 'via', 'aws')}/`]) {
-      await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home })).rejects.toThrow('secret');
+      await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home })).rejects.toThrow('secret');
     }
     expect(box.cmds).toEqual([]);
   });
@@ -163,15 +169,40 @@ describe('pushIn', () => {
     linkSync(join(home, '.netrc'), join(root, 'innocent.txt'));
     const box = localBox(work);
     for (const hostPath of [...dirs, ...files].map((p) => join(home, p)).concat(join(root, 'innocent.txt'))) {
-      await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home }), hostPath).rejects.toThrow('secret');
+      await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home }), hostPath).rejects.toThrow('secret');
     }
     expect(box.cmds).toEqual([]);
   });
 
+  it('refuses a relative repo or extra host path before touching the box', async () => {
+    const box = localBox(work);
+    await expect(pushIn(hostShell, box, 'host', 'feat-1', 'HEAD', [])).rejects.toThrow('repo must be an absolute path: "host"');
+    await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: 'cfg', boxPath: '/work/cfg' }])).rejects.toThrow(
+      'extra host path must be an absolute path: "cfg"',
+    );
+    await expect(fetchOut(hostShell, box, 'host', 'feat-1')).rejects.toThrow('repo must be an absolute path');
+    await expect(forgetBase(hostShell, 'host', 'feat-1')).rejects.toThrow('repo must be an absolute path');
+    expect(box.cmds).toEqual([]);
+  });
+
+  it('runs every box command in a non-login shell, so profile output cannot corrupt the data', async () => {
+    const extra = join(root, 'extra');
+    mkdirSync(extra);
+    writeFileSync(join(extra, 'f'), 'x\n');
+    const box = localBox(work);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: extra, boxPath: '/work/cfg' }]);
+    writeFileSync(join(work, 'b.txt'), 'b\n');
+    git(work, 'add', 'b.txt');
+    git(work, 'commit', '-q', '-m', 'b');
+    await fetchOut(hostShell, box, host, 'feat-1');
+    expect(box.logins.length).toBeGreaterThan(3);
+    expect(box.logins.every((login) => login === false)).toBe(true);
+  });
+
   it('refuses a missing host path and a bad box name before touching the box', async () => {
     const box = localBox(work);
-    await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'nope'), boxPath: '/work/x' }])).rejects.toThrow('nope');
-    await expect(pushIn(box, host, '../x', 'HEAD', [])).rejects.toThrow('invalid box name');
+    await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'nope'), boxPath: '/work/x' }])).rejects.toThrow('nope');
+    await expect(pushIn(hostShell, box, host, '../x', 'HEAD', [])).rejects.toThrow('invalid box name');
     expect(box.cmds).toEqual([]);
   });
 });
@@ -179,7 +210,7 @@ describe('pushIn', () => {
 describe('fetchOut', () => {
   async function pushedBox(): Promise<BoxExec> {
     const box = localBox(work);
-    await pushIn(box, host, 'feat-1', 'HEAD', []);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', []);
     return box;
   }
 
@@ -195,7 +226,7 @@ describe('fetchOut', () => {
     const head = agentCommits();
     git(host, '--no-optional-locks', 'status', '--porcelain');
     const indexMtime = statSync(join(host, '.git', 'index')).mtimeMs;
-    const result = await fetchOut(box, host, 'feat-1');
+    const result = await fetchOut(hostShell, box, host, 'feat-1');
     expect(result).toMatchObject({ ref: 'refs/heads/box/feat-1', commits: 1 });
     expect(result.diffstat).toContain('b.txt');
     expect(git(host, 'rev-parse', 'refs/heads/box/feat-1')).toBe(head);
@@ -215,7 +246,7 @@ describe('fetchOut', () => {
     expect(header).toContain('refs/heads/refs/heads/main');
     const spliced = Buffer.concat([Buffer.from(header.replace('refs/heads/refs/heads/main', '../../x')), pack]);
     const before = refs(host);
-    await fetchOut(hostileBox(spliced), host, 'feat-1');
+    await fetchOut(hostShell, hostileBox(spliced), host, 'feat-1');
     const added = refs(host).split('\n').filter((line) => !before.split('\n').includes(line));
     expect(added).toEqual([`refs/heads/box/feat-1 ${git(attacker, 'rev-parse', 'HEAD')}`]);
     expect(git(host, 'rev-parse', 'main')).toBe(base);
@@ -231,7 +262,7 @@ describe('fetchOut', () => {
       .trim();
     git(attacker, 'update-ref', 'HEAD', bad);
     const before = refs(host);
-    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${base}`)), host, 'feat-1')).rejects.toThrow(/index-pack.*missingEmail/s);
+    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${base}`)), host, 'feat-1')).rejects.toThrow(/index-pack.*missingEmail/s);
     expect(refs(host)).toBe(before);
   });
 
@@ -248,7 +279,7 @@ describe('fetchOut', () => {
     agentCommits();
     // The box's own commit runs its hooks inside the box; only what runs on the host counts.
     rmSync(marker, { force: true });
-    await fetchOut(box, host, 'feat-1');
+    await fetchOut(hostShell, box, host, 'feat-1');
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -257,7 +288,7 @@ describe('fetchOut', () => {
     agentCommits();
     const bundle = (await box.run(`git bundle create - HEAD ^${base}`)).stdout;
     const before = refs(host);
-    await expect(fetchOut(hostileBox(bundle.subarray(0, bundle.length - 30)), host, 'feat-1')).rejects.toThrow('bundle verify failed');
+    await expect(fetchOut(hostShell, hostileBox(bundle.subarray(0, bundle.length - 30)), host, 'feat-1')).rejects.toThrow('bundle verify failed');
     expect(refs(host)).toBe(before);
   });
 
@@ -268,7 +299,7 @@ describe('fetchOut', () => {
     writeFileSync(join(attacker, 'c.txt'), 'c\n');
     git(attacker, 'add', 'c.txt');
     git(attacker, 'commit', '-q', '-m', 'on top of an unknown commit');
-    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${missing}`)), host, 'feat-1')).rejects.toThrow(
+    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${missing}`)), host, 'feat-1')).rejects.toThrow(
       'bundle verify failed',
     );
   });
@@ -276,10 +307,10 @@ describe('fetchOut', () => {
   it('refuses a bundle with no HEAD, and one with no new commits', async () => {
     await pushedBox();
     const attacker = attackerRepo();
-    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'main', `^${base}`)), host, 'feat-1')).rejects.toThrow('no HEAD');
+    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'main', `^${base}`)), host, 'feat-1')).rejects.toThrow('no HEAD');
     git(attacker, 'reset', '-q', '--hard', base);
     const before = refs(host);
-    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD')), host, 'feat-1')).rejects.toThrow('no new commits');
+    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD')), host, 'feat-1')).rejects.toThrow('no new commits');
     expect(refs(host)).toBe(before);
   });
 
@@ -288,39 +319,67 @@ describe('fetchOut', () => {
     agentCommits();
     const limits: (number | undefined)[] = [];
     const box: BoxExec = { run: (cmd, input, opts) => (limits.push(opts?.maxStdoutBytes), inner.run(cmd, input, opts)) };
-    await expect(fetchOut(box, host, 'feat-1', { maxBundleBytes: 100 })).rejects.toThrow('bundle larger than 100 bytes');
+    await expect(fetchOut(hostShell, box, host, 'feat-1', { maxBundleBytes: 100 })).rejects.toThrow('bundle larger than 100 bytes');
     expect(limits).toEqual([101]);
-    await expect(fetchOut(hostileBox(Buffer.alloc(2 * 1024 * 1024)), host, 'feat-1', { maxBundleBytes: 1024 * 1024 })).rejects.toThrow(
+    await expect(fetchOut(hostShell, hostileBox(Buffer.alloc(2 * 1024 * 1024)), host, 'feat-1', { maxBundleBytes: 1024 * 1024 })).rejects.toThrow(
       'bundle larger than 1 MB',
     );
   });
 
+  it('bounds every host command\'s output, and names the step whose output overflowed', async () => {
+    const box = await pushedBox();
+    agentCommits();
+    const limits: (number | undefined)[] = [];
+    const recording: Shell = { run: (cmd, args, opts) => (limits.push(opts?.maxStdoutBytes), hostShell.run(cmd, args, opts)) };
+    await fetchOut(recording, box, host, 'feat-1');
+    expect(limits.length).toBeGreaterThan(5);
+    expect(limits.every((limit) => typeof limit === 'number' && limit <= 16 * 1024 * 1024)).toBe(true);
+
+    const overflowing: Shell = {
+      run: (cmd, args, opts) => (args.includes('list-heads') ? Promise.reject(new OutputLimitError(16 * 1024 * 1024)) : hostShell.run(cmd, args, opts)),
+    };
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'more');
+    await expect(fetchOut(overflowing, box, host, 'feat-1')).rejects.toThrow('git bundle list-heads: output larger than 16 MB');
+  });
+
+  it('bounds the diffstat to 200 files', async () => {
+    const box = await pushedBox();
+    for (let i = 0; i < 250; i++) writeFileSync(join(work, `f${i}.txt`), `${i}\n`);
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'many files');
+    const result = await fetchOut(hostShell, box, host, 'feat-1');
+    const lines = result.diffstat.split('\n');
+    expect(lines.filter((line) => /^\s*f\d+\.txt\s*\|/.test(line))).toHaveLength(200);
+    expect(lines.length).toBeLessThanOrEqual(202);
+    expect(lines.at(-1)).toMatch(/250 files changed/);
+  });
+
   it('reports no new commits when the box HEAD is still the base', async () => {
-    await expect(fetchOut(await pushedBox(), host, 'feat-1')).rejects.toThrow('no new commits');
+    await expect(fetchOut(hostShell, await pushedBox(), host, 'feat-1')).rejects.toThrow('no new commits');
   });
 
   it('moves box/<name> only forward, unless forced', async () => {
     const box = await pushedBox();
     agentCommits();
-    await fetchOut(box, host, 'feat-1');
+    await fetchOut(hostShell, box, host, 'feat-1');
     writeFileSync(join(work, 'c.txt'), 'more\n');
     git(work, 'add', 'c.txt');
     git(work, 'commit', '-q', '-m', 'more');
-    expect((await fetchOut(box, host, 'feat-1')).commits).toBe(2);
+    expect((await fetchOut(hostShell, box, host, 'feat-1')).commits).toBe(2);
     git(work, 'reset', '-q', '--hard', base);
     writeFileSync(join(work, 'd.txt'), 'rewritten\n');
     git(work, 'add', 'd.txt');
     git(work, 'commit', '-q', '-m', 'rewritten');
     const before = refs(host);
-    await expect(fetchOut(box, host, 'feat-1')).rejects.toThrow('not an ancestor');
+    await expect(fetchOut(hostShell, box, host, 'feat-1')).rejects.toThrow('not an ancestor');
     expect(refs(host)).toBe(before);
-    await fetchOut(box, host, 'feat-1', { force: true });
+    await fetchOut(hostShell, box, host, 'feat-1', { force: true });
     expect(git(host, 'rev-parse', 'refs/heads/box/feat-1')).toBe(git(work, 'rev-parse', 'HEAD'));
   });
 
   it('treats an unreachable box as an error, not as an empty one', async () => {
     const down: BoxExec = { run: async () => ({ code: 255, stdout: Buffer.alloc(0), stderr: 'ssh: connect refused' }) };
-    await expect(pushIn(down, host, 'feat-1', 'HEAD', [])).rejects.toThrow(/existing repository failed in the box \(exit 255\): ssh: connect refused/);
+    await expect(pushIn(hostShell, down, host, 'feat-1', 'HEAD', [])).rejects.toThrow(/existing repository failed in the box \(exit 255\): ssh: connect refused/);
   });
 
   it('sweeps temp dirs older than a day from the git dir', async () => {
@@ -337,18 +396,18 @@ describe('fetchOut', () => {
     expect(existsSync(fresh)).toBe(true);
     utimesSync(fresh, dayAgo, dayAgo);
     agentCommits();
-    await fetchOut(box, host, 'feat-1');
+    await fetchOut(hostShell, box, host, 'feat-1');
     expect(existsSync(fresh)).toBe(false);
   });
 
   it('forgets the recorded base', async () => {
     await pushedBox();
-    await forgetBase(host, 'feat-1');
+    await forgetBase(hostShell, host, 'feat-1');
     expect(refs(host)).not.toContain('refs/box-base/feat-1');
-    await expect(fetchOut(localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
+    await expect(fetchOut(hostShell, localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
   });
 
   it('refuses a box that was never pushed', async () => {
-    await expect(fetchOut(localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
+    await expect(fetchOut(hostShell, localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
   });
 });
