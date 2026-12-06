@@ -29,6 +29,7 @@ describe('qemuArgs', () => {
     const options = netdev(qemuArgs(c)).split(',');
     expect(options[0]).toBe('user');
     expect(options).toContain('restrict=on');
+    expect(options).toContain('ipv6=off');
   });
 
   it.each(configs)('binds every hostfwd to 127.0.0.1 for %#', (c) => {
@@ -46,8 +47,8 @@ describe('qemuArgs', () => {
       .split(',')
       .filter((o) => o.startsWith('guestfwd='));
     expect(forwards).toHaveLength(2);
-    expect(forwards[0]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.100:3128-cmd:nc -N 127\\.0\\.0\\.1 ${c.egressPort}$`));
-    expect(forwards[1]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.101:80-cmd:nc -N 127\\.0\\.0\\.1 ${c.modelPort}$`));
+    expect(forwards[0]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.100:3128-cmd:\/usr\/bin\/nc -N 127\\.0\\.0\\.1 ${c.egressPort}$`));
+    expect(forwards[1]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.101:80-cmd:\/usr\/bin\/nc -N 127\\.0\\.0\\.1 ${c.modelPort}$`));
   });
 
   it('returns free pages through the balloon and runs headless on KVM', () => {
@@ -58,8 +59,8 @@ describe('qemuArgs', () => {
     expect(args.join(' ')).toContain('-monitor none');
   });
 
-  it('gives the VM 16 GiB and 8 CPUs by default', () => {
-    expect(qemuArgs(base).join(' ')).toContain('-m 16384 -smp 8');
+  it('gives the VM 15 GiB and 8 CPUs by default', () => {
+    expect(qemuArgs(base).join(' ')).toContain('-m 15360 -smp 8');
   });
 
   it('attaches the disk and the seed ISO', () => {

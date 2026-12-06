@@ -2,17 +2,24 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Shell, ShellResult } from '../ports/shell';
 import { cloudInit } from './cloud-init';
-import { qemuArgs } from './qemu-args';
+import { NC_PATH, qemuArgs } from './qemu-args';
 
 export const PROXIES_UNIT = 'tarfa-box-proxies';
 export const VM_UNIT = 'tarfa-box-vm';
 export const BASE_IMAGE_URL =
   'https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img';
 const DISK_SIZE = '80G';
-const VM_MEMORY_MAX = '16G';
 const PROXIES_MEMORY_MAX = '1G';
+// Every guest connection through a guestfwd forks a host nc: bound them below the user slice's limit.
+const VM_TASKS_MAX = 512;
+const PROXIES_TASKS_MAX = 256;
+// QEMU's own overhead on top of the guest's RAM.
+const VM_MEMORY_OVERHEAD_MIB = 1024;
+const DEACTIVATING_POLLS = 30;
 const DEFAULT_BOOT_TIMEOUT_MS = 30 * 60_000;
-const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+const DOWNLOAD_TIMEOUT_SEC = 30 * 60;
+const SUMS_TIMEOUT_SEC = 60;
+const HTTPS_ONLY = ['--proto', '=https', '--proto-redir', '=https'];
 const PROXY_START_TIMEOUT_MS = 30_000;
 
 export interface BoxPaths {
@@ -73,8 +80,19 @@ async function unitState(shell: Shell, unit: string): Promise<string> {
   return (await shell.run('systemctl', ['--user', 'is-active', unit])).stdout.toString().trim();
 }
 
-async function startUnit(shell: Shell, unit: string, properties: readonly string[], command: readonly string[]): Promise<void> {
-  const state = await unitState(shell, unit);
+async function startUnit(
+  shell: Shell,
+  unit: string,
+  properties: readonly string[],
+  command: readonly string[],
+  pollMs: number,
+): Promise<void> {
+  let state = await unitState(shell, unit);
+  for (let i = 0; state === 'deactivating' && i < DEACTIVATING_POLLS; i++) {
+    await sleep(pollMs);
+    state = await unitState(shell, unit);
+  }
+  if (state === 'deactivating') throw new Error(`${unit} is still stopping; try again once it has stopped`);
   if (state === 'active' || state === 'activating') return;
   if (state === 'failed') await shell.run('systemctl', ['--user', 'reset-failed', unit]);
   await must(shell, 'systemd-run', ['--user', `--unit=${unit}`, ...properties.flatMap((p) => ['-p', p]), '--', ...command]);
@@ -83,18 +101,27 @@ async function startUnit(shell: Shell, unit: string, properties: readonly string
 async function ensureBaseImage(shell: Shell, paths: BoxPaths): Promise<void> {
   if (await exists(shell, paths.baseImage)) return;
   const name = BASE_IMAGE_URL.slice(BASE_IMAGE_URL.lastIndexOf('/') + 1);
-  const sums = (await must(shell, 'curl', ['-fsSL', new URL('SHA256SUMS', BASE_IMAGE_URL).href])).stdout.toString();
+  const sums = (await must(shell, 'curl', ['-fsSL', ...HTTPS_ONLY, '--max-time', String(SUMS_TIMEOUT_SEC), new URL('SHA256SUMS', BASE_IMAGE_URL).href])).stdout.toString();
   const expected = sums
     .split('\n')
     .map((line) => line.trim().split(/\s+\*?/))
     .find(([, file]) => file === name)?.[0];
   if (!expected || !/^[0-9a-f]{64}$/.test(expected)) throw new Error(`SHA256SUMS has no entry for ${name}`);
   const part = `${paths.baseImage}.part`;
-  await must(shell, 'curl', ['-fsSL', '-o', part, BASE_IMAGE_URL], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  await must(shell, 'curl', 
+    ['-fsSL', ...HTTPS_ONLY, '--max-time', String(DOWNLOAD_TIMEOUT_SEC), '-o', part, BASE_IMAGE_URL],
+    { timeoutMs: (DOWNLOAD_TIMEOUT_SEC + 30) * 1000 },
+  );
   const actual = (await must(shell, 'sha256sum', [part])).stdout.toString().split(/\s+/)[0];
   if (actual !== expected) {
     await shell.run('rm', ['-f', part]);
     throw new Error(`${name}: SHA256 mismatch (expected ${expected}, got ${actual})`);
+  }
+  // A backing file would let the image name any host file as its content.
+  const info = JSON.parse((await must(shell, 'qemu-img', ['info', '--output=json', part])).stdout.toString()) as Record<string, unknown>;
+  if ('backing-filename' in info || 'full-backing-filename' in info) {
+    await shell.run('rm', ['-f', part]);
+    throw new Error(`${name}: refusing a base image with a backing file`);
   }
   await must(shell, 'mv', [part, paths.baseImage]);
 }
@@ -156,8 +183,12 @@ export function guestExec(
 async function waitForGuest(shell: Shell, target: GuestTarget, deadline: number, pollMs: number): Promise<void> {
   for (;;) {
     const probe = await guestExec(shell, target, 'true', undefined, 15_000);
-    if (probe.code === 0) return;
-    if ((await unitState(shell, VM_UNIT)) === 'failed') {
+    const state = await unitState(shell, VM_UNIT);
+    if (probe.code === 0) {
+      if (state === 'active') return;
+      throw new Error(`${VM_UNIT} is not running, yet 127.0.0.1:${target.sshPort} answers SSH: another process holds the port`);
+    }
+    if (state === 'failed') {
       throw new Error(`the VM stopped while booting; see journalctl --user -u ${VM_UNIT}`);
     }
     if (Date.now() >= deadline) {
@@ -172,12 +203,24 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   if (kvm?.code !== 0) {
     throw new Error('KVM is not available (/dev/kvm): the box needs Linux with KVM and read/write access to /dev/kvm');
   }
+  // guestfwd runs nc per guest connection; -N (OpenBSD) passes the guest's half-close on.
+  const nc = (await shell.run('test', ['-x', NC_PATH])).code === 0 ? await shell.run(NC_PATH, ['-h']) : undefined;
+  if (!nc || !`${nc.stdout.toString()}${nc.stderr}`.includes('OpenBSD netcat')) {
+    throw new Error(`${NC_PATH} must be OpenBSD netcat (Debian/Ubuntu package netcat-openbsd)`);
+  }
   const pollMs = cfg.pollMs ?? 1000;
   const deadline = Date.now() + (cfg.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS);
 
-  await startUnit(shell, PROXIES_UNIT, [`MemoryMax=${PROXIES_MEMORY_MAX}`], cfg.proxiesCommand);
+  await startUnit(
+    shell,
+    PROXIES_UNIT,
+    [`MemoryMax=${PROXIES_MEMORY_MAX}`, `TasksMax=${PROXIES_TASKS_MAX}`],
+    cfg.proxiesCommand,
+    pollMs,
+  );
 
-  await must(shell, 'mkdir', ['-p', '-m', '700', paths.stateDir]);
+  await must(shell, 'mkdir', ['-p', paths.stateDir]);
+  await must(shell, 'chmod', ['700', paths.stateDir]);
   await ensureBaseImage(shell, paths);
   if (!(await exists(shell, paths.disk))) {
     await must(shell, 'qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', paths.baseImage, paths.disk, DISK_SIZE]);
@@ -187,6 +230,9 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   const proxiesDeadline = Date.now() + PROXY_START_TIMEOUT_MS;
   await waitForPort(shell, cfg.egressPort, proxiesDeadline, pollMs);
   await waitForPort(shell, cfg.modelPort, proxiesDeadline, pollMs);
+  if ((await unitState(shell, PROXIES_UNIT)) !== 'active') {
+    throw new Error(`${PROXIES_UNIT} is not running, yet its ports answer: another process holds them`);
+  }
 
   const args = qemuArgs({
     disk: paths.disk,
@@ -201,8 +247,14 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   await startUnit(
     shell,
     VM_UNIT,
-    [`MemoryMax=${VM_MEMORY_MAX}`, `CPUQuota=${cfg.cpus * 100}%`],
+    [
+      `MemoryMax=${cfg.memMiB + VM_MEMORY_OVERHEAD_MIB}M`,
+      'MemorySwapMax=0',
+      `TasksMax=${VM_TASKS_MAX}`,
+      `CPUQuota=${cfg.cpus * 100}%`,
+    ],
     ['qemu-system-x86_64', ...args],
+    pollMs,
   );
 
   const target = { paths, sshPort: cfg.sshPort };

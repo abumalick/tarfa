@@ -9,10 +9,11 @@ export interface VmConfig {
   modelPort: number;
 }
 
-export const DEFAULT_VM_RESOURCES = { memMiB: 16384, cpus: 8 } as const;
+export const DEFAULT_VM_RESOURCES = { memMiB: 15360, cpus: 8 } as const;
 
 export const EGRESS_GUEST_ADDRESS = '10.0.2.100:3128';
 export const MODEL_GUEST_ADDRESS = '10.0.2.101:80';
+export const NC_PATH = '/usr/bin/nc';
 
 function port(value: number, name: string): number {
   if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`${name}: invalid port ${value}`);
@@ -28,7 +29,7 @@ function positive(value: number, name: string): number {
 // connection, so the second request hangs. `cmd:` spawns a dialer per guest connection; -N passes the
 // guest's half-close on to the proxy.
 function hostDial(hostPort: number): string {
-  return `cmd:nc -N 127.0.0.1 ${hostPort}`;
+  return `cmd:${NC_PATH} -N 127.0.0.1 ${hostPort}`;
 }
 
 // QEMU splits option strings on commas; a doubled comma is a literal one.
@@ -54,7 +55,7 @@ export function qemuArgs(c: VmConfig): string[] {
     '-monitor', 'none',
     '-drive', `file=${optionValue(c.disk)},if=virtio,format=qcow2`,
     '-drive', `file=${optionValue(c.seedIso)},if=virtio,format=raw,readonly=on`,
-    '-netdev', ['user', 'id=n0', 'restrict=on', ...forwards].join(','),
+    '-netdev', ['user', 'id=n0', 'ipv6=off', 'restrict=on', ...forwards].join(','),
     '-device', 'virtio-net-pci,netdev=n0',
     '-device', 'virtio-balloon-pci,free-page-reporting=on',
   ];

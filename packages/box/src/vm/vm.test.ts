@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Shell, ShellResult } from '../ports/shell';
+import { DEFAULT_VM_RESOURCES } from './qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type VmUpConfig } from './vm';
 
 type Call = { cmd: string; args: readonly string[]; input?: Buffer };
@@ -11,7 +12,8 @@ const HASH = 'a'.repeat(64);
 class FakeShell implements Shell {
   calls: Call[] = [];
   present = new Set<string>();
-  states = new Map<string, string>();
+  /** A unit's state; a list is read one entry per query, the last one sticking. */
+  states = new Map<string, string | string[]>();
   constructor(private readonly respond: Responder = () => undefined) {}
 
   async run(cmd: string, args: readonly string[], opts?: { input?: Buffer }): Promise<ShellResult> {
@@ -19,17 +21,28 @@ class FakeShell implements Shell {
     this.calls.push(call);
     const custom = this.respond(call);
     if (custom) return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...custom };
+    if (cmd === 'systemctl' && args[1] === 'is-active') {
+      const state = this.state(args[2]!);
+      return { code: state === 'active' ? 0 : 3, stdout: Buffer.from(`${state}\n`), stderr: '' };
+    }
+    if (cmd === 'systemd-run') this.states.set(args[1]!.slice('--unit='.length), 'active');
+    if (cmd === '/usr/bin/nc') return { code: 1, stdout: Buffer.alloc(0), stderr: 'OpenBSD netcat (Debian patchlevel 1.226-1ubuntu2)\nusage: nc [-46CDdFhklNnrStUuvZz]\n' };
     return { code: this.defaultCode(call), stdout: Buffer.from(this.defaultOut(call) ?? ''), stderr: '' };
+  }
+
+  private state(unit: string): string {
+    const s = this.states.get(unit) ?? 'inactive';
+    if (typeof s === 'string') return s;
+    return s.length > 1 ? s.shift()! : s[0]!;
   }
 
   private defaultCode(c: Call): number {
     if (c.cmd === 'test' && c.args[0] === '-f') return this.present.has(c.args[1]!) ? 0 : 1;
-    if (c.cmd === 'systemctl' && c.args[1] === 'is-active') return this.states.get(c.args[2]!) === 'active' ? 0 : 3;
     return 0;
   }
 
   private defaultOut(c: Call): string | undefined {
-    if (c.cmd === 'systemctl' && c.args[1] === 'is-active') return `${this.states.get(c.args[2]!) ?? 'inactive'}\n`;
+    if (c.cmd === 'qemu-img' && c.args[0] === 'info') return '{"format": "qcow2", "virtual-size": 3758096384}';
     if (c.cmd === 'curl' && c.args.at(-1)?.endsWith('SHA256SUMS')) return `${'b'.repeat(64)} *other.img\n${HASH} *${IMAGE}\n`;
     if (c.cmd === 'sha256sum') return `${HASH}  ${c.args[0]}\n`;
     if (c.cmd === 'cat' && c.args[0]?.endsWith('.pub')) return 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake tarfa-box\n';
@@ -46,8 +59,7 @@ const cfg: VmUpConfig = {
   sshPort: 47122,
   egressPort: 47128,
   modelPort: 47180,
-  memMiB: 16384,
-  cpus: 8,
+  ...DEFAULT_VM_RESOURCES,
   boxPorts: [],
   proxiesCommand: ['/usr/bin/node', '/pkg/tsx/cli.mjs', '/pkg/src/cli.ts', 'proxies'],
   pollMs: 0,
@@ -80,6 +92,8 @@ describe('vmUp', () => {
       '--unit=tarfa-box-proxies',
       '-p',
       'MemoryMax=1G',
+      '-p',
+      'TasksMax=256',
       '--',
       ...cfg.proxiesCommand,
     ]);
@@ -89,16 +103,20 @@ describe('vmUp', () => {
     const shell = readyShell();
     await vmUp(shell, paths, cfg);
     const args = shell.calls[shell.index(startsUnit('tarfa-box-vm'))]!.args;
-    expect(args.slice(0, 7)).toEqual([
+    expect(args.slice(0, 11)).toEqual([
       '--user',
       '--unit=tarfa-box-vm',
       '-p',
-      'MemoryMax=16G',
+      'MemoryMax=16384M',
+      '-p',
+      'MemorySwapMax=0',
+      '-p',
+      'TasksMax=512',
       '-p',
       'CPUQuota=800%',
       '--',
     ]);
-    expect(args[7]).toBe('qemu-system-x86_64');
+    expect(args[11]).toBe('qemu-system-x86_64');
     expect(args[args.indexOf('-netdev') + 1]).toContain('restrict=on');
   });
 
@@ -149,7 +167,7 @@ describe('vmUp', () => {
     expect(download).toBeGreaterThanOrEqual(0);
     expect(check).toBeGreaterThan(download);
     expect(keep).toBeGreaterThan(check);
-    const overlay = shell.calls[shell.index((c) => c.cmd === 'qemu-img')]!.args;
+    const overlay = shell.calls[shell.index((c) => c.cmd === 'qemu-img' && c.args[0] === 'create')]!.args;
     expect(overlay).toEqual(['create', '-f', 'qcow2', '-F', 'qcow2', '-b', paths.baseImage, paths.disk, '80G']);
     expect(shell.index((c) => c.cmd === 'ssh-keygen')).toBeGreaterThanOrEqual(0);
     expect(shell.index((c) => c.cmd === 'genisoimage')).toBeGreaterThanOrEqual(0);
@@ -195,6 +213,88 @@ describe('vmUp', () => {
     expect(ssh).toContain('StrictHostKeyChecking=accept-new');
     expect(ssh).toContain(`UserKnownHostsFile=${paths.knownHosts}`);
     expect(ssh).toContain('-p 47122 boxadmin@127.0.0.1');
+  });
+  it('derives the VM unit memory cap from the guest memory, with no swap', async () => {
+    const shell = readyShell();
+    await vmUp(shell, paths, { ...cfg, memMiB: 4096, cpus: 2 });
+    const args = shell.calls[shell.index(startsUnit('tarfa-box-vm'))]!.args;
+    expect(args).toEqual(expect.arrayContaining(['MemoryMax=5120M', 'MemorySwapMax=0', 'CPUQuota=200%']));
+    expect(args[args.indexOf('-m') + 1]).toBe('4096');
+  });
+
+  it('keeps the default host bound at 16G', () => {
+    expect(DEFAULT_VM_RESOURCES.memMiB + 1024).toBe(16 * 1024);
+  });
+
+  it('refuses when /usr/bin/nc is not OpenBSD netcat, before starting anything', async () => {
+    const shell = new FakeShell((c) => (c.cmd === '/usr/bin/nc' ? { code: 1, stderr: 'GNU netcat 0.7.1' } : undefined));
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/OpenBSD netcat/);
+    expect(shell.index((c) => c.cmd === 'systemd-run')).toBe(-1);
+  });
+
+  it('refuses when /usr/bin/nc is missing', async () => {
+    const shell = new FakeShell((c) => (c.cmd === 'test' && c.args.join(' ') === '-x /usr/bin/nc' ? { code: 1 } : undefined));
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/\/usr\/bin\/nc/);
+  });
+
+  it('refuses proxy ports held by something other than the proxies unit', async () => {
+    // The unit dies at once while something else answers on its ports.
+    const shell = readyShell((c) =>
+      c.cmd === 'systemctl' && c.args[1] === 'is-active' && c.args[2] === 'tarfa-box-proxies'
+        ? { code: 3, stdout: Buffer.from('failed\n') }
+        : undefined,
+    );
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/tarfa-box-proxies is not running/);
+    expect(shell.index(startsUnit('tarfa-box-vm'))).toBe(-1);
+  });
+
+  it('does not trust an SSH answer while the VM unit is not running', async () => {
+    const shell = readyShell((c) =>
+      c.cmd === 'systemctl' && c.args[1] === 'is-active' && c.args[2] === 'tarfa-box-vm'
+        ? { code: 3, stdout: Buffer.from('inactive\n') }
+        : undefined,
+    );
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/tarfa-box-vm is not running/);
+  });
+
+  it('waits out a deactivating unit before starting it again', async () => {
+    const shell = readyShell();
+    shell.states.set('tarfa-box-proxies', ['deactivating', 'deactivating', 'inactive']);
+    await vmUp(shell, paths, cfg);
+    expect(shell.index(startsUnit('tarfa-box-proxies'))).toBeGreaterThanOrEqual(0);
+  });
+
+  it('gives up on a unit that stays deactivating', async () => {
+    const shell = readyShell();
+    shell.states.set('tarfa-box-proxies', 'deactivating');
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/tarfa-box-proxies is still stopping/);
+  });
+
+  it('downloads over HTTPS only, with a time limit', async () => {
+    const shell = new FakeShell();
+    await vmUp(shell, paths, cfg);
+    const curls = shell.calls.filter((c) => c.cmd === 'curl');
+    expect(curls).toHaveLength(2);
+    for (const c of curls) {
+      expect(c.args.join(' ')).toContain('--proto =https --proto-redir =https');
+      expect(c.args).toContain('--max-time');
+    }
+  });
+
+  it('refuses a base image that has a backing file', async () => {
+    const shell = new FakeShell((c) =>
+      c.cmd === 'qemu-img' && c.args[0] === 'info'
+        ? { stdout: Buffer.from('{"format": "qcow2", "backing-filename": "/etc/shadow"}') }
+        : undefined,
+    );
+    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/backing file/);
+    expect(shell.index((c) => c.cmd === 'mv')).toBe(-1);
+  });
+
+  it('makes the state directory private even when it exists', async () => {
+    const shell = readyShell();
+    await vmUp(shell, paths, cfg);
+    expect(shell.index((c) => c.cmd === 'chmod' && c.args.join(' ') === `700 ${paths.stateDir}`)).toBeGreaterThanOrEqual(0);
   });
 });
 
