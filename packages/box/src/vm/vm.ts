@@ -1,0 +1,237 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { Shell, ShellResult } from '../ports/shell';
+import { cloudInit } from './cloud-init';
+import { qemuArgs } from './qemu-args';
+
+export const PROXIES_UNIT = 'tarfa-box-proxies';
+export const VM_UNIT = 'tarfa-box-vm';
+export const BASE_IMAGE_URL =
+  'https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img';
+const DISK_SIZE = '80G';
+const VM_MEMORY_MAX = '16G';
+const PROXIES_MEMORY_MAX = '1G';
+const DEFAULT_BOOT_TIMEOUT_MS = 30 * 60_000;
+const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+const PROXY_START_TIMEOUT_MS = 30_000;
+
+export interface BoxPaths {
+  stateDir: string;
+  baseImage: string;
+  disk: string;
+  seedIso: string;
+  seedDir: string;
+  key: string;
+  knownHosts: string;
+}
+
+export function boxPaths(stateDir: string = join(homedir(), '.local', 'share', 'tarfa-box')): BoxPaths {
+  return {
+    stateDir,
+    baseImage: join(stateDir, 'base.img'),
+    disk: join(stateDir, 'vm.qcow2'),
+    seedIso: join(stateDir, 'seed.iso'),
+    seedDir: join(stateDir, 'seed'),
+    key: join(stateDir, 'vm_key'),
+    knownHosts: join(stateDir, 'known_hosts'),
+  };
+}
+
+export interface VmUpConfig {
+  sshPort: number;
+  egressPort: number;
+  modelPort: number;
+  memMiB: number;
+  cpus: number;
+  boxPorts: readonly { host: number; guest: number }[];
+  /** Absolute argv the proxies unit runs (the CLI's `proxies` command). */
+  proxiesCommand: readonly string[];
+  bootTimeoutMs?: number;
+  pollMs?: number;
+}
+
+export interface GuestTarget {
+  paths: BoxPaths;
+  sshPort: number;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function must(shell: Shell, cmd: string, args: readonly string[], opts?: Parameters<Shell['run']>[2]): Promise<ShellResult> {
+  const result = await shell.run(cmd, args, opts);
+  if (result.code !== 0) throw new Error(`${cmd} ${args[0] ?? ''} failed (exit ${result.code}): ${result.stderr.trim()}`);
+  return result;
+}
+
+async function exists(shell: Shell, path: string): Promise<boolean> {
+  return (await shell.run('test', ['-f', path])).code === 0;
+}
+
+async function unitState(shell: Shell, unit: string): Promise<string> {
+  return (await shell.run('systemctl', ['--user', 'is-active', unit])).stdout.toString().trim();
+}
+
+async function startUnit(shell: Shell, unit: string, properties: readonly string[], command: readonly string[]): Promise<void> {
+  const state = await unitState(shell, unit);
+  if (state === 'active' || state === 'activating') return;
+  if (state === 'failed') await shell.run('systemctl', ['--user', 'reset-failed', unit]);
+  await must(shell, 'systemd-run', ['--user', `--unit=${unit}`, ...properties.flatMap((p) => ['-p', p]), '--', ...command]);
+}
+
+async function ensureBaseImage(shell: Shell, paths: BoxPaths): Promise<void> {
+  if (await exists(shell, paths.baseImage)) return;
+  const name = BASE_IMAGE_URL.slice(BASE_IMAGE_URL.lastIndexOf('/') + 1);
+  const sums = (await must(shell, 'curl', ['-fsSL', new URL('SHA256SUMS', BASE_IMAGE_URL).href])).stdout.toString();
+  const expected = sums
+    .split('\n')
+    .map((line) => line.trim().split(/\s+\*?/))
+    .find(([, file]) => file === name)?.[0];
+  if (!expected || !/^[0-9a-f]{64}$/.test(expected)) throw new Error(`SHA256SUMS has no entry for ${name}`);
+  const part = `${paths.baseImage}.part`;
+  await must(shell, 'curl', ['-fsSL', '-o', part, BASE_IMAGE_URL], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  const actual = (await must(shell, 'sha256sum', [part])).stdout.toString().split(/\s+/)[0];
+  if (actual !== expected) {
+    await shell.run('rm', ['-f', part]);
+    throw new Error(`${name}: SHA256 mismatch (expected ${expected}, got ${actual})`);
+  }
+  await must(shell, 'mv', [part, paths.baseImage]);
+}
+
+async function ensureKey(shell: Shell, paths: BoxPaths): Promise<string> {
+  if (!(await exists(shell, paths.key))) {
+    await must(shell, 'ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'tarfa-box', '-f', paths.key]);
+  }
+  return (await must(shell, 'cat', [`${paths.key}.pub`])).stdout.toString().trim();
+}
+
+async function ensureSeed(shell: Shell, paths: BoxPaths, sshPubKey: string): Promise<void> {
+  if (await exists(shell, paths.seedIso)) return;
+  const { userData, metaData } = cloudInit({ sshPubKey });
+  const userDataPath = join(paths.seedDir, 'user-data');
+  const metaDataPath = join(paths.seedDir, 'meta-data');
+  await must(shell, 'mkdir', ['-p', '-m', '700', paths.seedDir]);
+  await must(shell, 'dd', ['status=none', `of=${userDataPath}`], { input: Buffer.from(userData) });
+  await must(shell, 'dd', ['status=none', `of=${metaDataPath}`], { input: Buffer.from(metaData) });
+  await must(shell, 'genisoimage', ['-quiet', '-output', paths.seedIso, '-volid', 'cidata', '-joliet', '-rock', userDataPath, metaDataPath]);
+}
+
+async function waitForPort(shell: Shell, port: number, deadline: number, pollMs: number): Promise<void> {
+  for (;;) {
+    const probe = await shell.run('bash', ['-c', `exec 3<>/dev/tcp/127.0.0.1/${port}`], { timeoutMs: 5000 });
+    if (probe.code === 0) return;
+    if (Date.now() >= deadline) {
+      throw new Error(`proxy port 127.0.0.1:${port} did not open; see journalctl --user -u ${PROXIES_UNIT}`);
+    }
+    await sleep(pollMs);
+  }
+}
+
+function sshArgs(target: GuestTarget, timeoutSec: number): string[] {
+  return [
+    '-F', '/dev/null',
+    '-i', target.paths.key,
+    '-o', 'IdentitiesOnly=yes',
+    '-o', 'BatchMode=yes',
+    '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', `UserKnownHostsFile=${target.paths.knownHosts}`,
+    '-o', `ConnectTimeout=${timeoutSec}`,
+    '-o', 'LogLevel=ERROR',
+    '-p', String(target.sshPort),
+    'boxadmin@127.0.0.1',
+  ];
+}
+
+export function guestExec(
+  shell: Shell,
+  target: GuestTarget,
+  cmd: string,
+  input?: Buffer,
+  timeoutMs = 10 * 60_000,
+): Promise<ShellResult> {
+  return shell.run('ssh', [...sshArgs(target, 5), '--', cmd], { input, timeoutMs });
+}
+
+async function waitForGuest(shell: Shell, target: GuestTarget, deadline: number, pollMs: number): Promise<void> {
+  for (;;) {
+    const probe = await guestExec(shell, target, 'true', undefined, 15_000);
+    if (probe.code === 0) return;
+    if ((await unitState(shell, VM_UNIT)) === 'failed') {
+      throw new Error(`the VM stopped while booting; see journalctl --user -u ${VM_UNIT}`);
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`SSH on 127.0.0.1:${target.sshPort} did not answer in time: ${probe.stderr.trim()}`);
+    }
+    await sleep(pollMs);
+  }
+}
+
+export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Promise<void> {
+  const kvm = process.platform === 'linux' ? await shell.run('test', ['-r', '/dev/kvm', '-a', '-w', '/dev/kvm']) : undefined;
+  if (kvm?.code !== 0) {
+    throw new Error('KVM is not available (/dev/kvm): the box needs Linux with KVM and read/write access to /dev/kvm');
+  }
+  const pollMs = cfg.pollMs ?? 1000;
+  const deadline = Date.now() + (cfg.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS);
+
+  await startUnit(shell, PROXIES_UNIT, [`MemoryMax=${PROXIES_MEMORY_MAX}`], cfg.proxiesCommand);
+
+  await must(shell, 'mkdir', ['-p', '-m', '700', paths.stateDir]);
+  await ensureBaseImage(shell, paths);
+  if (!(await exists(shell, paths.disk))) {
+    await must(shell, 'qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', paths.baseImage, paths.disk, DISK_SIZE]);
+  }
+  await ensureSeed(shell, paths, await ensureKey(shell, paths));
+
+  const proxiesDeadline = Date.now() + PROXY_START_TIMEOUT_MS;
+  await waitForPort(shell, cfg.egressPort, proxiesDeadline, pollMs);
+  await waitForPort(shell, cfg.modelPort, proxiesDeadline, pollMs);
+
+  const args = qemuArgs({
+    disk: paths.disk,
+    seedIso: paths.seedIso,
+    memMiB: cfg.memMiB,
+    cpus: cfg.cpus,
+    sshPort: cfg.sshPort,
+    boxPorts: cfg.boxPorts,
+    egressPort: cfg.egressPort,
+    modelPort: cfg.modelPort,
+  });
+  await startUnit(
+    shell,
+    VM_UNIT,
+    [`MemoryMax=${VM_MEMORY_MAX}`, `CPUQuota=${cfg.cpus * 100}%`],
+    ['qemu-system-x86_64', ...args],
+  );
+
+  const target = { paths, sshPort: cfg.sshPort };
+  await waitForGuest(shell, target, deadline, pollMs);
+  const remaining = Math.max(deadline - Date.now(), 1000);
+  const init = await guestExec(shell, target, 'cloud-init status --wait', undefined, remaining);
+  // 2 is "done with recoverable errors": the guest has no DNS by design, which some modules warn about.
+  if (init.code !== 0 && init.code !== 2) {
+    throw new Error(`cloud-init failed (exit ${init.code}): ${init.stdout.toString().trim()} ${init.stderr.trim()}`);
+  }
+}
+
+export async function vmDown(shell: Shell, target?: GuestTarget): Promise<void> {
+  if (target && (await unitState(shell, VM_UNIT)) === 'active') {
+    // A clean shutdown first: the overlay disk keeps the VM's state across restarts.
+    await guestExec(shell, target, 'sudo systemctl poweroff', undefined, 15_000);
+    for (let i = 0; i < 30 && (await unitState(shell, VM_UNIT)) === 'active'; i++) await sleep(1000);
+  }
+  await shell.run('systemctl', ['--user', 'stop', VM_UNIT]);
+  await shell.run('systemctl', ['--user', 'stop', PROXIES_UNIT]);
+}
+
+export async function vmStatus(shell: Shell): Promise<{ active: boolean; rssMiB?: number }> {
+  const show = (await shell.run('systemctl', ['--user', 'show', VM_UNIT, '-p', 'ActiveState', '-p', 'MainPID'])).stdout.toString();
+  const field = (name: string) => new RegExp(`^${name}=(.*)$`, 'm').exec(show)?.[1]?.trim();
+  if (field('ActiveState') !== 'active') return { active: false };
+  const pid = Number(field('MainPID'));
+  if (!Number.isInteger(pid) || pid <= 0) return { active: true };
+  const ps = await shell.run('ps', ['-o', 'rss=', '-p', String(pid)]);
+  const rssKiB = Number(ps.stdout.toString().trim());
+  return ps.code === 0 && Number.isFinite(rssKiB) && rssKiB > 0 ? { active: true, rssMiB: Math.round(rssKiB / 1024) } : { active: true };
+}
