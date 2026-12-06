@@ -1,15 +1,9 @@
 import { lookup } from 'node:dns/promises';
-import {
-  createServer,
-  request as httpRequest,
-  STATUS_CODES,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type OutgoingHttpHeaders,
-  type ServerResponse,
-} from 'node:http';
-import { connect, type AddressInfo, type Socket } from 'node:net';
+import { createServer, request as httpRequest, STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http';
+import { connect, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { carriesBody, withoutHopByHop } from '../http/headers';
+import { listenOnUnixSocket } from '../infrastructure/unix-socket';
 import { isAllowed, isPublicAddress } from './allowlist';
 
 export interface EgressEvent {
@@ -19,8 +13,7 @@ export interface EgressEvent {
 }
 
 export interface EgressProxyOptions {
-  port: number;
-  host: '127.0.0.1';
+  socketPath: string;
   list: () => readonly string[];
   log: (e: EgressEvent) => void;
   resolve?: (host: string) => Promise<string[]>;
@@ -29,21 +22,9 @@ export interface EgressProxyOptions {
 }
 
 export interface EgressProxy {
-  port: number;
+  socketPath: string;
   close(): Promise<void>;
 }
-
-const HOP_BY_HOP = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'proxy-connection',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-]);
 
 const CONNECT_TARGET = /^(?:\[([0-9a-fA-F:.]+)\]|([^\s:/@[\]]+)):(\d{1,5})$/;
 
@@ -53,21 +34,6 @@ async function lookupAll(host: string): Promise<string[]> {
 
 function dialAddress(address: string, port: number): Socket {
   return connect({ host: address, port });
-}
-
-function withoutHopByHop(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const listed = new Set(
-    String(headers.connection ?? '')
-      .split(',')
-      .map((token) => token.trim().toLowerCase())
-      .filter(Boolean),
-  );
-  const out: OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name) || listed.has(name)) continue;
-    out[name] = value;
-  }
-  return out;
 }
 
 function sameHost(a: string, b: string): boolean {
@@ -97,10 +63,6 @@ function parseConnectTarget(target: string | undefined): { host: string; port: n
   const port = Number(match[3]);
   if (port < 1 || port > 65535) return undefined;
   return { host: (match[1] ?? match[2]!).toLowerCase(), port };
-}
-
-function carriesBody(req: IncomingMessage): boolean {
-  return req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0;
 }
 
 function rawStatus(status: number): string {
@@ -213,16 +175,10 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     tunnel(req, client, head).catch(() => client.end(rawStatus(500)));
   });
 
-  await new Promise<void>((done, fail) => {
-    server.once('error', fail);
-    server.listen(opts.port, opts.host, () => {
-      server.off('error', fail);
-      done();
-    });
-  });
+  await listenOnUnixSocket(server, opts.socketPath);
 
   return {
-    port: (server.address() as AddressInfo).port,
+    socketPath: opts.socketPath,
     close: () =>
       new Promise<void>((done) => {
         for (const socket of tunnels) socket.destroy();

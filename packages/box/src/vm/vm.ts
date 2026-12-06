@@ -36,6 +36,8 @@ export interface BoxPaths {
   seedDir: string;
   key: string;
   knownHosts: string;
+  egressSocket: string;
+  modelSocket: string;
 }
 
 export function boxPaths(stateDir: string = join(homedir(), '.local', 'share', 'tarfa-box')): BoxPaths {
@@ -47,13 +49,13 @@ export function boxPaths(stateDir: string = join(homedir(), '.local', 'share', '
     seedDir: join(stateDir, 'seed'),
     key: join(stateDir, 'vm_key'),
     knownHosts: join(stateDir, 'known_hosts'),
+    egressSocket: join(stateDir, 'egress.sock'),
+    modelSocket: join(stateDir, 'model.sock'),
   };
 }
 
 export interface VmUpConfig {
   sshPort: number;
-  egressPort: number;
-  modelPort: number;
   memMiB: number;
   cpus: number;
   boxPorts: readonly { host: number; guest: number }[];
@@ -92,7 +94,6 @@ async function startUnit(
   properties: readonly string[],
   command: readonly string[],
   pollMs: number,
-  beforeStart: () => Promise<void> = async () => {},
 ): Promise<void> {
   let state = await unitState(shell, unit);
   for (let i = 0; state === 'deactivating' && i < DEACTIVATING_POLLS; i++) {
@@ -101,7 +102,6 @@ async function startUnit(
   }
   if (state === 'deactivating') throw new Error(`${unit} is still stopping; try again once it has stopped`);
   if (state === 'active' || state === 'activating') return;
-  await beforeStart();
   if (state === 'failed') await shell.run('systemctl', ['--user', 'reset-failed', unit]);
   await must(shell, 'systemd-run', ['--user', `--unit=${unit}`, ...properties.flatMap((p) => ['-p', p]), '--', ...command]);
 }
@@ -210,15 +210,15 @@ async function ensureSeed(shell: Shell, paths: BoxPaths, sshPubKey: string): Pro
   await must(shell, 'genisoimage', ['-quiet', '-output', paths.seedIso, '-volid', 'cidata', '-joliet', '-rock', userDataPath, metaDataPath]);
 }
 
-function portAnswers(shell: Shell, port: number): Promise<boolean> {
-  return shell.run('bash', ['-c', `exec 3<>/dev/tcp/127.0.0.1/${port}`], { timeoutMs: 5000 }).then((r) => r.code === 0);
+function socketAnswers(shell: Shell, path: string): Promise<boolean> {
+  return shell.run(NC_PATH, ['-z', '-U', path], { timeoutMs: 5000 }).then((r) => r.code === 0);
 }
 
-async function waitForPort(shell: Shell, port: number, deadline: number, pollMs: number): Promise<void> {
+async function waitForSocket(shell: Shell, path: string, deadline: number, pollMs: number): Promise<void> {
   for (;;) {
-    if (await portAnswers(shell, port)) return;
+    if (await socketAnswers(shell, path)) return;
     if (Date.now() >= deadline) {
-      throw new Error(`proxy port 127.0.0.1:${port} did not open; see journalctl --user -u ${PROXIES_UNIT}`);
+      throw new Error(`proxy socket ${path} did not open; see journalctl --user -u ${PROXIES_UNIT}`);
     }
     await sleep(pollMs);
   }
@@ -284,23 +284,11 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   const pollMs = cfg.pollMs ?? 1000;
   const deadline = Date.now() + (cfg.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS);
 
-  await startUnit(
-    shell,
-    PROXIES_UNIT,
-    [`MemoryMax=${PROXIES_MEMORY_MAX}`, `TasksMax=${PROXIES_TASKS_MAX}`],
-    cfg.proxiesCommand,
-    pollMs,
-    async () => {
-      for (const port of [cfg.egressPort, cfg.modelPort]) {
-        if (await portAnswers(shell, port)) {
-          throw new Error(`127.0.0.1:${port} is already in use by another process; ${PROXIES_UNIT} needs it`);
-        }
-      }
-    },
-  );
-
+  // Before the proxies start: their sockets live in it.
   await must(shell, 'mkdir', ['-p', paths.stateDir]);
   await must(shell, 'chmod', ['700', paths.stateDir]);
+  await startUnit(shell, PROXIES_UNIT, [`MemoryMax=${PROXIES_MEMORY_MAX}`, `TasksMax=${PROXIES_TASKS_MAX}`], cfg.proxiesCommand, pollMs);
+
   await ensureBaseImage(shell, paths);
   if (!(await exists(shell, paths.disk))) {
     await must(shell, 'qemu-img', ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', paths.baseImage, paths.disk, DISK_SIZE]);
@@ -308,10 +296,10 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   await ensureSeed(shell, paths, await ensureKey(shell, paths));
 
   const proxiesDeadline = Date.now() + PROXY_START_TIMEOUT_MS;
-  await waitForPort(shell, cfg.egressPort, proxiesDeadline, pollMs);
-  await waitForPort(shell, cfg.modelPort, proxiesDeadline, pollMs);
+  await waitForSocket(shell, paths.egressSocket, proxiesDeadline, pollMs);
+  await waitForSocket(shell, paths.modelSocket, proxiesDeadline, pollMs);
   if ((await unitState(shell, PROXIES_UNIT)) !== 'active') {
-    throw new Error(`${PROXIES_UNIT} is not running, yet its ports answer: another process holds them`);
+    throw new Error(`${PROXIES_UNIT} is not running, yet its sockets answer: another process holds them`);
   }
 
   const args = qemuArgs({
@@ -321,8 +309,8 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
     cpus: cfg.cpus,
     sshPort: cfg.sshPort,
     boxPorts: cfg.boxPorts,
-    egressPort: cfg.egressPort,
-    modelPort: cfg.modelPort,
+    egressSocket: paths.egressSocket,
+    modelSocket: paths.modelSocket,
   });
   await startUnit(
     shell,

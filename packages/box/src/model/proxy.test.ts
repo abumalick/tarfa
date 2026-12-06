@@ -7,7 +7,10 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startModelProxy, type ModelProxyOptions } from './proxy';
 import type { UsageStore } from './usage';
 
@@ -44,12 +47,12 @@ function listen(server: Server): Promise<number> {
 }
 
 function send(
-  port: number,
+  sock: string,
   opts: { method?: string; path: string; headers?: Record<string, string>; body?: string },
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = request(
-      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers, agent: false },
+      { socketPath: sock, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers, agent: false },
       (res) => {
         let body = '';
         res.setEncoding('utf8');
@@ -63,9 +66,9 @@ function send(
   });
 }
 
-function rawRequest(port: number, text: string): Promise<string> {
+function rawRequest(sock: string, text: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const socket = connect(port, '127.0.0.1');
+    const socket = connect(sock);
     let buf = '';
     socket.on('data', (c: Buffer) => (buf += c.toString()));
     socket.on('close', () => resolve(buf));
@@ -82,6 +85,9 @@ const STREAM = [
   sseEvent('message_stop', { type: 'message_stop' }),
 ];
 
+const sockDir = mkdtempSync(join(tmpdir(), 'box-model-'));
+afterAll(() => rmSync(sockDir, { recursive: true, force: true }));
+
 describe('model proxy', () => {
   let upstream: Server;
   let upstreamUrl: URL;
@@ -89,12 +95,12 @@ describe('model proxy', () => {
   let arrived: number;
   let handle: (req: IncomingMessage, res: ServerResponse) => void;
   let usage: MemoryUsage;
-  let proxy: { port: number; close(): Promise<void> } | undefined;
+  let proxy: { socketPath: string; close(): Promise<void> } | undefined;
   const now = () => new Date('2026-12-06T23:59:00Z');
 
-  async function start(overrides: Partial<ModelProxyOptions> = {}): Promise<number> {
+  async function start(overrides: Partial<ModelProxyOptions> = {}): Promise<string> {
     proxy = await startModelProxy({
-      port: 0,
+      socketPath: join(sockDir, 'proxy.sock'),
       upstream: upstreamUrl,
       readKey: async () => KEY,
       dailyTokenCap: 1000,
@@ -102,7 +108,7 @@ describe('model proxy', () => {
       now,
       ...overrides,
     });
-    return proxy.port;
+    return proxy.socketPath;
   }
 
   beforeEach(async () => {
@@ -133,8 +139,8 @@ describe('model proxy', () => {
   });
 
   it('replaces every incoming credential with the key from readKey', async () => {
-    const port = await start();
-    const reply = await send(port, {
+    const sock = await start();
+    const reply = await send(sock, {
       method: 'POST',
       path: '/v1/messages',
       headers: {
@@ -168,14 +174,14 @@ describe('model proxy', () => {
 
   it('logs each request\'s betas and client headers, never the key or the body', async () => {
     const events: unknown[] = [];
-    const port = await start({ dailyTokenCap: 1_000_000, log: (e) => events.push(e) });
-    await send(port, {
+    const sock = await start({ dailyTokenCap: 1_000_000, log: (e) => events.push(e) });
+    await send(sock, {
       method: 'POST',
       path: '/v1/messages?beta=true',
       headers: { 'x-api-key': 'stolen', 'anthropic-beta': 'a-1, b-2', 'user-agent': 'ua/1', 'content-type': 'application/json' },
       body: '{"model":"secret-body"}',
     });
-    await send(port, { method: 'GET', path: '/v1/models' });
+    await send(sock, { method: 'GET', path: '/v1/models' });
     expect(events).toEqual([
       { method: 'POST', path: '/v1/messages', status: 200, beta: ['a-1', 'b-2'], userAgent: true, xApp: false },
       { method: 'GET', path: '/v1/models', status: 200, beta: [], userAgent: false, xApp: false },
@@ -191,8 +197,8 @@ describe('model proxy', () => {
     ['GET', '/v1/models?limit=5'],
     ['GET', '/v1/models/claude-test-1-0'],
   ])('passes %s %s', async (method, path) => {
-    const port = await start();
-    const reply = await send(port, { method, path, body: method === 'POST' ? '{}' : undefined });
+    const sock = await start();
+    const reply = await send(sock, { method, path, body: method === 'POST' ? '{}' : undefined });
     expect(reply.status).toBe(200);
     expect(reply.body).toBe('{"ok":true}');
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([`${method} ${path}`]);
@@ -216,17 +222,17 @@ describe('model proxy', () => {
     '/v1/messages/batches',
     '/v1/messages/batches/msgbatch_1/results',
   ])('refuses %s with 403 and never calls upstream', async (path) => {
-    const port = await start();
-    const reply = await send(port, { path });
+    const sock = await start();
+    const reply = await send(sock, { path });
     expect(reply.status).toBe(403);
     expect(reply.body).not.toContain(KEY);
     expect(seen).toEqual([]);
   });
 
   it('refuses an absolute-form request target so it is not an open proxy', async () => {
-    const port = await start();
+    const sock = await start();
     const response = await rawRequest(
-      port,
+      sock,
       'GET http://other.test/v1/models HTTP/1.1\r\nHost: other.test\r\nConnection: close\r\n\r\n',
     );
     expect(response).toMatch(/^HTTP\/1\.1 403 /);
@@ -234,9 +240,9 @@ describe('model proxy', () => {
   });
 
   it('refuses methods other than GET and POST', async () => {
-    const port = await start();
+    const sock = await start();
     for (const method of ['DELETE', 'PUT', 'PATCH']) {
-      const reply = await send(port, { method, path: '/v1/models/x' });
+      const reply = await send(sock, { method, path: '/v1/models/x' });
       expect(reply.status, method).toBe(403);
     }
     expect(seen).toEqual([]);
@@ -245,8 +251,8 @@ describe('model proxy', () => {
   it('answers 429 with the cap error once the day total reaches the cap, without calling upstream', async () => {
     const readKey = vi.fn(async () => KEY);
     await usage.add('2026-12-06', 1000);
-    const port = await start({ readKey });
-    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{}' });
+    const sock = await start({ readKey });
+    const reply = await send(sock, { method: 'POST', path: '/v1/messages', body: '{}' });
     expect(reply.status).toBe(429);
     expect(reply.headers['content-type']).toBe('application/json');
     expect(reply.body).toBe(CAP_BODY);
@@ -257,8 +263,8 @@ describe('model proxy', () => {
   it('counts the day by UTC date and lets requests through under the cap', async () => {
     await usage.add('2026-12-05', 5000);
     await usage.add('2026-12-06', 999);
-    const port = await start();
-    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    const sock = await start();
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
   });
 
   it('records usage of a JSON response under the UTC day', async () => {
@@ -266,8 +272,8 @@ describe('model proxy', () => {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 3 } }));
     };
-    const port = await start({ now: () => new Date('2026-12-06T23:30:00-05:00') });
-    await send(port, { method: 'POST', path: '/v1/messages', body: '{}' });
+    const sock = await start({ now: () => new Date('2026-12-06T23:30:00-05:00') });
+    await send(sock, { method: 'POST', path: '/v1/messages', body: '{}' });
     await vi.waitFor(() => expect(usage.days.get('2026-12-07')).toBe(18));
   });
 
@@ -283,13 +289,13 @@ describe('model proxy', () => {
         res.end(STREAM[3]);
       });
     };
-    const port = await start();
+    const sock = await start();
     let finish!: (body: string) => void;
     const finished = new Promise<string>((resolve) => (finish = resolve));
     const firstChunk = new Promise<string>((resolve, reject) => {
       let all = '';
       const req = request(
-        { host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false },
+        { socketPath: sock, method: 'POST', path: '/v1/messages', agent: false },
         (res) => {
           expect(res.headers['content-type']).toBe('text/event-stream');
           res.setEncoding('utf8');
@@ -315,12 +321,12 @@ describe('model proxy', () => {
   });
 
   it('answers 503 without detail when the key cannot be read', async () => {
-    const port = await start({
+    const sock = await start({
       readKey: async () => {
         throw new Error(`cannot read ${KEY}`);
       },
     });
-    const reply = await send(port, { path: '/v1/models' });
+    const reply = await send(sock, { path: '/v1/models' });
     expect(reply.status).toBe(503);
     expect(reply.body).not.toContain(KEY);
     expect(reply.body).not.toContain('cannot read');
@@ -331,11 +337,11 @@ describe('model proxy', () => {
     const dead = createServer();
     const deadPort = await listen(dead);
     await new Promise<void>((done) => dead.close(() => done()));
-    const port = await start({ upstream: new URL(`http://127.0.0.1:${deadPort}`) });
-    const reply = await send(port, { path: '/v1/models' });
+    const sock = await start({ upstream: new URL(`http://127.0.0.1:${deadPort}`) });
+    const reply = await send(sock, { path: '/v1/models' });
     expect(reply.status).toBe(502);
     expect(reply.body).not.toContain(KEY);
-    expect((await send(port, { path: '/v1/models' })).status).toBe(502);
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(502);
   });
 
   it('bills the input seen plus max_tokens when upstream drops a stream before message_delta', async () => {
@@ -350,15 +356,15 @@ describe('model proxy', () => {
       }
       res.end('{"ok":true}');
     };
-    const port = await start();
-    await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":300}' }).catch(() => undefined);
+    const sock = await start();
+    await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":300}' }).catch(() => undefined);
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(310));
-    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
   });
 
   it('trims the key and answers 503 when it is empty', async () => {
-    const port = await start({ readKey: async () => `${KEY}\n` });
-    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    const sock = await start({ readKey: async () => `${KEY}\n` });
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
     expect(seen[0]!.headers['x-api-key']).toBe(KEY);
     await proxy!.close();
     const empty = await start({ readKey: async () => ' \n' });
@@ -374,9 +380,9 @@ describe('model proxy', () => {
         res.on('close', () => resolve());
       };
     });
-    const port = await start();
+    const sock = await start();
     await new Promise<void>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
         res.on('data', (c: Buffer) => {
           if (c.toString().includes('message_start')) {
             req.destroy();
@@ -391,7 +397,7 @@ describe('model proxy', () => {
     await upstreamClosed;
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(260));
     handle = (_req, res) => res.end('{"ok":true}');
-    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
   });
 
   it('refuses every later request once recording usage has failed', async () => {
@@ -399,7 +405,7 @@ describe('model proxy', () => {
       res.setHeader('content-type', 'application/json');
       res.end('{"usage":{"input_tokens":1,"output_tokens":1}}');
     };
-    const port = await start({
+    const sock = await start({
       usage: {
         add: async () => {
           throw new Error('disk full');
@@ -409,9 +415,9 @@ describe('model proxy', () => {
     });
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(200);
-      await vi.waitFor(async () => expect((await send(port, { path: '/v1/models' })).status).toBe(500));
-      await send(port, { path: '/v1/models' });
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(200);
+      await vi.waitFor(async () => expect((await send(sock, { path: '/v1/models' })).status).toBe(500));
+      await send(sock, { path: '/v1/models' });
       expect(stderr.mock.calls).toEqual([['tarfa-box model proxy: usage write failed; refusing requests until restart\n']]);
     } finally {
       stderr.mockRestore();
@@ -423,8 +429,8 @@ describe('model proxy', () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
-    const port = await start();
-    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    const sock = await start();
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
     req.on('error', () => undefined);
     req.end('{"model":"m","max_tokens":300}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -437,8 +443,8 @@ describe('model proxy', () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
-    const port = await start({ dailyTokenCap: 1_000_000 });
-    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
     req.on('error', () => undefined);
     req.end('{"model":"m"}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -452,8 +458,8 @@ describe('model proxy', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.end(STREAM.join(''));
     };
-    const port = await start();
-    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' });
+    const sock = await start();
+    const reply = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' });
     expect(reply.body).toBe(STREAM.join(''));
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(17));
   });
@@ -463,9 +469,9 @@ describe('model proxy', () => {
       res.writeHead(req.url === '/v1/messages' ? 400 : 200, { 'content-type': 'application/json' });
       res.end(req.url === '/v1/messages' ? '{"type":"error"}' : '{"input_tokens":12}');
     };
-    const port = await start();
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' })).status).toBe(400);
-    const count = await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":900}' });
+    const sock = await start();
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' })).status).toBe(400);
+    const count = await send(sock, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":900}' });
     expect(count.status).toBe(200);
     await new Promise((r) => setTimeout(r, 50));
     expect(usage.days.size).toBe(0);
@@ -474,40 +480,40 @@ describe('model proxy', () => {
   it('answers 429 to a billable request beyond the concurrency limit, and frees the slot at close', async () => {
     const held: ServerResponse[] = [];
     handle = (req, res) => (req.url === '/v1/models' ? res.end('{"data":[]}') : held.push(res));
-    const port = await start({ dailyTokenCap: 1_000_000 });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
     const first = Array.from({ length: 4 }, () =>
-      send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' }),
+      send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' }),
     );
     await vi.waitFor(() => expect(held).toHaveLength(4));
-    const fifth = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
+    const fifth = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
     expect(fifth.status).toBe(429);
     expect(fifth.body).toBe(CONCURRENCY_BODY);
-    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
     for (const res of held.splice(0)) res.end('{"usage":{"input_tokens":1,"output_tokens":1}}');
     await Promise.all(first);
     handle = (_req, res) => res.end('{"ok":true}');
     await vi.waitFor(async () =>
-      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' })).status).toBe(200),
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' })).status).toBe(200),
     );
   });
 
   it('holds a slot for a count_tokens request, and frees it when it completes', async () => {
     const held: ServerResponse[] = [];
     handle = (_req, res) => held.push(res);
-    const port = await start({ maxConcurrent: 1 });
-    const first = send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":10}' });
+    const sock = await start({ maxConcurrent: 1 });
+    const first = send(sock, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":10}' });
     await vi.waitFor(() => expect(held).toHaveLength(1));
-    const second = await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' });
+    const second = await send(sock, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' });
     expect(second.status).toBe(429);
     expect(second.body).toBe(CONCURRENCY_BODY);
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(429);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(429);
     held[0]!.end('{"input_tokens":3}');
     expect((await first).status).toBe(200);
     await new Promise((r) => setTimeout(r, 50));
     expect(usage.days.size).toBe(0);
     handle = (_req, res) => res.end('{}');
     await vi.waitFor(async () =>
-      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
     );
   });
 
@@ -515,8 +521,8 @@ describe('model proxy', () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
-    const port = await start({ maxConcurrent: 1 });
-    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages/count_tokens', agent: false });
+    const sock = await start({ maxConcurrent: 1 });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages/count_tokens', agent: false });
     req.on('error', () => undefined);
     req.end('{"max_tokens":1}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -524,17 +530,17 @@ describe('model proxy', () => {
     await upstreamClosed;
     handle = (_req, res) => res.end('{}');
     await vi.waitFor(async () =>
-      expect((await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' })).status).toBe(200),
+      expect((await send(sock, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' })).status).toBe(200),
     );
   });
 
   it('honours a concurrency limit given in the options', async () => {
     const held: ServerResponse[] = [];
     handle = (_req, res) => held.push(res);
-    const port = await start({ maxConcurrent: 1 });
-    const first = send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
+    const sock = await start({ maxConcurrent: 1 });
+    const first = send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
     await vi.waitFor(() => expect(held).toHaveLength(1));
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(429);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(429);
     held[0]!.end('{}');
     await first;
   });
@@ -543,10 +549,10 @@ describe('model proxy', () => {
     const held: ServerResponse[] = [];
     handle = (_req, res) => held.push(res);
     await usage.add('2026-12-06', 400);
-    const port = await start({ dailyTokenCap: 1000 });
-    const first = send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":600}' });
+    const sock = await start({ dailyTokenCap: 1000 });
+    const first = send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":600}' });
     await vi.waitFor(() => expect(held).toHaveLength(1));
-    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+    const second = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
     expect(second.status).toBe(429);
     expect(second.body).toBe(CAP_BODY);
     held[0]!.writeHead(200, { 'content-type': 'application/json' });
@@ -554,14 +560,14 @@ describe('model proxy', () => {
     await first;
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(410));
     handle = (_req, res) => res.end('{}');
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
-  async function abortAfterBody(port: number, body: string): Promise<void> {
+  async function abortAfterBody(sock: string, body: string): Promise<void> {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
-    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
     req.on('error', () => undefined);
     req.end(body);
     await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000 });
@@ -571,8 +577,8 @@ describe('model proxy', () => {
 
   it('bills an input estimate from the body size plus max_tokens when aborted before any usage', async () => {
     const body = JSON.stringify({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: 'x'.repeat(200_000) }] });
-    const port = await start({ dailyTokenCap: 10_000_000 });
-    await abortAfterBody(port, body);
+    const sock = await start({ dailyTokenCap: 10_000_000 });
+    await abortAfterBody(sock, body);
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 1));
   });
 
@@ -580,8 +586,8 @@ describe('model proxy', () => {
     ['repeated', '{"max_tokens":1,"max_tokens":2}'],
     ['repeated under an escaped key', '{"max_tokens":1,"max\\u005ftokens":2}'],
   ])('forwards and bills the max_tokens JSON reads when it is %s', async (_name, body) => {
-    const port = await start({ dailyTokenCap: 1_000_000 });
-    await abortAfterBody(port, body);
+    const sock = await start({ dailyTokenCap: 1_000_000 });
+    await abortAfterBody(sock, body);
     expect(seen[0]!.body).toBe('{"max_tokens":2}');
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe('{"max_tokens":2}'.length + 2));
   });
@@ -598,8 +604,8 @@ describe('model proxy', () => {
       'web_fetch',
     ],
   ])('forwards the body it checked, not %s', async (_name, body, refused) => {
-    const port = await start({ dailyTokenCap: 1_000_000 });
-    const reply = await send(port, { method: 'POST', path: '/v1/messages', body });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
+    const reply = await send(sock, { method: 'POST', path: '/v1/messages', body });
     if (reply.status === 200) {
       expect(seen).toHaveLength(1);
       expect(seen[0]!.body).not.toContain(refused);
@@ -611,10 +617,10 @@ describe('model proxy', () => {
   });
 
   it('refuses a body that is not valid UTF-8 and forwards nothing', async () => {
-    const port = await start({ dailyTokenCap: 1_000_000 });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
     const body = Buffer.concat([Buffer.from('{"max_tokens":1,"x":"a'), Buffer.from([0xff, 0xfe]), Buffer.from('"}')]);
     const status = await new Promise<number>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
@@ -626,28 +632,28 @@ describe('model proxy', () => {
   });
 
   it('refuses a deeply nested body with 400 and keeps its slot free', async () => {
-    const port = await start({ dailyTokenCap: 1_000_000, maxConcurrent: 1 });
+    const sock = await start({ dailyTokenCap: 1_000_000, maxConcurrent: 1 });
     const deep = `{"max_tokens":1,"messages":${'['.repeat(5000)}${']'.repeat(5000)}}`;
     for (let i = 0; i < 3; i++) {
-      const reply = await send(port, { method: 'POST', path: '/v1/messages', body: deep });
+      const reply = await send(sock, { method: 'POST', path: '/v1/messages', body: deep });
       expect(reply.status).toBe(400);
       expect(reply.body).toContain('invalid_request_error');
     }
     expect(arrived).toBe(0);
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('releases the slot whatever throws while handling a request', async () => {
     let calls = 0;
-    const port = await start({
+    const sock = await start({
       maxConcurrent: 1,
       now: () => {
         if (calls++ === 0) throw new Error('clock gone');
         return new Date('2026-12-06T23:59:00Z');
       },
     });
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(500);
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(500);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('reserves at admission, before the body arrives, so a concurrent request is refused at the cap', async () => {
@@ -655,12 +661,12 @@ describe('model proxy', () => {
     handle = (_req, res) => held.push(res);
     await usage.add('2026-12-06', 40_000);
     const readKey = vi.fn(async () => KEY);
-    const port = await start({ dailyTokenCap: 100_000, readKey });
-    const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    const sock = await start({ dailyTokenCap: 100_000, readKey });
+    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
     first.on('error', () => undefined);
     first.write('{"max_tokens":');
     await vi.waitFor(() => expect(readKey).toHaveBeenCalledTimes(1));
-    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+    const second = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
     expect(second.status).toBe(429);
     expect(second.body).toBe(CAP_BODY);
     first.destroy();
@@ -677,8 +683,8 @@ describe('model proxy', () => {
       }
       return KEY;
     };
-    const port = await start({ readKey, maxConcurrent: 1 });
-    const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    const sock = await start({ readKey, maxConcurrent: 1 });
+    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
     first.on('error', () => undefined);
     first.on('close', () => clientGone());
     first.end('{"max_tokens":1}');
@@ -686,15 +692,15 @@ describe('model proxy', () => {
     first.destroy();
     await gone;
     await vi.waitFor(async () =>
-      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
     );
     expect(arrived).toBe(1);
   });
 
   it('releases the slot when sending upstream throws synchronously', async () => {
-    const port = await start({ upstream: new URL('ftp://127.0.0.1/'), maxConcurrent: 1 });
+    const sock = await start({ upstream: new URL('ftp://127.0.0.1/'), maxConcurrent: 1 });
     for (let i = 0; i < 3; i++) {
-      const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+      const reply = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
       expect(reply.status).toBe(500);
     }
   });
@@ -734,8 +740,8 @@ describe('model proxy', () => {
     ],
     ['a url source in count_tokens', '/v1/messages/count_tokens', image({ type: 'url', url: 'https://x.test' }), 'source.type'],
   ])('refuses %s with 400 and forwards nothing', async (_name, path, body, field) => {
-    const port = await start({ dailyTokenCap: 1_000_000 });
-    const reply = await send(port, { method: 'POST', path, body: JSON.stringify(body) });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
+    const reply = await send(sock, { method: 'POST', path, body: JSON.stringify(body) });
     expect(reply.status).toBe(400);
     const error = JSON.parse(reply.body) as { type: string; error: { type: string; message: string } };
     expect(error.type).toBe('error');
@@ -743,23 +749,23 @@ describe('model proxy', () => {
     expect(error.error.message).toContain(field);
     expect(arrived).toBe(0);
     expect(usage.days.size).toBe(0);
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('refuses a body that is not JSON with 400', async () => {
-    const port = await start();
-    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{nope' });
+    const sock = await start();
+    const reply = await send(sock, { method: 'POST', path: '/v1/messages', body: '{nope' });
     expect(reply.status).toBe(400);
     expect(reply.body).toContain('invalid_request_error');
     expect(arrived).toBe(0);
   });
 
   it('refuses a GET that carries a body', async () => {
-    const port = await start();
+    const sock = await start();
     for (const framing of ['Content-Length: 2', 'Transfer-Encoding: chunked']) {
       const body = framing.startsWith('Content') ? '{}' : '2\r\n{}\r\n0\r\n\r\n';
       const response = await rawRequest(
-        port,
+        sock,
         `GET /v1/models HTTP/1.1\r\nHost: x\r\n${framing}\r\nConnection: close\r\n\r\n${body}`,
       );
       expect(response, framing).toMatch(/^HTTP\/1\.1 400 /);
@@ -772,9 +778,9 @@ describe('model proxy', () => {
     ['chunked', true],
   ])('refuses a body over 10 MB with 413 and forwards nothing (%s)', async (_name, chunked) => {
     const body = JSON.stringify({ max_tokens: 1, pad: 'x'.repeat(11 * 1024 * 1024) });
-    const port = await start({ dailyTokenCap: 100_000_000, maxConcurrent: 1 });
+    const sock = await start({ dailyTokenCap: 100_000_000, maxConcurrent: 1 });
     const status = await new Promise<number>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
@@ -789,11 +795,11 @@ describe('model proxy', () => {
     expect(status).toBe(413);
     expect(arrived).toBe(0);
     expect(usage.days.size).toBe(0);
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('forwards a client tool and a web_search tool', async () => {
-    const port = await start({ dailyTokenCap: 1_000_000 });
+    const sock = await start({ dailyTokenCap: 1_000_000 });
     const body = JSON.stringify({
       max_tokens: 1,
       messages: [{ role: 'user', content: 'hi' }],
@@ -802,20 +808,20 @@ describe('model proxy', () => {
         { type: 'web_search_20250305', name: 'web_search' },
       ],
     });
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body })).status).toBe(200);
+    expect((await send(sock, { method: 'POST', path: '/v1/messages', body })).status).toBe(200);
     expect(seen[0]!.body).toBe(body);
     expect(seen[0]!.headers['content-length']).toBe(String(Buffer.byteLength(body)));
   });
 
   it('bills an extra 64000 for an unfinished response of a request with web search', async () => {
     const body = JSON.stringify({ max_tokens: 5, messages: [], tools: [{ type: 'web_search_20250305', name: 'web_search' }] });
-    const port = await start({ dailyTokenCap: 1_000_000 });
-    await abortAfterBody(port, body);
+    const sock = await start({ dailyTokenCap: 1_000_000 });
+    await abortAfterBody(sock, body);
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 5 + 64000));
   });
 
   it('answers 500 without detail when the usage store fails', async () => {
-    const port = await start({
+    const sock = await start({
       usage: {
         add: async () => undefined,
         total: async () => {
@@ -823,7 +829,7 @@ describe('model proxy', () => {
         },
       },
     });
-    const reply = await send(port, { path: '/v1/models' });
+    const reply = await send(sock, { path: '/v1/models' });
     expect(reply.status).toBe(500);
     expect(reply.body).not.toContain('disk gone');
     expect(seen).toEqual([]);

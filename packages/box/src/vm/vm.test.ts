@@ -14,8 +14,6 @@ class FakeShell implements Shell {
   present = new Set<string>();
   /** A unit's state; a list is read one entry per query, the last one sticking. */
   states = new Map<string, string | string[]>();
-  /** Ports something other than the proxies already listens on. */
-  squatted = new Set<number>();
   constructor(private readonly respond: Responder = () => undefined) {}
 
   async run(cmd: string, args: readonly string[], opts?: { input?: Buffer }): Promise<ShellResult> {
@@ -27,10 +25,8 @@ class FakeShell implements Shell {
       const state = this.state(args[2]!);
       return { code: state === 'active' ? 0 : 3, stdout: Buffer.from(`${state}\n`), stderr: '' };
     }
-    const portProbe = cmd === 'bash' ? /\/dev\/tcp\/127\.0\.0\.1\/(\d+)/.exec(args.join(' ')) : null;
-    if (portProbe) {
-      const proxies = this.states.get('tarfa-box-proxies');
-      const listening = this.squatted.has(Number(portProbe[1])) || proxies === 'active';
+    if (cmd === '/usr/bin/nc' && args[0] === '-z') {
+      const listening = this.states.get('tarfa-box-proxies') === 'active';
       return { code: listening ? 0 : 1, stdout: Buffer.alloc(0), stderr: '' };
     }
     if (cmd === 'systemd-run') this.states.set(args[1]!.slice('--unit='.length), 'active');
@@ -66,8 +62,6 @@ class FakeShell implements Shell {
 const paths = boxPaths('/state');
 const cfg: VmUpConfig = {
   sshPort: 47122,
-  egressPort: 47128,
-  modelPort: 47180,
   ...DEFAULT_VM_RESOURCES,
   boxPorts: [],
   proxiesCommand: ['/usr/bin/node', '/pkg/tsx/cli.mjs', '/pkg/src/cli.ts', 'proxies'],
@@ -129,15 +123,18 @@ describe('vmUp', () => {
     expect(args[args.indexOf('-netdev') + 1]).toContain('restrict=on');
   });
 
-  it('waits for both proxy ports before starting QEMU', async () => {
+  it('waits for both proxy sockets before starting QEMU, which dials them with nc -U', async () => {
     const shell = readyShell();
     await vmUp(shell, paths, cfg);
     const vm = shell.index(startsUnit('tarfa-box-vm'));
-    for (const port of [cfg.egressPort, cfg.modelPort]) {
-      const probe = shell.index((c) => c.cmd === 'bash' && c.args.join(' ').includes(`/dev/tcp/127.0.0.1/${port}`));
+    for (const socket of [paths.egressSocket, paths.modelSocket]) {
+      const probe = shell.index((c) => c.cmd === '/usr/bin/nc' && c.args.join(' ') === `-z -U ${socket}`);
       expect(probe).toBeGreaterThanOrEqual(0);
       expect(probe).toBeLessThan(vm);
+      expect(shell.calls[vm]!.args.join(' ')).toContain(`cmd:/usr/bin/nc -N -U ${socket}`);
     }
+    expect(paths.egressSocket).toBe('/state/egress.sock');
+    expect(paths.modelSocket).toBe('/state/model.sock');
   });
 
   it('does not start a unit that is already active', async () => {
@@ -246,8 +243,8 @@ describe('vmUp', () => {
     await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/\/usr\/bin\/nc/);
   });
 
-  it('refuses proxy ports held by something other than the proxies unit', async () => {
-    // The unit dies at once while something else answers on its ports.
+  it('refuses proxy sockets held by something other than the proxies unit', async () => {
+    // The unit dies at once while something else answers on its sockets.
     const shell = readyShell((c) =>
       c.cmd === 'systemctl' && c.args[1] === 'is-active' && c.args[2] === 'tarfa-box-proxies'
         ? { code: 3, stdout: Buffer.from('failed\n') }
@@ -290,12 +287,12 @@ describe('vmUp', () => {
     }
   });
 
-  it('refuses proxy ports already taken before starting the proxies', async () => {
+  it('makes the state directory private before the proxies put their sockets in it', async () => {
     const shell = readyShell();
-    shell.squatted.add(cfg.modelPort);
-    await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/127\.0\.0\.1:47180 is already in use/);
-    expect(shell.index(startsUnit('tarfa-box-proxies'))).toBe(-1);
-    expect(shell.index(startsUnit('tarfa-box-vm'))).toBe(-1);
+    await vmUp(shell, paths, cfg);
+    const chmod = shell.index((c) => c.cmd === 'chmod' && c.args.join(' ') === `700 ${paths.stateDir}`);
+    expect(chmod).toBeGreaterThanOrEqual(0);
+    expect(chmod).toBeLessThan(shell.index(startsUnit('tarfa-box-proxies')));
   });
 
   it('refuses when QEMU is not installed at its absolute path', async () => {

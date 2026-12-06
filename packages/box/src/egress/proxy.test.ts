@@ -1,6 +1,9 @@
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server as HttpServer } from 'node:http';
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startEgressProxy, type EgressEvent, type EgressProxyOptions } from './proxy';
 
 function listen(server: Server | HttpServer): Promise<number> {
@@ -11,8 +14,8 @@ function closeServer(server: Server | HttpServer): Promise<void> {
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
-function openRaw(port: number, text: string): { socket: Socket; head: Promise<string> } {
-  const socket = connect(port, '127.0.0.1');
+function openRaw(sock: string, text: string): { socket: Socket; head: Promise<string> } {
+  const socket = connect(sock);
   socket.write(text);
   const head = new Promise<string>((resolve, reject) => {
     let buf = '';
@@ -35,6 +38,9 @@ function readOnce(socket: Socket): Promise<string> {
   return new Promise((resolve) => socket.once('data', (chunk: Buffer) => resolve(chunk.toString())));
 }
 
+const sockDir = mkdtempSync(join(tmpdir(), 'box-egress-'));
+afterAll(() => rmSync(sockDir, { recursive: true, force: true }));
+
 describe('egress proxy', () => {
   let echo: Server;
   let echoPort: number;
@@ -43,15 +49,14 @@ describe('egress proxy', () => {
   let seenHeaders: IncomingHttpHeaders[];
   let events: EgressEvent[];
   let list: string[];
-  let proxy: { port: number; close(): Promise<void> } | undefined;
+  let proxy: { socketPath: string; close(): Promise<void> } | undefined;
 
   const resolve = vi.fn(async (_host: string) => ['127.0.0.1']);
   const dial = vi.fn((address: string, port: number) => connect(port === 443 ? echoPort : webPort, address));
 
   async function start(overrides: Partial<EgressProxyOptions> = {}) {
     proxy = await startEgressProxy({
-      port: 0,
-      host: '127.0.0.1',
+      socketPath: join(sockDir, 'proxy.sock'),
       list: () => list,
       log: (e) => events.push(e),
       resolve,
@@ -59,7 +64,7 @@ describe('egress proxy', () => {
       dial,
       ...overrides,
     });
-    return proxy.port;
+    return proxy.socketPath;
   }
 
   beforeEach(async () => {
@@ -87,8 +92,8 @@ describe('egress proxy', () => {
   });
 
   it('tunnels bytes for a CONNECT to an allowed host', async () => {
-    const port = await start();
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const sock = await start();
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 200 /);
     socket.write('ping');
     expect(await readOnce(socket)).toBe('ping');
@@ -99,8 +104,8 @@ describe('egress proxy', () => {
   });
 
   it('refuses a CONNECT to a denied host with 403 before any lookup', async () => {
-    const port = await start();
-    const { socket, head } = openRaw(port, 'CONNECT denied.test:443 HTTP/1.1\r\nHost: denied.test:443\r\n\r\n');
+    const sock = await start();
+    const { socket, head } = openRaw(sock, 'CONNECT denied.test:443 HTTP/1.1\r\nHost: denied.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 403 /);
     socket.destroy();
     expect(events).toEqual([{ host: 'denied.test', port: 443, allowed: false }]);
@@ -109,8 +114,8 @@ describe('egress proxy', () => {
   });
 
   it('refuses a CONNECT to an allowed host on a port other than 80/443', async () => {
-    const port = await start();
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:22 HTTP/1.1\r\nHost: allowed.test:22\r\n\r\n');
+    const sock = await start();
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:22 HTTP/1.1\r\nHost: allowed.test:22\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 403 /);
     socket.destroy();
     expect(events).toEqual([{ host: 'allowed.test', port: 22, allowed: false }]);
@@ -119,8 +124,8 @@ describe('egress proxy', () => {
   it.each(['allowed.test', 'allowed.test:443/x', 'user@allowed.test:443', 'allowed.test:abc', '[::1:443'])(
     'answers 400 to the malformed CONNECT target %s',
     async (target) => {
-      const port = await start();
-      const { socket, head } = openRaw(port, `CONNECT ${target} HTTP/1.1\r\nHost: x\r\n\r\n`);
+      const sock = await start();
+      const { socket, head } = openRaw(sock, `CONNECT ${target} HTTP/1.1\r\nHost: x\r\n\r\n`);
       expect(await head).toMatch(/^HTTP\/1\.1 400 /);
       socket.destroy();
       expect(dial).not.toHaveBeenCalled();
@@ -128,9 +133,9 @@ describe('egress proxy', () => {
   );
 
   it('answers 400 to a request with no Host', async () => {
-    const port = await start();
+    const sock = await start();
     for (const version of ['1.1', '1.0']) {
-      const { socket, head } = openRaw(port, `GET http://allowed.test/ HTTP/${version}\r\n\r\n`);
+      const { socket, head } = openRaw(sock, `GET http://allowed.test/ HTTP/${version}\r\n\r\n`);
       expect(await head, version).toMatch(/^HTTP\/1\.1 400 /);
       socket.destroy();
     }
@@ -138,9 +143,9 @@ describe('egress proxy', () => {
   });
 
   it('forwards an absolute-URL GET to an allowed host without proxy headers', async () => {
-    const port = await start();
+    const sock = await start();
     const { socket, head } = openRaw(
-      port,
+      sock,
       'GET http://allowed.test/pool/a.deb HTTP/1.1\r\nHost: allowed.test\r\nProxy-Authorization: Basic eDp5\r\nProxy-Connection: keep-alive\r\nConnection: close\r\n\r\n',
     );
     const response = await head;
@@ -156,8 +161,8 @@ describe('egress proxy', () => {
   });
 
   it('returns the upstream body for a forwarded GET', async () => {
-    const port = await start();
-    const socket = connect(port, '127.0.0.1');
+    const sock = await start();
+    const socket = connect(sock);
     socket.write('GET http://allowed.test/x?y=1 HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
     let response = '';
     await new Promise<void>((done) => {
@@ -168,10 +173,10 @@ describe('egress proxy', () => {
   });
 
   it('refuses a GET whose Host header names another host than its URL', async () => {
-    const port = await start();
+    const sock = await start();
     list = ['allowed.test', 'other.test'];
     for (const host of ['other.test', 'allowed.test:8080']) {
-      const { socket, head } = openRaw(port, `GET http://allowed.test/ HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
+      const { socket, head } = openRaw(sock, `GET http://allowed.test/ HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
       expect(await head, host).toMatch(/^HTTP\/1\.1 400 /);
       socket.destroy();
     }
@@ -179,9 +184,9 @@ describe('egress proxy', () => {
   });
 
   it('refuses a GET that is not an absolute http URL', async () => {
-    const port = await start();
+    const sock = await start();
     for (const target of ['/', 'https://allowed.test/']) {
-      const { socket, head } = openRaw(port, `GET ${target} HTTP/1.1\r\nHost: allowed.test\r\n\r\n`);
+      const { socket, head } = openRaw(sock, `GET ${target} HTTP/1.1\r\nHost: allowed.test\r\n\r\n`);
       expect(await head, target).toMatch(/^HTTP\/1\.1 400 /);
       socket.destroy();
     }
@@ -189,8 +194,8 @@ describe('egress proxy', () => {
   });
 
   it('refuses a GET to a denied host with 403 before any lookup', async () => {
-    const port = await start();
-    const { socket, head } = openRaw(port, 'GET http://denied.test/ HTTP/1.1\r\nHost: denied.test\r\n\r\n');
+    const sock = await start();
+    const { socket, head } = openRaw(sock, 'GET http://denied.test/ HTTP/1.1\r\nHost: denied.test\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 403 /);
     socket.destroy();
     expect(resolve).not.toHaveBeenCalled();
@@ -198,11 +203,11 @@ describe('egress proxy', () => {
   });
 
   it('refuses an allowed name that resolves to a loopback address', async () => {
-    const port = await start({ isAddressAllowed: undefined });
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const sock = await start({ isAddressAllowed: undefined });
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 403 /);
     socket.destroy();
-    const get = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
+    const get = openRaw(sock, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
     expect(await get.head).toMatch(/^HTTP\/1\.1 403 /);
     get.socket.destroy();
     expect(dial).not.toHaveBeenCalled();
@@ -213,20 +218,20 @@ describe('egress proxy', () => {
   });
 
   it('refuses a name with any internal address among its results', async () => {
-    const port = await start({ isAddressAllowed: undefined, resolve: async () => ['1.1.1.1', '10.0.0.1'] });
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const sock = await start({ isAddressAllowed: undefined, resolve: async () => ['1.1.1.1', '10.0.0.1'] });
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 403 /);
     socket.destroy();
     expect(dial).not.toHaveBeenCalled();
   });
 
   it('answers 502 when the name does not resolve', async () => {
-    const port = await start({
+    const sock = await start({
       resolve: async () => {
         throw new Error('ENOTFOUND');
       },
     });
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 502 /);
     socket.destroy();
   });
@@ -235,11 +240,11 @@ describe('egress proxy', () => {
     const closed = createServer();
     const closedPort = await listen(closed);
     await closeServer(closed);
-    const port = await start({ dial: (address, p) => connect(p === 443 ? closedPort : webPort, address) });
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const sock = await start({ dial: (address, p) => connect(p === 443 ? closedPort : webPort, address) });
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 502 /);
     socket.destroy();
-    const get = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
+    const get = openRaw(sock, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
     expect(await get.head).toMatch(/^HTTP\/1\.1 200 /);
     get.socket.destroy();
   });
@@ -248,45 +253,45 @@ describe('egress proxy', () => {
     const closed = createServer();
     const closedPort = await listen(closed);
     await closeServer(closed);
-    const port = await start({ dial: (address) => connect(closedPort, address) });
-    const { socket, head } = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
+    const sock = await start({ dial: (address) => connect(closedPort, address) });
+    const { socket, head } = openRaw(sock, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
     expect(await head).toMatch(/^HTTP\/1\.1 502 /);
     socket.destroy();
   });
 
   it('answers 500 when the list throws, and keeps serving', async () => {
     let broken = true;
-    const port = await start({
+    const sock = await start({
       list: () => {
         if (broken) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
         return list;
       },
     });
-    const tunnel = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const tunnel = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await tunnel.head).toMatch(/^HTTP\/1\.1 500 /);
     tunnel.socket.destroy();
-    const get = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
+    const get = openRaw(sock, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
     expect(await get.head).toMatch(/^HTTP\/1\.1 500 /);
     get.socket.destroy();
     broken = false;
-    const next = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const next = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await next.head).toMatch(/^HTTP\/1\.1 200 /);
     next.socket.destroy();
   });
 
   it('answers 500 when the log throws, and keeps serving', async () => {
     let broken = true;
-    const port = await start({
+    const sock = await start({
       log: (e) => {
         if (broken) throw new Error('log failed');
         events.push(e);
       },
     });
-    const get = openRaw(port, 'GET http://denied.test/ HTTP/1.1\r\nHost: denied.test\r\n\r\n');
+    const get = openRaw(sock, 'GET http://denied.test/ HTTP/1.1\r\nHost: denied.test\r\n\r\n');
     expect(await get.head).toMatch(/^HTTP\/1\.1 500 /);
     get.socket.destroy();
     broken = false;
-    const next = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
+    const next = openRaw(sock, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
     expect(await next.head).toMatch(/^HTTP\/1\.1 200 /);
     next.socket.destroy();
   });
@@ -296,17 +301,17 @@ describe('egress proxy', () => {
     ['HEAD', 'Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n'],
     ['GET', 'Content-Length: 4\r\n\r\nbody'],
   ])('answers 400 to a %s that carries a body', async (method, rest) => {
-    const port = await start();
-    const { socket, head } = openRaw(port, `${method} http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n${rest}`);
+    const sock = await start();
+    const { socket, head } = openRaw(sock, `${method} http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n${rest}`);
     expect(await head).toMatch(/^HTTP\/1\.1 400 /);
     socket.destroy();
     expect(dial).not.toHaveBeenCalled();
   });
 
   it('forwards a GET with an empty Content-Length', async () => {
-    const port = await start();
+    const sock = await start();
     const { socket, head } = openRaw(
-      port,
+      sock,
       'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
     );
     expect(await head).toMatch(/^HTTP\/1\.1 200 /);
@@ -314,20 +319,20 @@ describe('egress proxy', () => {
   });
 
   it('reads the list on each request', async () => {
-    const port = await start();
+    const sock = await start();
     list = [];
-    const first = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const first = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await first.head).toMatch(/^HTTP\/1\.1 403 /);
     first.socket.destroy();
     list = ['allowed.test'];
-    const second = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const second = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     expect(await second.head).toMatch(/^HTTP\/1\.1 200 /);
     second.socket.destroy();
   });
 
   it('closes while a tunnel is still open', async () => {
-    const port = await start();
-    const { socket, head } = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    const sock = await start();
+    const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
     await head;
     const closedClient = new Promise<void>((done) => socket.on('close', () => done()));
     await proxy!.close();

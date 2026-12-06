@@ -1,18 +1,12 @@
-import {
-  createServer,
-  request as httpRequest,
-  type IncomingHttpHeaders,
-  type IncomingMessage,
-  type OutgoingHttpHeaders,
-  type ServerResponse,
-} from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import { carriesBody, withoutHopByHop } from '../http/headers';
+import { listenOnUnixSocket } from '../infrastructure/unix-socket';
 import { inspectBody } from './body-policy';
 import { TokenCounter, type UsageStore } from './usage';
 
 export interface ModelProxyOptions {
-  port: number;
+  socketPath: string;
   upstream: URL;
   readKey: () => Promise<string>;
   dailyTokenCap: number;
@@ -33,7 +27,7 @@ export interface ModelProxyLogEvent {
 }
 
 export interface ModelProxy {
-  port: number;
+  socketPath: string;
   close(): Promise<void>;
 }
 
@@ -92,18 +86,6 @@ function readBody(req: IncomingMessage, limit: number): Promise<BodyRead> {
 
 const FORWARDED_REQUEST_HEADERS = ['anthropic-version', 'anthropic-beta', 'content-type', 'accept'];
 
-const HOP_BY_HOP = new Set([
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'proxy-connection',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-]);
-
 // Only plain segments: no `.`/`..`, no empty segment, no percent-encoding or backslash, so
 // nothing a server could normalize into a path outside these two families.
 const ALLOWED_PATH = /^\/v1\/(?:messages|models)(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
@@ -137,21 +119,6 @@ function upstreamRequestHeaders(
   out.host = upstream.host;
   out['accept-encoding'] = 'identity';
   out['x-api-key'] = key;
-  return out;
-}
-
-function responseHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const listed = new Set(
-    String(headers.connection ?? '')
-      .split(',')
-      .map((token) => token.trim().toLowerCase())
-      .filter(Boolean),
-  );
-  const out: OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name) || listed.has(name)) continue;
-    out[name] = value;
-  }
   return out;
 }
 
@@ -257,7 +224,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
         maxTokens = verdict.maxTokens ?? FALLBACK_MAX_TOKENS;
         webSearch = verdict.webSearch;
         if (billable) reserve(unfinishedCost(0));
-      } else if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
+      } else if (carriesBody(req)) {
         return refuse(400);
       }
 
@@ -309,7 +276,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
             settle();
           });
           upstreamRes.on('error', () => res.destroy());
-          res.writeHead(upstreamRes.statusCode ?? 502, responseHeaders(upstreamRes.headers));
+          res.writeHead(upstreamRes.statusCode ?? 502, withoutHopByHop(upstreamRes.headers));
           upstreamRes.pipe(res);
         },
       );
@@ -335,16 +302,10 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     forward(req, res).catch(() => reply(res, 500));
   });
 
-  await new Promise<void>((done, fail) => {
-    server.once('error', fail);
-    server.listen(opts.port, '127.0.0.1', () => {
-      server.off('error', fail);
-      done();
-    });
-  });
+  await listenOnUnixSocket(server, opts.socketPath);
 
   return {
-    port: (server.address() as AddressInfo).port,
+    socketPath: opts.socketPath,
     close: () =>
       new Promise<void>((done) => {
         server.closeAllConnections();

@@ -10,6 +10,11 @@ host-side proxies only:
 - a **model proxy** (`10.0.2.101:80`) that adds the real Anthropic API key on the host, refuses
   what the policy forbids, and counts tokens against a daily cap.
 
+On the host both proxies listen on Unix sockets, `egress.sock` and `model.sock` (mode 0600) in
+the state directory `~/.local/share/tarfa-box` (mode 0700), so other local users cannot reach
+them; QEMU's `guestfwd` dials them with `nc -N -U` once per guest connection. No proxy listens on
+TCP.
+
 Code goes in as a git bundle and commits come out as one, fetched into `box/<name>` on the host
 without running anything from the box.
 
@@ -27,7 +32,7 @@ without running anything from the box.
    Docker, docker compose, Node, uv, Playwright Chromium, Claude Code).
 
 Optional settings live in `~/.config/tarfa-box/config.json`: `dailyTokenCap` (default
-2,000,000), `egressPort`, `modelPort` and `sshPort`.
+2,000,000) and `sshPort` (the VM's SSH forward on 127.0.0.1, default 47122).
 
 ## Commands
 

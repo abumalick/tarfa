@@ -7,8 +7,8 @@ const base: VmConfig = {
   ...DEFAULT_VM_RESOURCES,
   sshPort: 47122,
   boxPorts: [],
-  egressPort: 47128,
-  modelPort: 47180,
+  egressSocket: '/state/egress.sock',
+  modelSocket: '/state/model.sock',
 };
 
 function netdev(args: string[]): string {
@@ -21,7 +21,7 @@ function netdev(args: string[]): string {
 const configs: VmConfig[] = [
   base,
   { ...base, boxPorts: [{ host: 3000, guest: 3000 }, { host: 18080, guest: 8080 }] },
-  { ...base, sshPort: 2222, egressPort: 1000, modelPort: 2000, memMiB: 4096, cpus: 2 },
+  { ...base, sshPort: 2222, egressSocket: '/home/u-1/.local/share/tarfa-box/egress.sock', memMiB: 4096, cpus: 2 },
 ];
 
 describe('qemuArgs', () => {
@@ -47,8 +47,27 @@ describe('qemuArgs', () => {
       .split(',')
       .filter((o) => o.startsWith('guestfwd='));
     expect(forwards).toHaveLength(2);
-    expect(forwards[0]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.100:3128-cmd:\/usr\/bin\/nc -N 127\\.0\\.0\\.1 ${c.egressPort}$`));
-    expect(forwards[1]).toMatch(new RegExp(`^guestfwd=tcp:10\\.0\\.2\\.101:80-cmd:\/usr\/bin\/nc -N 127\\.0\\.0\\.1 ${c.modelPort}$`));
+    expect(forwards).toEqual([
+      `guestfwd=tcp:10.0.2.100:3128-cmd:/usr/bin/nc -N -U ${c.egressSocket}`,
+      `guestfwd=tcp:10.0.2.101:80-cmd:/usr/bin/nc -N -U ${c.modelSocket}`,
+    ]);
+  });
+
+  it.each([
+    'state/egress.sock',
+    '/state dir/egress.sock',
+    '/state,restrict=off/egress.sock',
+    "/state'/egress.sock",
+    '/state;x/egress.sock',
+    '/state\n/egress.sock',
+    `/${'a'.repeat(107)}`,
+  ])('refuses the socket path %j instead of quoting it', (path) => {
+    expect(() => qemuArgs({ ...base, egressSocket: path })).toThrow(/egressSocket must be an absolute path/);
+    expect(() => qemuArgs({ ...base, modelSocket: path })).toThrow(/modelSocket must be an absolute path/);
+  });
+
+  it('accepts a socket path of exactly 107 bytes', () => {
+    expect(() => qemuArgs({ ...base, egressSocket: `/${'a'.repeat(106)}` })).not.toThrow();
   });
 
   it('returns free pages through the balloon and runs headless on KVM', () => {
@@ -77,6 +96,5 @@ describe('qemuArgs', () => {
   it.each([0, -1, 65536, 1.5, Number.NaN])('refuses port %s', (port) => {
     expect(() => qemuArgs({ ...base, sshPort: port })).toThrow(/port/);
     expect(() => qemuArgs({ ...base, boxPorts: [{ host: port, guest: 80 }] })).toThrow(/port/);
-    expect(() => qemuArgs({ ...base, egressPort: port })).toThrow(/port/);
   });
 });

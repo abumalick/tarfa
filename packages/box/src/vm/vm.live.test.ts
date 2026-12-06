@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -45,9 +46,21 @@ describe.skipIf(!live)('box VM (live)', () => {
     expect(r.code, r.out).toBe(0);
   });
 
-  it('cannot reach the proxies on their real host ports', async () => {
-    await expectClosed('10.0.2.2', config.egressPort);
-    await expectClosed('10.0.2.2', config.modelPort);
+  it('runs the proxies on owner-only Unix sockets, not on TCP', async () => {
+    const paths = boxPaths();
+    expect(statSync(paths.stateDir).mode & 0o777, paths.stateDir).toBe(0o700);
+    for (const socket of [paths.egressSocket, paths.modelSocket]) {
+      const info = statSync(socket);
+      expect(info.isSocket(), socket).toBe(true);
+      expect(info.mode & 0o777, socket).toBe(0o600);
+      expect(info.uid, socket).toBe(process.getuid!());
+    }
+    // The ports the proxies listened on before they moved to sockets.
+    for (const port of [47128, 47180]) {
+      const probe = await shell.run('bash', ['-c', `exec 3<>/dev/tcp/127.0.0.1/${port}`], { timeoutMs: 5000 });
+      expect(probe.code, `host 127.0.0.1:${port} must be closed`).not.toBe(0);
+      await expectClosed('10.0.2.2', port);
+    }
   });
 
   it('cannot reach host services on loopback', async () => {

@@ -30,14 +30,14 @@ function proxiesCommand(): string[] {
 
 async function runProxies(): Promise<void> {
   const config = await loadConfig();
+  const paths = boxPaths();
   const egress = await startEgressProxy({
-    port: config.egressPort,
-    host: '127.0.0.1',
+    socketPath: paths.egressSocket,
     list: () => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras()],
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...e })}\n`),
   });
   const model = await startModelProxy({
-    port: config.modelPort,
+    socketPath: paths.modelSocket,
     upstream: UPSTREAM,
     readKey: () => readFile(KEY_PATH, 'utf8'),
     dailyTokenCap: config.dailyTokenCap,
@@ -45,7 +45,7 @@ async function runProxies(): Promise<void> {
     now: () => new Date(),
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), model: e })}\n`),
   });
-  process.stdout.write(`tarfa-box proxies: egress 127.0.0.1:${egress.port}, model 127.0.0.1:${model.port}\n`);
+  process.stdout.write(`tarfa-box proxies: egress ${egress.socketPath}, model ${model.socketPath}\n`);
   const stop = () => {
     // Open tunnels can keep close() waiting; the unit is stopping either way.
     setTimeout(() => process.exit(0), 5000).unref();
@@ -64,8 +64,6 @@ async function runVm(action: string | undefined): Promise<void> {
       await vmUp(shell, paths, {
         ...DEFAULT_VM_RESOURCES,
         sshPort: config.sshPort,
-        egressPort: config.egressPort,
-        modelPort: config.modelPort,
         boxPorts: [],
         proxiesCommand: proxiesCommand(),
       });
