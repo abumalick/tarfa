@@ -1,0 +1,122 @@
+# tarfa-box
+
+`@tarfa/box` runs coding agents (Claude Code) in **boxes**: capped containers inside one
+long-lived, closed-network VM on the host. A box holds a copy of a repository, its own Docker for
+the project's services, and an agent with no API key. The agent reaches the network through two
+host-side proxies only:
+
+- an **egress proxy** (`10.0.2.100:3128` in the VM) that allows a fixed list of package and
+  registry hosts, plus extras from `~/.config/tarfa-box/allowlist.txt`;
+- a **model proxy** (`10.0.2.101:80`) that adds the real Anthropic API key on the host, refuses
+  what the policy forbids, and counts tokens against a daily cap.
+
+Code goes in as a git bundle and commits come out as one, fetched into `box/<name>` on the host
+without running anything from the box.
+
+## Setup
+
+1. **KVM.** The host needs `/dev/kvm`, `qemu-system-x86_64`, `cloud-image-utils` (or
+   `genisoimage`) and `nc`. The VM runs as the systemd user unit `tarfa-box-vm`, the proxies as
+   `tarfa-box-proxies`.
+2. **The key.** Put the Anthropic API key in `~/.config/tarfa-box/anthropic-key`, mode 0600,
+   without printing it (for example by piping it from a password manager into
+   `install -m 600 /dev/stdin ~/.config/tarfa-box/anthropic-key`). Only the model proxy reads it.
+3. **The VM:** `pnpm box vm up`. The first boot installs Docker and Sysbox in the VM (several
+   minutes); later boots take seconds.
+4. **The image:** `pnpm box image build` builds `tarfa-box-agent` in the VM (Ubuntu 24.04,
+   Docker, docker compose, Node, uv, Playwright Chromium, Claude Code).
+
+Optional settings live in `~/.config/tarfa-box/config.json`: `dailyTokenCap` (default
+2,000,000), `egressPort`, `modelPort` and `sshPort`.
+
+## Commands
+
+All run from the repository root.
+
+| Command | What it does |
+|---|---|
+| `pnpm box vm up` | Starts the VM and the proxies; installs Sysbox on first use. |
+| `pnpm box vm down` | Stops the VM and the proxies. |
+| `pnpm box vm status` | `active` with the VM's RSS on the host, or `inactive`. |
+| `pnpm box image build` | Builds the box image in the VM, through the egress proxy. |
+| `pnpm box create <name> [--mem 2g] [--cpus 2]` | Starts a box (default 2048 MiB, 2 CPUs, 4096 pids, Sysbox). |
+| `pnpm box ls` | Lists boxes with their state and memory cap. |
+| `pnpm box rm <name>` | Removes a box and its nested Docker data. |
+| `pnpm box exec <name> -- <command…>` | Runs a command as `agent` in `/work`; stdin is passed on. |
+| `pnpm box attach <name>` | Attaches to the box's tmux session, where Claude Code runs. |
+| `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]` | Copies a commit into `/work` as a bundle, plus extra files, then marks the box ready, which starts Claude Code. |
+| `pnpm box fetch <name> --repo <path> [--force]` | Fetches the box's new commits into `box/<name>` and prints a diffstat. |
+| `pnpm box fetch <name> --repo <path> --forget` | Drops the recorded base after `pnpm box rm`. |
+| `pnpm box proxies` | Runs both proxies in the foreground (what the unit runs). |
+
+Inside a box, Claude Code starts without a first-run prompt: the image carries
+`~agent/.claude.json` with onboarding done, `/work` trusted and the placeholder key approved, and
+the box sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_AUTOUPDATER=1`, so it does
+not call Anthropic or GitHub directly.
+
+## Live tests
+
+The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm up`, then
+`pnpm box image build`) and are skipped unless asked for:
+
+- `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run vm.live` — the VM, its
+  proxies and their refusals.
+- `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run boxes.live` — two boxes run
+  Postgres and nginx on the same ports, a memory bomb dies at its own box's cap, Sysbox refuses a
+  `core_pattern` write, and Claude Code reaches its prompt in the tmux session.
+  `TARFA_BOX_RUNTIME=privileged` runs it on the privileged runtime instead.
+- `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run e2e.live` — Claude Code
+  (`claude -p`, Sonnet, at most 30 turns) adds a column and a test to a small Node + Postgres
+  repository, runs `npm test` until it passes and commits; the host fetches the commit, and no
+  `sk-ant-` string is found under `/work`, in PID 1's or claude's environment, or in the agent's
+  Claude files. It spends real tokens (a few hundred thousand, mostly cached input): run it once.
+- `TARFA_BOX_BUDGET=1 heavy pnpm --filter @tarfa/box exec vitest run budget.live` — the memory
+  measurement below (about 15 minutes; it removes its boxes afterwards).
+
+`heavy` bounds a job's memory on a shared host; drop it where that is not needed.
+
+## Memory budget
+
+Target: the VM's RSS on the host stays at or under 8192 MiB with five boxes, each running an
+idle Postgres. Measured with `budget.live` (above) in a 15 GiB, 8-CPU VM that was not freshly
+booted: it had just built the image and run the other live tests.
+
+| | VM RSS (host) | Guest used | Guest cache | Per box (`docker stats`) | Postgres in each box |
+|---|---|---|---|---|---|
+| Before any box | 3452 MiB | 534 MiB | 1035 MiB | – | – |
+| Five boxes just started | 4979 MiB | 1346 MiB | 3421 MiB | 115–144 MiB | 21–24 MiB |
+| After 10 min idle | **4536 MiB** | 952 MiB | 559 MiB | 58–62 MiB | 24–25 MiB |
+
+**Result: 4536 MiB, under the 8192 MiB target.**
+
+What dominates: not the boxes. After ten idle minutes the guest uses under 1 GiB and keeps about
+0.5 GiB of cache (the VM drops its file cache every 5 minutes), yet the host holds 4.5 GiB. Most
+of the RSS is guest memory touched earlier (the image build, the pulls, the previous tests) that
+the balloon's free-page reporting has not handed back; it was already 3.4 GiB before the first
+box. The five boxes themselves added about 1.1 GiB to the RSS (about 220 MiB each). Inside the
+guest an idle box costs about 60 MiB: its nested dockerd and containerd, and a 25 MiB Postgres.
+The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 MiB.
+
+## Limits and known gaps
+
+- **Boxes share the VM's network.** Each box has its own network namespace, but all of them sit
+  on the VM's Docker bridge and can reach each other's published ports.
+- **The proxies are per VM, not per box.** The egress allowlist, the token cap and the
+  concurrency cap (4 requests) are shared by every box, and neither proxy can tell boxes apart.
+- **Exfiltration through allowed hosts.** An agent can send data out through any host the egress
+  proxy allows: pushing an image to Docker Hub, uploading to a `storage.googleapis.com` signed
+  URL, publishing to npm. The allowlist limits where traffic goes, not what it carries.
+- **Sysbox adds root daemons in the VM, and the VM kernel is shared.** `sysbox-mgr` and
+  `sysbox-fs` run as root in the VM; a kernel or Sysbox bug reachable from a box reaches every box.
+  The VM is the boundary that protects the host.
+- **Model proxy policy.** Anything that makes Anthropic's servers fetch on the box's behalf is
+  refused: server tools other than web search (web fetch, code execution), URL and file sources in
+  messages, MCP servers and containers. Client tools and `web_search_*` are allowed, so web search
+  results do come back into the box.
+- **The daily token cap is soft near its limit.** A request is admitted while the day's total is
+  under the cap; one admitted request can run past it, by up to its own size.
+- **`-sandbox on,spawn=deny` is not possible.** The proxies are reached through `cmd:` guestfwd,
+  which spawns a dialer per connection, so QEMU's spawn sandbox cannot be enabled.
+- **`--extra` refuses known secret paths, best-effort.** It refuses paths such as `~/.ssh`,
+  `~/.aws` or `~/.config/tarfa-box` and anything that holds them, but cannot recognise every
+  secret: check what you copy in.
