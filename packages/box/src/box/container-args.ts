@@ -1,0 +1,60 @@
+import { EGRESS_GUEST_ADDRESS, MODEL_GUEST_ADDRESS } from '../vm/qemu-args';
+import { parseBoxName } from './name';
+
+export const BOX_IMAGE = 'tarfa-box-agent';
+export const BOX_DEFAULTS = { memMiB: 2048, cpus: 2, pids: 4096 } as const;
+
+export const BOX_PROXY = `http://${EGRESS_GUEST_ADDRESS}`;
+export const MODEL_HOST = MODEL_GUEST_ADDRESS.split(':')[0]!;
+
+export interface BoxSpec {
+  name: string;
+  memMiB: number;
+  cpus: number;
+  pids: number;
+  image: string;
+  runtime: 'privileged' | 'sysbox';
+}
+
+function positiveInteger(value: number, name: string): number {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
+  return value;
+}
+
+export function containerArgs(b: BoxSpec): string[] {
+  const name = parseBoxName(b.name);
+  const mem = `${positiveInteger(b.memMiB, 'memMiB')}m`;
+  if (!Number.isFinite(b.cpus) || b.cpus <= 0) throw new Error('cpus must be a positive number');
+  const env = {
+    HTTP_PROXY: BOX_PROXY,
+    HTTPS_PROXY: BOX_PROXY,
+    NO_PROXY: MODEL_HOST,
+    ANTHROPIC_BASE_URL: `http://${MODEL_HOST}`,
+    // A placeholder: the model proxy drops it and adds the real key on the host.
+    ANTHROPIC_API_KEY: 'box-proxy',
+  };
+  return [
+    'docker', 'run', '-d',
+    '--name', `box-${name}`,
+    '--hostname', name,
+    '--restart', 'unless-stopped',
+    '--pull', 'never',
+    // tini as PID 1 reaps the orphans of tmux and the agent and passes signals on to the entrypoint.
+    '--init',
+    '--cgroupns=private',
+    '--memory', mem,
+    '--memory-swap', mem,
+    '--cpus', String(b.cpus),
+    '--pids-limit', String(positiveInteger(b.pids, 'pids')),
+    ...(b.runtime === 'sysbox' ? ['--runtime', 'sysbox-runc'] : ['--privileged']),
+    ...Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+    b.image,
+  ];
+}
+
+export function parseMemMiB(s: string): number {
+  const match = /^(\d+(?:\.\d+)?)([mg])$/.exec(s);
+  const mib = match ? Number(match[1]) * (match[2] === 'g' ? 1024 : 1) : Number.NaN;
+  if (!Number.isSafeInteger(mib) || mib < 1) throw new Error(`invalid memory: ${JSON.stringify(s)} (e.g. 2g or 1536m)`);
+  return mib;
+}

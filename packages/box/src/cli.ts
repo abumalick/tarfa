@@ -1,8 +1,13 @@
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './box/boxes';
+import { BOX_IMAGE, parseMemMiB } from './box/container-args';
+import { parseBoxName } from './box/name';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
 import { startEgressProxy } from './egress/proxy';
@@ -10,9 +15,9 @@ import { NodeShell } from './infrastructure/node-shell';
 import { startModelProxy } from './model/proxy';
 import { FileUsageStore } from './model/usage';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
-import { boxPaths, vmDown, vmStatus, vmUp } from './vm/vm';
+import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(homedir(), '.config', 'tarfa-box', 'anthropic-key');
 const UPSTREAM = new URL('https://api.anthropic.com');
 
@@ -78,14 +83,92 @@ async function runVm(action: string | undefined): Promise<void> {
   }
 }
 
-async function main(argv: readonly string[]): Promise<void> {
-  const [command, action] = argv;
-  if (command === 'proxies') return runProxies();
-  if (command === 'vm') return runVm(action);
-  throw new Error(USAGE);
+async function guestTarget(): Promise<GuestTarget> {
+  return { paths: boxPaths(), sshPort: (await loadConfig()).sshPort };
 }
 
-main(process.argv.slice(2)).catch((error: unknown) => {
+async function runImage(action: string | undefined): Promise<void> {
+  if (action !== 'build') throw new Error(USAGE);
+  const shell = new NodeShell();
+  const context = fileURLToPath(new URL('../image', import.meta.url));
+  const tar = await shell.run('tar', ['-C', context, '-c', '.']);
+  if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr.trim()}`);
+  const started = Date.now();
+  await buildImage(shell, await guestTarget(), tar.stdout);
+  console.log(`image ${BOX_IMAGE} built in ${Math.round((Date.now() - started) / 1000)} s`);
+}
+
+function option(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const value = args[i + 1];
+  if (value === undefined) throw new Error(`${name} needs a value`);
+  args.splice(i, 2);
+  return value;
+}
+
+async function runCreate(args: string[]): Promise<void> {
+  const mem = option(args, '--mem');
+  const cpus = option(args, '--cpus');
+  const [name, ...rest] = args;
+  if (name === undefined || rest.length > 0) throw new Error(USAGE);
+  await createBox(new NodeShell(), await guestTarget(), {
+    name: parseBoxName(name),
+    memMiB: mem === undefined ? undefined : parseMemMiB(mem),
+    cpus: cpus === undefined ? undefined : Number(cpus),
+  });
+  console.log(`box ${name} created`);
+}
+
+async function runExec(args: readonly string[]): Promise<number> {
+  const [name, dashes, ...cmd] = args;
+  if (name === undefined || dashes !== '--' || cmd.length === 0) throw new Error(USAGE);
+  const stdin = process.stdin.isTTY ? undefined : await buffer(process.stdin);
+  const result = await boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)).run(cmd.join(' '), stdin);
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  return result.code;
+}
+
+/** The exit code, or undefined for a command that keeps running (the proxies). */
+async function main(argv: readonly string[]): Promise<number | undefined> {
+  const [command, action, ...rest] = argv;
+  switch (command) {
+    case 'proxies':
+      await runProxies();
+      return undefined;
+    case 'vm':
+      await runVm(action);
+      return 0;
+    case 'image':
+      await runImage(action);
+      return 0;
+    case 'create':
+      await runCreate(argv.slice(1));
+      return 0;
+    case 'ls':
+      for (const box of await listBoxes(new NodeShell(), await guestTarget())) {
+        console.log(`${box.name}\t${box.state}\t${box.memMiB} MiB`);
+      }
+      return 0;
+    case 'rm':
+      if (action === undefined || rest.length > 0) throw new Error(USAGE);
+      await removeBox(new NodeShell(), await guestTarget(), parseBoxName(action));
+      console.log(`box ${action} removed`);
+      return 0;
+    case 'exec':
+      return runExec(argv.slice(1));
+    case 'attach': {
+      if (action === undefined || rest.length > 0) throw new Error(USAGE);
+      const [cmd, ...args] = attachCommand(await guestTarget(), parseBoxName(action));
+      return spawnSync(cmd!, args, { stdio: 'inherit' }).status ?? 1;
+    }
+    default:
+      throw new Error(USAGE);
+  }
+}
+
+main(process.argv.slice(2)).then((code) => code === undefined || process.exit(code), (error: unknown) => {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 });

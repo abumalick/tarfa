@@ -1,0 +1,162 @@
+import { execFileSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import type { Shell, ShellResult } from '../ports/shell';
+import { boxPaths, type GuestTarget } from '../vm/vm';
+import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
+
+type Call = { cmd: string; args: readonly string[]; input?: Buffer };
+
+class FakeShell implements Shell {
+  calls: Call[] = [];
+  constructor(private readonly respond: (guestCmd: string) => Partial<ShellResult> | undefined = () => undefined) {}
+
+  async run(cmd: string, args: readonly string[], opts?: { input?: Buffer }): Promise<ShellResult> {
+    this.calls.push({ cmd, args, input: opts?.input });
+    const custom = this.respond(args.at(-1)!);
+    return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...custom };
+  }
+
+  guestCmds(): string[] {
+    return this.calls.map((c) => {
+      expect(c.cmd).toBe('ssh');
+      return c.args.at(-1)!;
+    });
+  }
+}
+
+const target: GuestTarget = { paths: boxPaths('/state'), sshPort: 47122 };
+
+/** Runs a guest command string through a real bash with `sudo` stubbed to print its argv. */
+function guestArgv(guestCmd: string): string[] {
+  const out = execFileSync('bash', ['-c', `sudo() { printf '%s\\0' "$@"; }\n${guestCmd}`]);
+  return out.toString().split('\0').slice(0, -1);
+}
+
+describe('createBox', () => {
+  it('refuses a name that already exists', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { stdout: Buffer.from('box-other\nbox-feat-1\n') } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('box feat-1 already exists');
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'run'"))).toBe(false);
+  });
+
+  it('does not take a name that only prefixes an existing one as taken', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { stdout: Buffer.from('box-feat-10\n') } : undefined));
+    await createBox(shell, target, { name: 'feat-1' });
+    expect(guestArgv(shell.guestCmds().at(-1)!)[1]).toBe('run');
+  });
+
+  it('runs the container args through sudo, with defaults', async () => {
+    const shell = new FakeShell();
+    await createBox(shell, target, { name: 'feat-1' });
+    const argv = guestArgv(shell.guestCmds().at(-1)!);
+    expect(argv.slice(0, 3)).toEqual(['docker', 'run', '-d']);
+    expect(argv).toContain('2048m');
+    expect(argv).toContain('box-feat-1');
+  });
+
+  it('fails when docker cannot be asked, rather than taking the box as absent', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { code: 255, stderr: 'ssh: connect refused' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('connect refused');
+    expect(shell.calls).toHaveLength(1);
+  });
+
+  it('reports a failed docker run', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'No such image' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('No such image');
+  });
+
+  it('validates the name before running anything', async () => {
+    const shell = new FakeShell();
+    await expect(createBox(shell, target, { name: "x'; rm -rf /" })).rejects.toThrow('invalid box name');
+    expect(shell.calls).toHaveLength(0);
+  });
+});
+
+describe('listBoxes', () => {
+  it('reads name, state and memory limit in MiB', async () => {
+    const shell = new FakeShell(() => ({ stdout: Buffer.from('/box-a running 2147483648\n/box-b exited 1073741824\n/other running 0\n') }));
+    expect(await listBoxes(shell, target)).toEqual([
+      { name: 'a', state: 'running', memMiB: 2048 },
+      { name: 'b', state: 'exited', memMiB: 1024 },
+    ]);
+  });
+
+  it('is empty when there is no box', async () => {
+    expect(await listBoxes(new FakeShell(), target)).toEqual([]);
+  });
+
+  it('throws when the guest cannot be asked', async () => {
+    const shell = new FakeShell(() => ({ code: 255, stderr: 'ssh: timeout' }));
+    await expect(listBoxes(shell, target)).rejects.toThrow('ssh: timeout');
+  });
+});
+
+describe('removeBox', () => {
+  it('force-removes the container with its volumes', async () => {
+    const shell = new FakeShell();
+    await removeBox(shell, target, 'feat-1');
+    expect(guestArgv(shell.guestCmds()[0]!)).toEqual(['docker', 'rm', '-f', '-v', 'box-feat-1']);
+  });
+
+  it('validates the name first', async () => {
+    const shell = new FakeShell();
+    await expect(removeBox(shell, target, '../x')).rejects.toThrow('invalid box name');
+    expect(shell.calls).toHaveLength(0);
+  });
+
+  it('reports a failure', async () => {
+    const shell = new FakeShell(() => ({ code: 1, stderr: 'No such container: box-feat-1' }));
+    await expect(removeBox(shell, target, 'feat-1')).rejects.toThrow('No such container');
+  });
+});
+
+describe('boxExecFor', () => {
+  const tricky = `echo 'it''s' $(whoami); echo \`id\` "$HOME" && printf '%s\\n' "a b"`;
+
+  it('runs the command as agent in /work, quoted so the guest shell passes it unchanged', async () => {
+    const shell = new FakeShell(() => ({ code: 3, stdout: Buffer.from('out'), stderr: 'err' }));
+    const result = await boxExecFor(shell, target, 'feat-1').run(tricky, Buffer.from('in'));
+    expect(result).toEqual({ code: 3, stdout: Buffer.from('out'), stderr: 'err' });
+    expect(shell.calls[0]!.input).toEqual(Buffer.from('in'));
+    expect(guestArgv(shell.guestCmds()[0]!)).toEqual([
+      'docker', 'exec', '-i', '-u', 'agent', '-w', '/work', 'box-feat-1', 'bash', '-lc', tricky,
+    ]);
+  });
+
+  it('validates the name before building anything', () => {
+    expect(() => boxExecFor(new FakeShell(), target, 'A')).toThrow('invalid box name');
+  });
+});
+
+describe('attachCommand', () => {
+  it('is an ssh with a tty into the box tmux session', () => {
+    const argv = attachCommand(target, 'feat-1');
+    expect(argv[0]).toBe('ssh');
+    expect(argv).toContain('-t');
+    expect(argv).toContain('boxadmin@127.0.0.1');
+    expect(argv.indexOf('-t')).toBeLessThan(argv.indexOf('boxadmin@127.0.0.1'));
+    expect(guestArgv(argv.at(-1)!)).toEqual(['docker', 'exec', '-it', '-u', 'agent', 'box-feat-1', 'tmux', '-L', 'box', 'attach', '-t', 'main']);
+  });
+
+  it('validates the name', () => {
+    expect(() => attachCommand(target, 'a;rm')).toThrow('invalid box name');
+  });
+});
+
+describe('buildImage', () => {
+  it('pipes the context tar to docker build with the proxy as build args only', async () => {
+    const shell = new FakeShell();
+    await buildImage(shell, target, Buffer.from('TAR'));
+    expect(shell.calls[0]!.input).toEqual(Buffer.from('TAR'));
+    const argv = guestArgv(shell.guestCmds()[0]!);
+    expect(argv.slice(0, 4)).toEqual(['docker', 'build', '-t', 'tarfa-box-agent']);
+    expect(argv).toContain('HTTPS_PROXY=http://10.0.2.100:3128');
+    expect(argv).toContain('https_proxy=http://10.0.2.100:3128');
+    expect(argv.at(-1)).toBe('-');
+  });
+
+  it('reports a failed build', async () => {
+    const shell = new FakeShell(() => ({ code: 1, stderr: 'step 3 failed' }));
+    await expect(buildImage(shell, target, Buffer.from('TAR'))).rejects.toThrow('step 3 failed');
+  });
+});

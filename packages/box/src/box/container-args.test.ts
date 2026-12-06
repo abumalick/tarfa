@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { BOX_DEFAULTS, BOX_IMAGE, containerArgs, parseMemMiB, type BoxSpec } from './container-args';
+
+const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE, runtime: 'privileged' };
+
+function flag(args: readonly string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i < 0 ? undefined : args[i + 1];
+}
+
+function envOf(args: readonly string[]): Record<string, string> {
+  const env: Record<string, string> = {};
+  args.forEach((a, i) => {
+    if (a === '-e') {
+      const [key, ...value] = args[i + 1]!.split('=');
+      env[key!] = value.join('=');
+    }
+  });
+  return env;
+}
+
+describe('containerArgs', () => {
+  it('runs a detached, named, restartable box with a private cgroup namespace', () => {
+    const args = containerArgs(spec);
+    expect(args.slice(0, 3)).toEqual(['docker', 'run', '-d']);
+    expect(flag(args, '--name')).toBe('box-feat-1');
+    expect(flag(args, '--hostname')).toBe('feat-1');
+    expect(flag(args, '--restart')).toBe('unless-stopped');
+    expect(args).toContain('--cgroupns=private');
+    expect(args).toContain('--init');
+    expect(args.at(-1)).toBe(BOX_IMAGE);
+  });
+
+  it('defaults to 2048 MiB, 2 CPUs and 4096 pids', () => {
+    expect(BOX_DEFAULTS).toEqual({ memMiB: 2048, cpus: 2, pids: 4096 });
+    const args = containerArgs(spec);
+    expect(flag(args, '--memory')).toBe('2048m');
+    expect(flag(args, '--cpus')).toBe('2');
+    expect(flag(args, '--pids-limit')).toBe('4096');
+  });
+
+  it('makes the memory cap hard: --memory equals --memory-swap', () => {
+    const args = containerArgs({ ...spec, memMiB: 1536 });
+    expect(flag(args, '--memory')).toBe('1536m');
+    expect(flag(args, '--memory-swap')).toBe(flag(args, '--memory'));
+  });
+
+  it('points the box at the egress and model proxies with a placeholder key', () => {
+    expect(envOf(containerArgs(spec))).toMatchObject({
+      HTTP_PROXY: 'http://10.0.2.100:3128',
+      HTTPS_PROXY: 'http://10.0.2.100:3128',
+      NO_PROXY: '10.0.2.101',
+      ANTHROPIC_BASE_URL: 'http://10.0.2.101',
+      ANTHROPIC_API_KEY: 'box-proxy',
+    });
+  });
+
+  it('carries no secret', () => {
+    for (const arg of containerArgs(spec)) expect(arg).not.toContain('sk-ant-');
+  });
+
+  it('is privileged by default and uses sysbox-runc instead when asked', () => {
+    expect(containerArgs(spec)).toContain('--privileged');
+    const sysbox = containerArgs({ ...spec, runtime: 'sysbox' });
+    expect(sysbox).not.toContain('--privileged');
+    expect(flag(sysbox, '--runtime')).toBe('sysbox-runc');
+  });
+
+  it('never pulls the image', () => {
+    expect(flag(containerArgs(spec), '--pull')).toBe('never');
+  });
+
+  it('refuses an invalid name or cap before building anything', () => {
+    expect(() => containerArgs({ ...spec, name: 'a;rm' })).toThrow('invalid box name');
+    expect(() => containerArgs({ ...spec, memMiB: 0 })).toThrow('memMiB');
+    expect(() => containerArgs({ ...spec, memMiB: 1.5 })).toThrow('memMiB');
+    expect(() => containerArgs({ ...spec, cpus: -1 })).toThrow('cpus');
+    expect(() => containerArgs({ ...spec, cpus: Number.NaN })).toThrow('cpus');
+    expect(() => containerArgs({ ...spec, pids: 0 })).toThrow('pids');
+  });
+});
+
+describe('parseMemMiB', () => {
+  it('reads g and m suffixes', () => {
+    expect(parseMemMiB('2g')).toBe(2048);
+    expect(parseMemMiB('1536m')).toBe(1536);
+    expect(parseMemMiB('1.5g')).toBe(1536);
+  });
+
+  it.each(['', '2', '2k', '-1g', '0g', 'g', '1e3m', '2g;rm'])('refuses %j', (s) => {
+    expect(() => parseMemMiB(s)).toThrow('invalid memory');
+  });
+});

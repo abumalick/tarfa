@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readAllowlistExtras } from './default-allowlist';
+import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './default-allowlist';
 
 describe('readAllowlistExtras', () => {
   let dir: string | undefined;
@@ -21,5 +21,11 @@ describe('readAllowlistExtras', () => {
     const path = join(dir, 'allowlist.txt');
     writeFileSync(path, '# extras\nfoo.example\n\n  *.bar.example  \n   # indented comment\n');
     expect(readAllowlistExtras(path)).toEqual(['foo.example', '*.bar.example']);
+  });
+});
+
+describe('DEFAULT_ALLOWLIST', () => {
+  it('admits the Docker Hub blob CDN that registry pulls redirect to', () => {
+    expect(DEFAULT_ALLOWLIST).toContain('production.cloudfront.docker.com');
   });
 });

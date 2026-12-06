@@ -1,0 +1,91 @@
+import type { Shell, ShellResult } from '../ports/shell';
+import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_PROXY, containerArgs, MODEL_HOST } from './container-args';
+import { parseBoxName } from './name';
+
+const BUILD_TIMEOUT_MS = 90 * 60_000;
+const MIB = 1024 * 1024;
+
+export interface BoxExec {
+  run(cmd: string, input?: Buffer): Promise<ShellResult>;
+}
+
+export interface CreateBoxOptions {
+  name: string;
+  memMiB?: number;
+  cpus?: number;
+  pids?: number;
+  runtime?: 'privileged' | 'sysbox';
+}
+
+/** Quotes one word for the guest's shell. */
+export function shq(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
+}
+
+function sudo(argv: readonly string[]): string {
+  return `sudo ${argv.map(shq).join(' ')}`;
+}
+
+async function mustGuest(
+  shell: Shell,
+  target: GuestTarget,
+  what: string,
+  cmd: string,
+  input?: Buffer,
+  timeoutMs?: number,
+): Promise<ShellResult> {
+  const result = await guestExec(shell, target, cmd, input, timeoutMs);
+  if (result.code !== 0) throw new Error(`${what} failed (exit ${result.code}): ${result.stderr.trim()}`);
+  return result;
+}
+
+export async function buildImage(shell: Shell, target: GuestTarget, contextTar: Buffer): Promise<void> {
+  // Predefined proxy build args reach RUN steps without being kept in the image.
+  const proxyArgs = Object.entries({ HTTP_PROXY: BOX_PROXY, HTTPS_PROXY: BOX_PROXY, NO_PROXY: MODEL_HOST }).flatMap(
+    ([key, value]) => ['--build-arg', `${key}=${value}`, '--build-arg', `${key.toLowerCase()}=${value}`],
+  );
+  await mustGuest(shell, target, 'docker build', sudo(['docker', 'build', '-t', BOX_IMAGE, ...proxyArgs, '-']), contextTar, BUILD_TIMEOUT_MS);
+}
+
+export async function createBox(shell: Shell, target: GuestTarget, opts: CreateBoxOptions): Promise<void> {
+  const args = containerArgs({
+    name: parseBoxName(opts.name),
+    memMiB: opts.memMiB ?? BOX_DEFAULTS.memMiB,
+    cpus: opts.cpus ?? BOX_DEFAULTS.cpus,
+    pids: opts.pids ?? BOX_DEFAULTS.pids,
+    image: BOX_IMAGE,
+    runtime: opts.runtime ?? 'privileged',
+  });
+  const names = (await mustGuest(shell, target, 'docker ps', sudo(['docker', 'ps', '-a', '--format', '{{.Names}}']))).stdout.toString().split('\n');
+  if (names.includes(`box-${opts.name}`)) throw new Error(`box ${opts.name} already exists`);
+  await mustGuest(shell, target, 'docker run', sudo(args));
+}
+
+export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ name: string; state: string; memMiB: number }[]> {
+  const ps = sudo(['docker', 'ps', '-aq', '--filter', 'name=^box-']);
+  const inspect = sudo(['docker', 'inspect', '--format', '{{.Name}} {{.State.Status}} {{.HostConfig.Memory}}']);
+  const out = (await mustGuest(shell, target, 'docker inspect', `set -o pipefail; ${ps} | xargs -r ${inspect}`)).stdout.toString();
+  return out.split('\n').flatMap((line) => {
+    const match = /^\/box-([a-z][a-z0-9-]*) (\S+) (\d+)$/.exec(line.trim());
+    return match ? [{ name: match[1]!, state: match[2]!, memMiB: Math.round(Number(match[3]) / MIB) }] : [];
+  });
+}
+
+export async function removeBox(shell: Shell, target: GuestTarget, name: string): Promise<void> {
+  // -v: the box's nested Docker data lives in an anonymous volume.
+  await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
+}
+
+export function boxExecFor(shell: Shell, target: GuestTarget, name: string): BoxExec {
+  const container = `box-${parseBoxName(name)}`;
+  return {
+    run: (cmd, input) =>
+      guestExec(shell, target, sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', '-lc', cmd]), input),
+  };
+}
+
+export function attachCommand(target: GuestTarget, name: string): string[] {
+  const container = `box-${parseBoxName(name)}`;
+  return ['ssh', '-t', ...sshArgs(target, 5), '--', sudo(['docker', 'exec', '-it', '-u', 'agent', container, 'tmux', '-L', 'box', 'attach', '-t', 'main'])];
+}

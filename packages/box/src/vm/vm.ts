@@ -171,7 +171,7 @@ async function waitForPort(shell: Shell, port: number, deadline: number, pollMs:
   }
 }
 
-function sshArgs(target: GuestTarget, timeoutSec: number): string[] {
+export function sshArgs(target: GuestTarget, timeoutSec: number): string[] {
   return [
     '-F', '/dev/null',
     '-i', target.paths.key,
