@@ -15,10 +15,11 @@ namespace), `/proc` and `/sys` are virtualised, and no VM device is visible; the
 `vmUp` installs it after cloud-init (`ensureSysbox` in `src/vm/vm.ts`):
 
 1. Skip when `dpkg-query` shows `sysbox-ce` `install ok installed` at `SYSBOX_VERSION`.
-2. On the host, download `SYSBOX_DEB_URL` (GitHub releases: `github.com`, redirected to
+2. Refuse while any container exists in the VM (below).
+3. On the host, download `SYSBOX_DEB_URL` (GitHub releases: `github.com`, redirected to
    `release-assets.githubusercontent.com`) into the state directory, HTTPS only, and keep it only if
    its SHA-256 equals `SYSBOX_DEB_SHA256`.
-3. Pipe the `.deb` to the guest over SSH and `apt-get install -y` it. Its dependencies (`jq`, `fuse`,
+4. Hash the cached `.deb` again, then pipe the `.deb` to the guest over SSH and `apt-get install -y` it. Its dependencies (`jq`, `fuse`,
    `rsync`, …) come from the Ubuntu archive through the egress proxy. Then check that Docker lists
    the `sysbox-runc` runtime.
 
@@ -26,8 +27,9 @@ The VM never reaches GitHub, so nothing is added to the egress allowlist. To bum
 `SYSBOX_VERSION` and `SYSBOX_DEB_SHA256` together (the digest is on the release's asset).
 
 The installer restarts Docker and **refuses while any container exists** (`docker ps -a`), leaving
-the package half-configured. On a VM that already has boxes, remove them (`pnpm box rm <name>`),
-then run `pnpm box vm up` again; it retries a half-configured package. A fresh VM has no
+the package half-configured, so `vmUp` checks first and names the fix. On a VM that already has
+boxes, remove them (`pnpm box rm <name>`), then run `pnpm box vm up` again; it also retries a
+half-configured package. A fresh VM has no
 containers, so the first `vm up` installs it in about a minute together with cloud-init.
 
 ## Checks (Sysbox CE 0.7.2, Ubuntu 24.04 guest, kernel 6.8)

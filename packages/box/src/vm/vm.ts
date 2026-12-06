@@ -144,10 +144,25 @@ async function ensureBaseImage(shell: Shell, paths: BoxPaths): Promise<void> {
   await must(shell, 'mv', [part, paths.baseImage]);
 }
 
+async function verifySysboxDeb(shell: Shell, path: string): Promise<void> {
+  const actual = (await must(shell, 'sha256sum', [path])).stdout.toString().split(/\s+/)[0];
+  if (actual !== SYSBOX_DEB_SHA256) {
+    await shell.run('rm', ['-f', path]);
+    throw new Error(`Sysbox ${SYSBOX_VERSION}: SHA256 mismatch (expected ${SYSBOX_DEB_SHA256}, got ${actual})`);
+  }
+}
+
 async function ensureSysbox(shell: Shell, target: GuestTarget): Promise<void> {
   // A failed postinst leaves the package half-configured with its version set: check the status too.
   const installed = await guestExec(shell, target, "dpkg-query -W -f='${Status} ${Version}' sysbox-ce", undefined, 30_000);
   if (installed.code === 0 && installed.stdout.toString().trim() === `install ok installed ${SYSBOX_VERSION}.linux`) return;
+  // The installer restarts Docker and refuses while any container exists, leaving the package half-configured.
+  const ps = await guestExec(shell, target, 'sudo docker ps -aq', undefined, 30_000);
+  if (ps.code !== 0) throw new Error(`docker ps failed (exit ${ps.code}): ${ps.stderr.trim()}`);
+  const containers = ps.stdout.toString().split('\n').filter((line) => line.trim() !== '').length;
+  if (containers > 0) {
+    throw new Error(`${containers} containers exist in the VM; remove them with \`pnpm box rm <name>\` before Sysbox can install`);
+  }
   const deb = join(target.paths.stateDir, SYSBOX_DEB_URL.slice(SYSBOX_DEB_URL.lastIndexOf('/') + 1));
   if (!(await exists(shell, deb))) {
     const part = `${deb}.part`;
@@ -155,16 +170,13 @@ async function ensureSysbox(shell: Shell, target: GuestTarget): Promise<void> {
       ['-fsSL', ...HTTPS_ONLY, '--max-time', String(DOWNLOAD_TIMEOUT_SEC), '-o', part, SYSBOX_DEB_URL],
       { timeoutMs: (DOWNLOAD_TIMEOUT_SEC + 30) * 1000 },
     );
-    const actual = (await must(shell, 'sha256sum', [part])).stdout.toString().split(/\s+/)[0];
-    if (actual !== SYSBOX_DEB_SHA256) {
-      await shell.run('rm', ['-f', part]);
-      throw new Error(`Sysbox ${SYSBOX_VERSION}: SHA256 mismatch (expected ${SYSBOX_DEB_SHA256}, got ${actual})`);
-    }
+    await verifySysboxDeb(shell, part);
     await must(shell, 'mv', [part, deb]);
   }
+  // Checked again on every install: the cached file may have changed since it was downloaded.
+  await verifySysboxDeb(shell, deb);
   const bytes = (await must(shell, 'cat', [deb])).stdout;
-  // Its dependencies come from the Ubuntu archive through apt's proxy. The installer restarts Docker
-  // and refuses while any container exists, so an existing VM needs its boxes removed first.
+  // Its dependencies come from the Ubuntu archive through apt's proxy.
   const install = [
     'set -e',
     'f=$(mktemp --suffix=.deb)',

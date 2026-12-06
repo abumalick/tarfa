@@ -393,6 +393,28 @@ describe('vmUp', () => {
       expect(shell.index(isInstall)).toBe(-1);
     });
 
+    it('refuses to install while containers exist in the VM, before downloading anything', async () => {
+      const shell = readyShell((c) =>
+        c.cmd === 'ssh' && c.args.at(-1) === 'sudo docker ps -aq' ? { stdout: Buffer.from('abc123\ndef456\n') } : missing(c),
+      );
+      await expect(vmUp(shell, paths, cfg)).rejects.toThrow(
+        '2 containers exist in the VM; remove them with `pnpm box rm <name>` before Sysbox can install',
+      );
+      expect(shell.index((c) => c.cmd === 'curl' && c.args.includes(SYSBOX_DEB_URL))).toBe(-1);
+      expect(shell.index(isInstall)).toBe(-1);
+    });
+
+    it('refuses a cached .deb whose SHA256 no longer matches and drops it', async () => {
+      const shell = readyShell((c) =>
+        c.cmd === 'sha256sum' && c.args[0] === deb ? { stdout: Buffer.from(`${'0'.repeat(64)}  ${deb}\n`) } : missing(c),
+      );
+      shell.present.add(deb);
+      await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/Sysbox .*SHA256 mismatch/);
+      expect(shell.index((c) => c.cmd === 'rm' && c.args.includes(deb))).toBeGreaterThanOrEqual(0);
+      expect(shell.index((c) => c.cmd === 'cat' && c.args[0] === deb)).toBe(-1);
+      expect(shell.index(isInstall)).toBe(-1);
+    });
+
     it('fails clearly when the install fails', async () => {
       const shell = readyShell((c) => (isInstall(c) ? { code: 100, stderr: 'E: broken' } : missing(c)));
       await expect(vmUp(shell, paths, cfg)).rejects.toThrow('Sysbox install failed (exit 100):\nE: broken');

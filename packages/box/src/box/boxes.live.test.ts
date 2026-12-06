@@ -7,7 +7,7 @@ import { loadConfig } from '../config';
 import { NodeShell } from '../infrastructure/node-shell';
 import { boxPaths, guestExec, type GuestTarget } from '../vm/vm';
 import { boxExecFor, createBox, listBoxes, removeBox, type BoxExec, type CreateBoxOptions } from './boxes';
-import { BOX_IMAGE } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE } from './container-args';
 
 // Two real boxes in the real VM: each runs its own Postgres and nginx on the same ports, and a
 // memory bomb in one is killed at its cap while both databases keep answering.
@@ -83,6 +83,24 @@ describe.skipIf(!live)('boxes (live)', () => {
     const listed = (await listBoxes(shell, target)).filter((b) => (NAMES as readonly string[]).includes(b.name));
     expect(listed.map((b) => b.name).sort()).toEqual([...NAMES]);
     for (const box of listed) expect(box).toMatchObject({ state: 'running', memMiB: TEST_MEM_MIB });
+  });
+
+  it(`runs each box under ${runtime ?? BOX_DEFAULTS.runtime}`, async () => {
+    const sysbox = (runtime ?? BOX_DEFAULTS.runtime) === 'sysbox';
+    for (const name of NAMES) {
+      const inspect = await guestExec(shell, target, `sudo docker inspect -f '{{.HostConfig.Runtime}}' box-${name}`);
+      expect(inspect.stdout.toString().trim(), `runtime of ${name}: ${inspect.stderr}`).toBe(sysbox ? 'sysbox-runc' : 'runc');
+      if (!sysbox) continue;
+      // Root in the box, the agent's worst case: a privileged box could write core_pattern and be root in the VM.
+      const probe = await guestExec(
+        shell,
+        target,
+        `sudo docker exec box-${name} sh -c 'cat /proc/self/uid_map; if echo "|/bin/true" > /proc/sys/kernel/core_pattern; then echo core_pattern=written; else echo core_pattern=refused; fi'`,
+      );
+      const out = probe.stdout.toString();
+      expect(out, `${name}: ${out}${probe.stderr}`).toMatch(/^core_pattern=refused$/m);
+      expect(out.split('\n')[0]!.trim().split(/\s+/), `${name} uid_map`).not.toEqual(['0', '0', '4294967295']);
+    }
   });
 
   it('runs Postgres on 5432 and nginx on 8080 in both boxes with no clash', async () => {
