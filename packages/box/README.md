@@ -8,7 +8,7 @@ host-side proxies only:
 - an **egress proxy** (`10.0.2.100:3128` in the VM) that allows a fixed list of package and
   registry hosts, plus extras from `~/.config/tarfa-box/allowlist.txt`;
 - a **model proxy** (`10.0.2.101:80`) that adds the real Anthropic API key on the host, refuses
-  what the policy forbids, and counts tokens against a daily cap.
+  what the policy forbids, and counts tokens against a daily cap (per UTC day).
 
 On the host both proxies listen on Unix sockets, `egress.sock` and `model.sock` (mode 0600) in
 the state directory `~/.local/share/tarfa-box` (mode 0700), so other local users cannot reach
@@ -20,9 +20,12 @@ without running anything from the box.
 
 ## Setup
 
-1. **KVM.** The host needs `/dev/kvm`, `qemu-system-x86_64`, `cloud-image-utils` (or
-   `genisoimage`) and `nc`. The VM runs as the systemd user unit `tarfa-box-vm`, the proxies as
-   `tarfa-box-proxies`.
+1. **KVM.** The host needs `/dev/kvm`, `qemu-system-x86_64`, `genisoimage` and OpenBSD netcat
+   at `/usr/bin/nc` (Debian/Ubuntu package `netcat-openbsd`; it needs `-N` and `-U`). The VM
+   runs as the systemd user unit `tarfa-box-vm`, the proxies as `tarfa-box-proxies`. Both are
+   transient `systemd-run` units with no restart policy: after a host reboot, or if the proxies
+   crash, nothing comes back until the next `pnpm box vm up`. A proxies crash fails closed: the
+   VM keeps running but reaches neither the network nor the model.
 2. **The key.** Put the Anthropic API key in `~/.config/tarfa-box/anthropic-key`, mode 0600,
    without printing it (for example by piping it from a password manager into
    `install -m 600 /dev/stdin ~/.config/tarfa-box/anthropic-key`). Only the model proxy reads it.
@@ -36,7 +39,8 @@ Optional settings live in `~/.config/tarfa-box/config.json`: `dailyTokenCap` (de
 
 ## Commands
 
-All run from the repository root.
+All run from the repository root. `pnpm box` itself runs in `packages/box`, so `--repo` and the
+host side of `--extra` must be absolute paths; relative ones are refused.
 
 | Command | What it does |
 |---|---|
@@ -47,10 +51,10 @@ All run from the repository root.
 | `pnpm box create <name> [--mem 2g] [--cpus 2]` | Starts a box (default 2048 MiB, 2 CPUs, 4096 pids, Sysbox). |
 | `pnpm box ls` | Lists boxes with their state and memory cap. |
 | `pnpm box rm <name>` | Removes a box and its nested Docker data. |
-| `pnpm box exec <name> -- <command…>` | Runs a command as `agent` in `/work`; stdin is passed on. |
+| `pnpm box exec <name> -- <command…>` | Runs a command as `agent` in `/work`; stdin is passed on. Output past 16 MiB stops the command with an error. |
 | `pnpm box attach <name>` | Attaches to the box's tmux session, where Claude Code runs. |
 | `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]` | Copies a commit into `/work` as a bundle, plus extra files, then marks the box ready, which starts Claude Code. |
-| `pnpm box fetch <name> --repo <path> [--force]` | Fetches the box's new commits into `box/<name>` and prints a diffstat. |
+| `pnpm box fetch <name> --repo <path> [--force]` | Fetches the box's new commits into `box/<name>` and prints a diffstat (at most 200 files listed). |
 | `pnpm box fetch <name> --repo <path> --forget` | Drops the recorded base after `pnpm box rm`. |
 | `pnpm box proxies` | Runs both proxies in the foreground (what the unit runs). |
 
@@ -60,8 +64,9 @@ the box sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=
 `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`. Without them it calls api.anthropic.com,
 platform.claude.com and raw.githubusercontent.com directly (refused by the egress proxy), checks
 for updates and installs the official plugin marketplace from downloads.claude.ai. With them, a
-box's Claude Code opens no direct connection in the live tests. downloads.claude.ai stays on the
-allowlist because the image build installs Claude Code from it, so a box can still reach it.
+box's Claude Code opens no direct connection in the live tests. `claude.ai` and
+`downloads.claude.ai` stay on the allowlist because the image build installs Claude Code from
+them, so a box can still reach them at runtime.
 
 ## Live tests
 
@@ -114,6 +119,14 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
   on the VM's Docker bridge and can reach each other's published ports.
 - **The proxies are per VM, not per box.** The egress allowlist, the token cap and the
   concurrency cap (4 requests) are shared by every box, and neither proxy can tell boxes apart.
+- **The egress proxy checks names, not TLS.** A CONNECT is allowed by its hostname, but inside the
+  tunnel the box chooses the TLS SNI. An allowlisted name served by a shared CDN front end
+  (Cloudflare, Google front ends including `storage.googleapis.com`, Fastly for PyPI) can carry a
+  request for another tenant of that CDN. The resolved addresses are still checked, so the host
+  and private ranges stay closed. Planned: require the SNI to match the CONNECT host.
+- **The operator owns the allowlist's reach.** The proxy refuses private and reserved addresses
+  only. An extras entry or wildcard that resolves to the host's own public address reaches
+  whatever the host serves there.
 - **Exfiltration through allowed hosts.** An agent can send data out through any host the egress
   proxy allows: pushing an image to Docker Hub, uploading to a `storage.googleapis.com` signed
   URL, publishing to npm. The allowlist limits where traffic goes, not what it carries.
@@ -123,8 +136,9 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
 - **Model proxy policy.** Anything that makes Anthropic's servers fetch on the box's behalf is
   refused: server tools other than web search (web fetch, code execution), URL and file sources in
   messages, MCP servers and containers. Custom (untyped) client tools and `web_search_*` are
-  allowed, so web search results do come back into the box.
-- **The daily token cap is soft near its limit.** A request is admitted while the day's total is
+  allowed, so web search results do come back into the box, and the box's search queries are an
+  outbound channel of their own.
+- **The daily token cap is soft near its limit.** It counts per UTC day. A request is admitted while the day's total is
   under the cap; one admitted request can run past it, by up to its own size.
 - **`-sandbox on,spawn=deny` is not possible.** The proxies are reached through `cmd:` guestfwd,
   which spawns a dialer per connection, so QEMU's spawn sandbox cannot be enabled.
