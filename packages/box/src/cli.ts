@@ -11,13 +11,14 @@ import { parseBoxName } from './box/name';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
 import { startEgressProxy } from './egress/proxy';
+import { fetchOut, pushIn, type Extra } from './git/transfer';
 import { NodeShell } from './infrastructure/node-shell';
 import { startModelProxy } from './model/proxy';
 import { FileUsageStore } from './model/usage';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]\n       pnpm box fetch <name> --repo <path>\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(homedir(), '.config', 'tarfa-box', 'anthropic-key');
 const UPSTREAM = new URL('https://api.anthropic.com');
 
@@ -107,6 +108,38 @@ function option(args: string[], name: string): string | undefined {
   return value;
 }
 
+function flag(args: string[], name: string): boolean {
+  const i = args.indexOf(name);
+  if (i >= 0) args.splice(i, 1);
+  return i >= 0;
+}
+
+function parseExtra(spec: string): Extra {
+  const i = spec.indexOf(':');
+  if (i <= 0) throw new Error(`--extra needs host:box, got ${JSON.stringify(spec)}`);
+  return { hostPath: spec.slice(0, i), boxPath: spec.slice(i + 1) };
+}
+
+async function runPush(args: string[]): Promise<void> {
+  const repo = option(args, '--repo');
+  const ref = option(args, '--ref') ?? 'HEAD';
+  const force = flag(args, '--force');
+  const extras: Extra[] = [];
+  for (let spec = option(args, '--extra'); spec !== undefined; spec = option(args, '--extra')) extras.push(parseExtra(spec));
+  const [name, ...rest] = args;
+  if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
+  await pushIn(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name, ref, extras, { force });
+  console.log(`pushed ${ref} into box ${name}`);
+}
+
+async function runFetch(args: string[]): Promise<void> {
+  const repo = option(args, '--repo');
+  const [name, ...rest] = args;
+  if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
+  const result = await fetchOut(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name);
+  console.log(`${result.ref}: ${result.commits} new commit${result.commits === 1 ? '' : 's'}\n${result.diffstat}`);
+}
+
 async function runCreate(args: string[]): Promise<void> {
   const mem = option(args, '--mem');
   const cpus = option(args, '--cpus');
@@ -155,6 +188,12 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       if (action === undefined || rest.length > 0) throw new Error(USAGE);
       await removeBox(new NodeShell(), await guestTarget(), parseBoxName(action));
       console.log(`box ${action} removed`);
+      return 0;
+    case 'push':
+      await runPush(argv.slice(1));
+      return 0;
+    case 'fetch':
+      await runFetch(argv.slice(1));
       return 0;
     case 'exec':
       return runExec(argv.slice(1));
