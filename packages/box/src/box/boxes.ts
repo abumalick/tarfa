@@ -7,7 +7,8 @@ const BUILD_TIMEOUT_MS = 90 * 60_000;
 const MIB = 1024 * 1024;
 
 export interface BoxExec {
-  run(cmd: string, input?: Buffer): Promise<ShellResult>;
+  /** Rejects with `OutputLimitError` once stdout passes `maxStdoutBytes`. */
+  run(cmd: string, input?: Buffer, opts?: { maxStdoutBytes?: number }): Promise<ShellResult>;
 }
 
 export interface CreateBoxOptions {
@@ -80,8 +81,15 @@ export async function removeBox(shell: Shell, target: GuestTarget, name: string)
 export function boxExecFor(shell: Shell, target: GuestTarget, name: string): BoxExec {
   const container = `box-${parseBoxName(name)}`;
   return {
-    run: (cmd, input) =>
-      guestExec(shell, target, sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', '-lc', cmd]), input),
+    run: (cmd, input, opts) =>
+      guestExec(
+        shell,
+        target,
+        sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', '-lc', cmd]),
+        input,
+        undefined,
+        opts?.maxStdoutBytes,
+      ),
   };
 }
 

@@ -11,14 +11,14 @@ import { parseBoxName } from './box/name';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
 import { startEgressProxy } from './egress/proxy';
-import { fetchOut, pushIn, type Extra } from './git/transfer';
+import { fetchOut, forgetBase, pushIn, type Extra } from './git/transfer';
 import { NodeShell } from './infrastructure/node-shell';
 import { startModelProxy } from './model/proxy';
 import { FileUsageStore } from './model/usage';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]\n       pnpm box fetch <name> --repo <path>\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(homedir(), '.config', 'tarfa-box', 'anthropic-key');
 const UPSTREAM = new URL('https://api.anthropic.com');
 
@@ -134,9 +134,16 @@ async function runPush(args: string[]): Promise<void> {
 
 async function runFetch(args: string[]): Promise<void> {
   const repo = option(args, '--repo');
+  const force = flag(args, '--force');
+  const forget = flag(args, '--forget');
   const [name, ...rest] = args;
   if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
-  const result = await fetchOut(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name);
+  if (forget) {
+    await forgetBase(repo, name);
+    console.log(`forgot the base of box ${name}; box/${name} is kept`);
+    return;
+  }
+  const result = await fetchOut(boxExecFor(new NodeShell(), await guestTarget(), parseBoxName(name)), repo, name, { force });
   console.log(`${result.ref}: ${result.commits} new commit${result.commits === 1 ? '' : 's'}\n${result.diffstat}`);
 }
 

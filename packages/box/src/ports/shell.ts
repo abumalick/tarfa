@@ -4,6 +4,20 @@ export interface ShellResult {
   stderr: string;
 }
 
+export interface ShellOptions {
+  input?: Buffer;
+  timeoutMs?: number;
+  /** Past this many stdout bytes the command is killed and `run` rejects with `OutputLimitError`. */
+  maxStdoutBytes?: number;
+}
+
 export interface Shell {
-  run(cmd: string, args: readonly string[], opts?: { input?: Buffer; timeoutMs?: number }): Promise<ShellResult>;
+  run(cmd: string, args: readonly string[], opts?: ShellOptions): Promise<ShellResult>;
+}
+
+export class OutputLimitError extends Error {
+  constructor(readonly limit: number) {
+    super(`output passed the ${limit}-byte limit; the command was killed`);
+    this.name = 'OutputLimitError';
+  }
 }

@@ -4,14 +4,14 @@ import type { Shell, ShellResult } from '../ports/shell';
 import { boxPaths, type GuestTarget } from '../vm/vm';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
 
-type Call = { cmd: string; args: readonly string[]; input?: Buffer };
+type Call = { cmd: string; args: readonly string[]; input?: Buffer; maxStdoutBytes?: number };
 
 class FakeShell implements Shell {
   calls: Call[] = [];
   constructor(private readonly respond: (guestCmd: string) => Partial<ShellResult> | undefined = () => undefined) {}
 
-  async run(cmd: string, args: readonly string[], opts?: { input?: Buffer }): Promise<ShellResult> {
-    this.calls.push({ cmd, args, input: opts?.input });
+  async run(cmd: string, args: readonly string[], opts?: { input?: Buffer; maxStdoutBytes?: number }): Promise<ShellResult> {
+    this.calls.push({ cmd, args, input: opts?.input, maxStdoutBytes: opts?.maxStdoutBytes });
     const custom = this.respond(args.at(-1)!);
     return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...custom };
   }
@@ -127,6 +127,12 @@ describe('boxExecFor', () => {
 
   it('validates the name before building anything', () => {
     expect(() => boxExecFor(new FakeShell(), target, 'A')).toThrow('invalid box name');
+  });
+
+  it('passes a stdout limit down to the shell', async () => {
+    const shell = new FakeShell();
+    await boxExecFor(shell, target, 'feat-1').run('true', undefined, { maxStdoutBytes: 42 });
+    expect(shell.calls[0]!.maxStdoutBytes).toBe(42);
   });
 });
 

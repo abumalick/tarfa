@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OutputLimitError } from '../ports/shell';
 import { NodeShell } from './node-shell';
 
 describe('NodeShell', () => {
@@ -20,6 +21,18 @@ describe('NodeShell', () => {
     const result = await shell.run('sleep', ['10'], { timeoutMs: 100 });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('SIGTERM');
+  });
+
+  it('kills a command whose stdout passes the limit instead of buffering it', async () => {
+    // `yes` never ends: only the limit stops it.
+    const run = shell.run('yes', [], { maxStdoutBytes: 1024 * 1024 });
+    await expect(run).rejects.toThrow(OutputLimitError);
+    await expect(run).rejects.toMatchObject({ limit: 1024 * 1024 });
+  });
+
+  it('returns output that stays within the limit', async () => {
+    const result = await shell.run('head', ['-c', '1000', '/dev/zero'], { maxStdoutBytes: 1000 });
+    expect(result.stdout.length).toBe(1000);
   });
 
   it('rejects when the command does not exist', async () => {

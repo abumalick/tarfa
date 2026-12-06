@@ -245,8 +245,9 @@ export function guestExec(
   cmd: string,
   input?: Buffer,
   timeoutMs = 10 * 60_000,
+  maxStdoutBytes?: number,
 ): Promise<ShellResult> {
-  return shell.run('ssh', [...sshArgs(target, 5), '--', cmd], { input, timeoutMs });
+  return shell.run('ssh', [...sshArgs(target, 5), '--', cmd], { input, timeoutMs, maxStdoutBytes });
 }
 
 async function waitForGuest(shell: Shell, target: GuestTarget, deadline: number, pollMs: number): Promise<void> {

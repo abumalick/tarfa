@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { BoxExec } from '../box/boxes';
-import { fetchOut, pushIn } from './transfer';
+import { shq, type BoxExec } from '../box/boxes';
+import { NodeShell } from '../infrastructure/node-shell';
+import { fetchOut, forgetBase, pushIn } from './transfer';
 
 // The suite also runs inside git hooks, which export GIT_DIR / GIT_INDEX_FILE.
 const cleanEnv: NodeJS.ProcessEnv = {
@@ -21,24 +22,17 @@ function gitBytes(dir: string, ...args: string[]): Buffer {
   return execFileSync('git', ['-C', dir, ...args], { env: cleanEnv, maxBuffer: 64 * 1024 * 1024 });
 }
 
-/** Stands in for a box: runs each command in `work`, the box's /work. */
+/** Stands in for a box: runs each command in `work`, the box's /work, through the real NodeShell. */
 function localBox(work: string): BoxExec & { cmds: string[] } {
   const cmds: string[] = [];
+  const shell = new NodeShell();
+  const prelude = `unset $(compgen -e | grep '^GIT_'); export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; cd ${shq(work)} || exit 1\n`;
   return {
     cmds,
-    run: (cmd, input) =>
-      new Promise((resolve, reject) => {
-        cmds.push(cmd);
-        const child = spawn('bash', ['-c', cmd], { cwd: work, env: cleanEnv });
-        const out: Buffer[] = [];
-        const err: Buffer[] = [];
-        child.stdout.on('data', (c: Buffer) => out.push(c));
-        child.stderr.on('data', (c: Buffer) => err.push(c));
-        child.on('error', reject);
-        child.on('close', (code) => resolve({ code: code ?? 128, stdout: Buffer.concat(out), stderr: Buffer.concat(err).toString() }));
-        child.stdin.on('error', () => {});
-        child.stdin.end(input);
-      }),
+    run: (cmd, input, opts) => {
+      cmds.push(cmd);
+      return shell.run('bash', ['-c', prelude + cmd], { input, maxStdoutBytes: opts?.maxStdoutBytes });
+    },
   };
 }
 
@@ -136,6 +130,29 @@ describe('pushIn', () => {
     expect(box.cmds).toEqual([]);
   });
 
+  it('refuses a host path that is a symlink', async () => {
+    const box = localBox(work);
+    writeFileSync(join(root, 'target.env'), 'A=1\n');
+    symlinkSync(join(root, 'target.env'), join(root, 'link.env'));
+    await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'link.env'), boxPath: '/work/.env' }])).rejects.toThrow('symlink');
+    expect(box.cmds).toEqual([]);
+  });
+
+  it('refuses host paths that hold or sit in secret folders, after resolving links', async () => {
+    const home = join(root, 'home');
+    for (const dir of ['.ssh', '.gnupg', '.tarfa', '.config/tarfa-box', '.local/share/tarfa-box', '.config/Bitwarden CLI', '.aws']) {
+      mkdirSync(join(home, dir), { recursive: true });
+    }
+    writeFileSync(join(home, '.ssh', 'id_ed25519'), 'key\n');
+    mkdirSync(join(root, 'via'));
+    symlinkSync(join(home, '.aws'), join(root, 'via', 'aws'));
+    const box = localBox(work);
+    for (const hostPath of [join(home, '.ssh'), join(home, '.ssh', 'id_ed25519'), join(home, '.config', 'Bitwarden CLI'), home, `${join(root, 'via', 'aws')}/`]) {
+      await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home })).rejects.toThrow('secret');
+    }
+    expect(box.cmds).toEqual([]);
+  });
+
   it('refuses a missing host path and a bad box name before touching the box', async () => {
     const box = localBox(work);
     await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'nope'), boxPath: '/work/x' }])).rejects.toThrow('nope');
@@ -199,7 +216,7 @@ describe('fetchOut', () => {
       .trim();
     git(attacker, 'update-ref', 'HEAD', bad);
     const before = refs(host);
-    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${base}`)), host, 'feat-1')).rejects.toThrow(/fsck/);
+    await expect(fetchOut(hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD', `^${base}`)), host, 'feat-1')).rejects.toThrow(/index-pack.*missingEmail/s);
     expect(refs(host)).toBe(before);
   });
 
@@ -251,10 +268,67 @@ describe('fetchOut', () => {
     expect(refs(host)).toBe(before);
   });
 
-  it('refuses an oversize bundle', async () => {
+  it('refuses an oversize bundle, stopping the box once it passes the cap', async () => {
+    const inner = await pushedBox();
+    agentCommits();
+    const limits: (number | undefined)[] = [];
+    const box: BoxExec = { run: (cmd, input, opts) => (limits.push(opts?.maxStdoutBytes), inner.run(cmd, input, opts)) };
+    await expect(fetchOut(box, host, 'feat-1', { maxBundleBytes: 100 })).rejects.toThrow('bundle larger than 100 bytes');
+    expect(limits).toEqual([101]);
+    await expect(fetchOut(hostileBox(Buffer.alloc(2 * 1024 * 1024)), host, 'feat-1', { maxBundleBytes: 1024 * 1024 })).rejects.toThrow(
+      'bundle larger than 1 MB',
+    );
+  });
+
+  it('reports no new commits when the box HEAD is still the base', async () => {
+    await expect(fetchOut(await pushedBox(), host, 'feat-1')).rejects.toThrow('no new commits');
+  });
+
+  it('moves box/<name> only forward, unless forced', async () => {
     const box = await pushedBox();
     agentCommits();
-    await expect(fetchOut(box, host, 'feat-1', { maxBundleBytes: 100 })).rejects.toThrow('over the 100-byte limit');
+    await fetchOut(box, host, 'feat-1');
+    writeFileSync(join(work, 'c.txt'), 'more\n');
+    git(work, 'add', 'c.txt');
+    git(work, 'commit', '-q', '-m', 'more');
+    expect((await fetchOut(box, host, 'feat-1')).commits).toBe(2);
+    git(work, 'reset', '-q', '--hard', base);
+    writeFileSync(join(work, 'd.txt'), 'rewritten\n');
+    git(work, 'add', 'd.txt');
+    git(work, 'commit', '-q', '-m', 'rewritten');
+    const before = refs(host);
+    await expect(fetchOut(box, host, 'feat-1')).rejects.toThrow('not an ancestor');
+    expect(refs(host)).toBe(before);
+    await fetchOut(box, host, 'feat-1', { force: true });
+    expect(git(host, 'rev-parse', 'refs/heads/box/feat-1')).toBe(git(work, 'rev-parse', 'HEAD'));
+  });
+
+  it('treats an unreachable box as an error, not as an empty one', async () => {
+    const down: BoxExec = { run: async () => ({ code: 255, stdout: Buffer.alloc(0), stderr: 'ssh: connect refused' }) };
+    await expect(pushIn(down, host, 'feat-1', 'HEAD', [])).rejects.toThrow(/existing repository failed in the box \(exit 255\): ssh: connect refused/);
+  });
+
+  it('sweeps temp dirs older than an hour from the git dir', async () => {
+    const old = join(host, '.git', 'box-stale');
+    const fresh = join(host, '.git', 'box-fresh');
+    mkdirSync(old);
+    mkdirSync(fresh);
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
+    utimesSync(old, twoHoursAgo, twoHoursAgo);
+    const box = await pushedBox();
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    utimesSync(fresh, twoHoursAgo, twoHoursAgo);
+    agentCommits();
+    await fetchOut(box, host, 'feat-1');
+    expect(existsSync(fresh)).toBe(false);
+  });
+
+  it('forgets the recorded base', async () => {
+    await pushedBox();
+    await forgetBase(host, 'feat-1');
+    expect(refs(host)).not.toContain('refs/box-base/feat-1');
+    await expect(fetchOut(localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
   });
 
   it('refuses a box that was never pushed', async () => {
