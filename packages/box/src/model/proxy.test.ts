@@ -1,0 +1,407 @@
+import {
+  createServer,
+  request,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startModelProxy, type ModelProxyOptions } from './proxy';
+import type { UsageStore } from './usage';
+
+const KEY = 'test-key';
+const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box daily token cap reached"}}';
+
+class MemoryUsage implements UsageStore {
+  days = new Map<string, number>();
+  async add(day: string, tokens: number) {
+    this.days.set(day, (this.days.get(day) ?? 0) + tokens);
+  }
+  async total(day: string) {
+    return this.days.get(day) ?? 0;
+  }
+}
+
+interface Seen {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+interface Reply {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+function listen(server: Server): Promise<number> {
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
+}
+
+function send(
+  port: number,
+  opts: { method?: string; path: string; headers?: Record<string, string>; body?: string },
+): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: '127.0.0.1', port, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers, agent: false },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c: string) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        res.on('error', reject);
+      },
+    );
+    req.on('error', reject);
+    req.end(opts.body);
+  });
+}
+
+function rawRequest(port: number, text: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let buf = '';
+    socket.on('data', (c: Buffer) => (buf += c.toString()));
+    socket.on('close', () => resolve(buf));
+    socket.on('error', reject);
+    socket.write(text);
+  });
+}
+
+const sseEvent = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const STREAM = [
+  sseEvent('message_start', { type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1 } } }),
+  sseEvent('content_block_delta', { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hi' } }),
+  sseEvent('message_delta', { type: 'message_delta', usage: { output_tokens: 7 } }),
+  sseEvent('message_stop', { type: 'message_stop' }),
+];
+
+describe('model proxy', () => {
+  let upstream: Server;
+  let upstreamUrl: URL;
+  let seen: Seen[];
+  let handle: (req: IncomingMessage, res: ServerResponse) => void;
+  let usage: MemoryUsage;
+  let proxy: { port: number; close(): Promise<void> } | undefined;
+  const now = () => new Date('2026-12-06T23:59:00Z');
+
+  async function start(overrides: Partial<ModelProxyOptions> = {}): Promise<number> {
+    proxy = await startModelProxy({
+      port: 0,
+      upstream: upstreamUrl,
+      readKey: async () => KEY,
+      dailyTokenCap: 1000,
+      usage,
+      now,
+      ...overrides,
+    });
+    return proxy.port;
+  }
+
+  beforeEach(async () => {
+    seen = [];
+    usage = new MemoryUsage();
+    handle = (_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{"ok":true}');
+    };
+    upstream = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', () => {
+        seen.push({ method: req.method!, url: req.url!, headers: req.headers, body });
+        handle(req, res);
+      });
+    });
+    upstreamUrl = new URL(`http://127.0.0.1:${await listen(upstream)}`);
+  });
+
+  afterEach(async () => {
+    await proxy?.close();
+    proxy = undefined;
+    upstream.closeAllConnections();
+    await new Promise<void>((done) => upstream.close(() => done()));
+  });
+
+  it('replaces every incoming credential with the key from readKey', async () => {
+    const port = await start();
+    const reply = await send(port, {
+      method: 'POST',
+      path: '/v1/messages',
+      headers: {
+        'x-api-key': 'stolen',
+        authorization: 'Bearer x',
+        'proxy-authorization': 'Basic eDp5',
+        cookie: 'a=b',
+        'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'some-beta',
+        'content-type': 'application/json',
+        accept: 'application/json',
+        'x-other': 'dropped',
+      },
+      body: '{"model":"m"}',
+    });
+    expect(reply.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    const h = seen[0]!.headers;
+    expect(h['x-api-key']).toBe(KEY);
+    expect(h.authorization).toBeUndefined();
+    expect(h['proxy-authorization']).toBeUndefined();
+    expect(h.cookie).toBeUndefined();
+    expect(h['x-other']).toBeUndefined();
+    expect(h['anthropic-version']).toBe('2023-06-01');
+    expect(h['anthropic-beta']).toBe('some-beta');
+    expect(h['content-type']).toBe('application/json');
+    expect(h.accept).toBe('application/json');
+    expect(h.host).toBe(upstreamUrl.host);
+    expect(seen[0]!.body).toBe('{"model":"m"}');
+  });
+
+  it.each([
+    ['POST', '/v1/messages'],
+    ['POST', '/v1/messages/count_tokens'],
+    ['POST', '/v1/messages?beta=true'],
+    ['GET', '/v1/models'],
+    ['GET', '/v1/models?limit=5'],
+    ['GET', '/v1/models/claude-test-1-0'],
+  ])('passes %s %s', async (method, path) => {
+    const port = await start();
+    const reply = await send(port, { method, path, body: method === 'POST' ? '{}' : undefined });
+    expect(reply.status).toBe(200);
+    expect(reply.body).toBe('{"ok":true}');
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([`${method} ${path}`]);
+  });
+
+  it.each([
+    '/v1/organizations',
+    '/admin',
+    '/',
+    '/v1/messagesx',
+    '/v1/models/../organizations',
+    '/v1/messages/../../admin',
+    '/v1/messages/%2e%2e/organizations',
+    '/v1/messages/%2E%2E/organizations',
+    '/v1/messages/./x',
+    '//v1/messages',
+    '/v1//messages',
+    '/v1/messages/',
+    '/v1/messages\\..\\x',
+    '/V1/messages',
+    '/v1/messages/batches',
+    '/v1/messages/batches/msgbatch_1/results',
+  ])('refuses %s with 403 and never calls upstream', async (path) => {
+    const port = await start();
+    const reply = await send(port, { path });
+    expect(reply.status).toBe(403);
+    expect(reply.body).not.toContain(KEY);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses an absolute-form request target so it is not an open proxy', async () => {
+    const port = await start();
+    const response = await rawRequest(
+      port,
+      'GET http://other.test/v1/models HTTP/1.1\r\nHost: other.test\r\nConnection: close\r\n\r\n',
+    );
+    expect(response).toMatch(/^HTTP\/1\.1 403 /);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses methods other than GET and POST', async () => {
+    const port = await start();
+    for (const method of ['DELETE', 'PUT', 'PATCH']) {
+      const reply = await send(port, { method, path: '/v1/models/x' });
+      expect(reply.status, method).toBe(403);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it('answers 429 with the cap error once the day total reaches the cap, without calling upstream', async () => {
+    const readKey = vi.fn(async () => KEY);
+    await usage.add('2026-12-06', 1000);
+    const port = await start({ readKey });
+    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{}' });
+    expect(reply.status).toBe(429);
+    expect(reply.headers['content-type']).toBe('application/json');
+    expect(reply.body).toBe(CAP_BODY);
+    expect(seen).toEqual([]);
+    expect(readKey).not.toHaveBeenCalled();
+  });
+
+  it('counts the day by UTC date and lets requests through under the cap', async () => {
+    await usage.add('2026-12-05', 5000);
+    await usage.add('2026-12-06', 999);
+    const port = await start();
+    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+  });
+
+  it('records usage of a JSON response under the UTC day', async () => {
+    handle = (_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 3 } }));
+    };
+    const port = await start({ now: () => new Date('2026-12-06T23:30:00-05:00') });
+    await send(port, { method: 'POST', path: '/v1/messages', body: '{}' });
+    await vi.waitFor(() => expect(usage.days.get('2026-12-07')).toBe(18));
+  });
+
+  it('pipes a streaming response through unchanged, before upstream finishes, and records its usage', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    handle = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(STREAM[0]);
+      res.write(STREAM[1]);
+      void held.then(() => {
+        res.write(STREAM[2]);
+        res.end(STREAM[3]);
+      });
+    };
+    const port = await start();
+    let finish!: (body: string) => void;
+    const finished = new Promise<string>((resolve) => (finish = resolve));
+    const firstChunk = new Promise<string>((resolve, reject) => {
+      let all = '';
+      const req = request(
+        { host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false },
+        (res) => {
+          expect(res.headers['content-type']).toBe('text/event-stream');
+          res.setEncoding('utf8');
+          let sawFirst = false;
+          res.on('data', (c: string) => {
+            all += c;
+            if (!sawFirst && all.includes('message_start')) {
+              sawFirst = true;
+              resolve(all);
+            }
+          });
+          res.on('end', () => finish(all));
+        },
+      );
+      req.on('error', reject);
+      req.end('{"stream":true}');
+    });
+    expect(await firstChunk).toContain('message_start');
+    expect(usage.days.size).toBe(0);
+    release();
+    expect(await finished).toBe(STREAM.join(''));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(17));
+  });
+
+  it('answers 503 without detail when the key cannot be read', async () => {
+    const port = await start({
+      readKey: async () => {
+        throw new Error(`cannot read ${KEY}`);
+      },
+    });
+    const reply = await send(port, { path: '/v1/models' });
+    expect(reply.status).toBe(503);
+    expect(reply.body).not.toContain(KEY);
+    expect(reply.body).not.toContain('cannot read');
+    expect(seen).toEqual([]);
+  });
+
+  it('answers 502 when upstream is unreachable and keeps serving', async () => {
+    const dead = createServer();
+    const deadPort = await listen(dead);
+    await new Promise<void>((done) => dead.close(() => done()));
+    const port = await start({ upstream: new URL(`http://127.0.0.1:${deadPort}`) });
+    const reply = await send(port, { path: '/v1/models' });
+    expect(reply.status).toBe(502);
+    expect(reply.body).not.toContain(KEY);
+    expect((await send(port, { path: '/v1/models' })).status).toBe(502);
+  });
+
+  it('keeps serving after upstream drops a response midway', async () => {
+    let first = true;
+    handle = (_req, res) => {
+      if (first) {
+        first = false;
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(STREAM[0]);
+        setTimeout(() => res.destroy(), 20);
+        return;
+      }
+      res.end('{"ok":true}');
+    };
+    const port = await start();
+    await send(port, { method: 'POST', path: '/v1/messages', body: '{}' }).catch(() => undefined);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(11));
+    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+  });
+
+  it('trims the key and answers 503 when it is empty', async () => {
+    const port = await start({ readKey: async () => `${KEY}\n` });
+    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    expect(seen[0]!.headers['x-api-key']).toBe(KEY);
+    await proxy!.close();
+    const empty = await start({ readKey: async () => ' \n' });
+    expect((await send(empty, { path: '/v1/models' })).status).toBe(503);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('stops upstream and still records what was seen when the client disconnects mid-stream', async () => {
+    const upstreamClosed = new Promise<void>((resolve) => {
+      handle = (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(STREAM[0]);
+        res.on('close', () => resolve());
+      };
+    });
+    const port = await start();
+    await new Promise<void>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+        res.on('data', (c: Buffer) => {
+          if (c.toString().includes('message_start')) {
+            req.destroy();
+            resolve();
+          }
+        });
+      });
+      req.on('error', () => undefined);
+      req.on('timeout', reject);
+      req.end('{}');
+    });
+    await upstreamClosed;
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(11));
+    handle = (_req, res) => res.end('{"ok":true}');
+    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+  });
+
+  it('refuses every later request once recording usage has failed', async () => {
+    handle = (_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{"usage":{"input_tokens":1,"output_tokens":1}}');
+    };
+    const port = await start({
+      usage: {
+        add: async () => {
+          throw new Error('disk full');
+        },
+        total: async () => 0,
+      },
+    });
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(200);
+    await vi.waitFor(async () => expect((await send(port, { path: '/v1/models' })).status).toBe(500));
+    expect(seen).toHaveLength(1);
+  });
+
+  it('answers 500 without detail when the usage store fails', async () => {
+    const port = await start({
+      usage: {
+        add: async () => undefined,
+        total: async () => {
+          throw new Error('disk gone');
+        },
+      },
+    });
+    const reply = await send(port, { path: '/v1/models' });
+    expect(reply.status).toBe(500);
+    expect(reply.body).not.toContain('disk gone');
+    expect(seen).toEqual([]);
+  });
+});
