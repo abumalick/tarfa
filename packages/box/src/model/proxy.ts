@@ -17,6 +17,7 @@ export interface ModelProxyOptions {
   dailyTokenCap: number;
   usage: UsageStore;
   now: () => Date;
+  maxConcurrent?: number;
 }
 
 export interface ModelProxy {
@@ -28,6 +29,24 @@ const CAP_REACHED = JSON.stringify({
   type: 'error',
   error: { type: 'rate_limit_error', message: 'tarfa-box daily token cap reached' },
 });
+
+const CONCURRENCY_REACHED = JSON.stringify({
+  type: 'error',
+  error: { type: 'rate_limit_error', message: 'tarfa-box concurrent request limit reached' },
+});
+
+const MAX_CONCURRENT = 4;
+const MAX_TEED_BODY = 10 * 1024 * 1024;
+const FALLBACK_MAX_TOKENS = 64_000;
+
+function parseMaxTokens(body: Buffer): number | undefined {
+  try {
+    const value: unknown = (JSON.parse(body.toString('utf8')) as { max_tokens?: unknown }).max_tokens;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const FORWARDED_REQUEST_HEADERS = ['anthropic-version', 'anthropic-beta', 'content-type', 'accept', 'content-length'];
 
@@ -104,23 +123,101 @@ function reply(res: ServerResponse, status: number, body = ''): void {
 
 export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelProxy> {
   const send = opts.upstream.protocol === 'https:' ? httpsRequest : httpRequest;
+  const maxConcurrent = opts.maxConcurrent ?? MAX_CONCURRENT;
   // Unrecorded usage would leave the cap unenforced, so a failed write closes the proxy to new requests.
   let accountingBroken = false;
+  let inFlight = 0;
+  let reserved = 0;
+
+  function record(day: string, tokens: number): void {
+    if (tokens <= 0) return;
+    opts.usage.add(day, tokens).catch(() => {
+      if (accountingBroken) return;
+      accountingBroken = true;
+      process.stderr.write('tarfa-box model proxy: usage write failed; refusing requests until restart\n');
+    });
+  }
 
   async function forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const target = allowedTarget(req.method, req.url);
     if (!target) return reply(res, 403);
     if (accountingBroken) return reply(res, 500);
+    const billable = req.method === 'POST' && target.split('?')[0] === '/v1/messages';
+    if (billable && inFlight >= maxConcurrent) return reply(res, 429, CONCURRENCY_REACHED);
+
+    // Everything below holds a slot and possibly a reservation, released exactly once by settle().
+    if (billable) inFlight++;
+    let reservation = 0;
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      if (billable) inFlight--;
+      reserved -= reservation;
+      return true;
+    };
+    const refuse = (status: number, body?: string) => {
+      release();
+      reply(res, status, body);
+    };
+
     const day = utcDay(opts.now());
-    if ((await opts.usage.total(day)) >= opts.dailyTokenCap) return reply(res, 429, CAP_REACHED);
+    let total: number;
+    try {
+      total = await opts.usage.total(day);
+    } catch (err) {
+      release();
+      throw err;
+    }
+    if (total + reserved >= opts.dailyTokenCap) return refuse(429, CAP_REACHED);
     let key: string;
     try {
       key = (await opts.readKey()).trim();
     } catch {
-      return reply(res, 503);
+      return refuse(503);
     }
-    if (!key) return reply(res, 503);
-    if (res.destroyed) return;
+    if (!key) return refuse(503);
+    if (res.destroyed) {
+      release();
+      return;
+    }
+
+    // A response cut short carries no final usage, so the request's own max_tokens is billed for
+    // it: the request body is teed (bounded) while it is forwarded, to read that value.
+    let body: Buffer[] | undefined = billable ? [] : undefined;
+    let bodySize = 0;
+    let maxTokens = FALLBACK_MAX_TOKENS;
+    if (body) {
+      req.on('data', (chunk: Buffer) => {
+        if (!body) return;
+        bodySize += chunk.length;
+        if (bodySize > MAX_TEED_BODY) body = undefined;
+        else body.push(chunk);
+      });
+      req.on('end', () => {
+        if (!body || settled) return;
+        maxTokens = parseMaxTokens(Buffer.concat(body)) ?? FALLBACK_MAX_TOKENS;
+        body = undefined;
+        reservation = maxTokens;
+        reserved += reservation;
+      });
+    }
+
+    let response: IncomingMessage | undefined;
+    let counter: TokenCounter | undefined;
+    let requestSent = false;
+    let requestClosed = false;
+    let responseClosed = false;
+
+    const settle = () => {
+      if (!requestClosed || (response && !responseClosed)) return;
+      if (!release()) return;
+      const seen = counter?.result() ?? { total: 0, input: 0, final: false };
+      const status = response?.statusCode ?? 0;
+      const answered = response?.complete === true && (status < 200 || status >= 300);
+      if (!billable || seen.final || answered) record(day, seen.total);
+      else if (requestSent) record(day, seen.input + maxTokens);
+    };
 
     const upstream = send(
       {
@@ -132,23 +229,27 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
         headers: upstreamRequestHeaders(req, opts.upstream, key),
       },
       (upstreamRes) => {
-        const counter = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
-        upstreamRes.on('data', (chunk: Buffer) => counter.push(chunk));
-        // 'close' follows both a complete body and a dropped one: what was seen is billed either way.
+        response = upstreamRes;
+        const tokens = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
+        counter = tokens;
+        upstreamRes.on('data', (chunk: Buffer) => tokens.push(chunk));
         upstreamRes.once('close', () => {
-          const tokens = counter.total();
-          if (tokens > 0) {
-            opts.usage.add(day, tokens).catch(() => {
-              accountingBroken = true;
-            });
-          }
+          responseClosed = true;
+          settle();
         });
         upstreamRes.on('error', () => res.destroy());
         res.writeHead(upstreamRes.statusCode ?? 502, responseHeaders(upstreamRes.headers));
         upstreamRes.pipe(res);
       },
     );
+    upstream.on('finish', () => {
+      requestSent = true;
+    });
     upstream.on('error', () => reply(res, 502));
+    upstream.once('close', () => {
+      requestClosed = true;
+      settle();
+    });
     res.on('close', () => {
       if (!res.writableFinished) upstream.destroy();
     });

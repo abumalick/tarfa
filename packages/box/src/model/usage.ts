@@ -10,6 +10,7 @@ export interface UsageStore {
 
 const USAGE_FIELDS = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'] as const;
 type UsageField = (typeof USAGE_FIELDS)[number];
+const INPUT_FIELDS: readonly UsageField[] = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -37,6 +38,7 @@ export class TokenCounter {
   private readonly decoder = new StringDecoder('utf8');
   private text = '';
   private readonly latest: Partial<Record<UsageField, number>> = {};
+  private final = false;
 
   constructor(contentType: string) {
     const type = mediaType(contentType);
@@ -50,16 +52,30 @@ export class TokenCounter {
   }
 
   total(): number {
-    if (this.kind === 'other') return 0;
-    const text = this.text + this.decoder.end();
-    if (this.kind === 'json') {
-      const body = parseJson(text);
-      this.take(isRecord(body) ? body.usage : undefined);
-    } else {
-      this.text = text + '\n';
-      this.drainLines();
+    return this.result().total;
+  }
+
+  /**
+   * `final` is true once the response's closing usage was seen (a parsed JSON body with usage, or
+   * an SSE `message_delta` with usage); `input` is the input-side tokens seen so far.
+   */
+  result(): { total: number; input: number; final: boolean } {
+    if (this.kind !== 'other') {
+      const text = this.text + this.decoder.end();
+      this.text = '';
+      if (this.kind === 'json') {
+        const body = parseJson(text);
+        if (isRecord(body) && isRecord(body.usage)) {
+          this.take(body.usage);
+          this.final = true;
+        }
+      } else {
+        this.text = text + '\n';
+        this.drainLines();
+      }
     }
-    return USAGE_FIELDS.reduce((sum, field) => sum + (this.latest[field] ?? 0), 0);
+    const sum = (fields: readonly UsageField[]) => fields.reduce((n, field) => n + (this.latest[field] ?? 0), 0);
+    return { total: sum(USAGE_FIELDS), input: sum(INPUT_FIELDS), final: this.final };
   }
 
   private drainLines(): void {
@@ -74,7 +90,10 @@ export class TokenCounter {
   private takeEvent(event: unknown): void {
     if (!isRecord(event)) return;
     if (event.type === 'message_start' && isRecord(event.message)) this.take(event.message.usage);
-    else if (event.type === 'message_delta') this.take(event.usage);
+    else if (event.type === 'message_delta' && isRecord(event.usage)) {
+      this.take(event.usage);
+      this.final = true;
+    }
   }
 
   private take(usage: unknown): void {

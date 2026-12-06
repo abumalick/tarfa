@@ -70,6 +70,24 @@ describe('TokenCounter', () => {
     expect(counter.total()).toBe(17);
   });
 
+  it('reports whether a final usage was seen, and the input tokens seen so far', () => {
+    const dropped = new TokenCounter('text/event-stream');
+    dropped.push(Buffer.from(STREAM.slice(0, STREAM.indexOf('event: message_delta'))));
+    expect(dropped.result()).toEqual({ total: 11, input: 10, final: false });
+
+    const complete = new TokenCounter('text/event-stream');
+    complete.push(Buffer.from(STREAM));
+    expect(complete.result()).toEqual({ total: 17, input: 10, final: true });
+
+    const json = new TokenCounter('application/json');
+    json.push(Buffer.from('{"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":2}}'));
+    expect(json.result()).toEqual({ total: 17, input: 12, final: true });
+
+    const cut = new TokenCounter('application/json');
+    cut.push(Buffer.from('{"usage":{"input_tokens":10,'));
+    expect(cut.result()).toEqual({ total: 0, input: 0, final: false });
+  });
+
   it('counts a JSON body pushed in pieces', () => {
     const counter = new TokenCounter('application/json');
     counter.push(Buffer.from('{"usage":{"input_'));

@@ -12,6 +12,8 @@ import { startModelProxy, type ModelProxyOptions } from './proxy';
 import type { UsageStore } from './usage';
 
 const KEY = 'test-key';
+const CONCURRENCY_BODY =
+  '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box concurrent request limit reached"}}';
 const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box daily token cap reached"}}';
 
 class MemoryUsage implements UsageStore {
@@ -316,7 +318,7 @@ describe('model proxy', () => {
     expect((await send(port, { path: '/v1/models' })).status).toBe(502);
   });
 
-  it('keeps serving after upstream drops a response midway', async () => {
+  it('bills the input seen plus max_tokens when upstream drops a stream before message_delta', async () => {
     let first = true;
     handle = (_req, res) => {
       if (first) {
@@ -329,8 +331,8 @@ describe('model proxy', () => {
       res.end('{"ok":true}');
     };
     const port = await start();
-    await send(port, { method: 'POST', path: '/v1/messages', body: '{}' }).catch(() => undefined);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(11));
+    await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":300}' }).catch(() => undefined);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(310));
     expect((await send(port, { path: '/v1/models' })).status).toBe(200);
   });
 
@@ -344,7 +346,7 @@ describe('model proxy', () => {
     expect(seen).toHaveLength(1);
   });
 
-  it('stops upstream and still records what was seen when the client disconnects mid-stream', async () => {
+  it('stops upstream and bills the input seen plus max_tokens when the client disconnects mid-stream', async () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -364,10 +366,10 @@ describe('model proxy', () => {
       });
       req.on('error', () => undefined);
       req.on('timeout', reject);
-      req.end('{}');
+      req.end('{"model":"m","max_tokens":250,"stream":true}');
     });
     await upstreamClosed;
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(11));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(260));
     handle = (_req, res) => res.end('{"ok":true}');
     expect((await send(port, { path: '/v1/models' })).status).toBe(200);
   });
@@ -385,9 +387,117 @@ describe('model proxy', () => {
         total: async () => 0,
       },
     });
-    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(200);
-    await vi.waitFor(async () => expect((await send(port, { path: '/v1/models' })).status).toBe(500));
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(200);
+      await vi.waitFor(async () => expect((await send(port, { path: '/v1/models' })).status).toBe(500));
+      await send(port, { path: '/v1/models' });
+      expect(stderr.mock.calls).toEqual([['tarfa-box model proxy: usage write failed; refusing requests until restart\n']]);
+    } finally {
+      stderr.mockRestore();
+    }
     expect(seen).toHaveLength(1);
+  });
+
+  it('bills max_tokens when the client of a non-streaming request disconnects before the response', async () => {
+    const upstreamClosed = new Promise<void>((resolve) => {
+      handle = (_req, res) => res.on('close', () => resolve());
+    });
+    const port = await start();
+    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    req.on('error', () => undefined);
+    req.end('{"model":"m","max_tokens":300}');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    req.destroy();
+    await upstreamClosed;
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(300));
+  });
+
+  it('bills a pessimistic max_tokens when the request body names none', async () => {
+    const upstreamClosed = new Promise<void>((resolve) => {
+      handle = (_req, res) => res.on('close', () => resolve());
+    });
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    req.on('error', () => undefined);
+    req.end('{"model":"m"}');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    req.destroy();
+    await upstreamClosed;
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(64000));
+  });
+
+  it('bills the real usage, not max_tokens, of a complete stream', async () => {
+    handle = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(STREAM.join(''));
+    };
+    const port = await start();
+    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' });
+    expect(reply.body).toBe(STREAM.join(''));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(17));
+  });
+
+  it('does not bill max_tokens for a complete upstream error or for count_tokens', async () => {
+    handle = (req, res) => {
+      res.writeHead(req.url === '/v1/messages' ? 400 : 200, { 'content-type': 'application/json' });
+      res.end(req.url === '/v1/messages' ? '{"type":"error"}' : '{"input_tokens":12}');
+    };
+    const port = await start();
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":900}' })).status).toBe(400);
+    const count = await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":900}' });
+    expect(count.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(usage.days.size).toBe(0);
+  });
+
+  it('answers 429 to a billable request beyond the concurrency limit, and frees the slot at close', async () => {
+    const held: ServerResponse[] = [];
+    handle = (req, res) => (req.url === '/v1/models' ? res.end('{"data":[]}') : held.push(res));
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    const first = Array.from({ length: 4 }, () =>
+      send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' }),
+    );
+    await vi.waitFor(() => expect(held).toHaveLength(4));
+    const fifth = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
+    expect(fifth.status).toBe(429);
+    expect(fifth.body).toBe(CONCURRENCY_BODY);
+    expect((await send(port, { path: '/v1/models' })).status).toBe(200);
+    for (const res of held.splice(0)) res.end('{"usage":{"input_tokens":1,"output_tokens":1}}');
+    await Promise.all(first);
+    handle = (_req, res) => res.end('{"ok":true}');
+    await vi.waitFor(async () =>
+      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' })).status).toBe(200),
+    );
+  });
+
+  it('honours a concurrency limit given in the options', async () => {
+    const held: ServerResponse[] = [];
+    handle = (_req, res) => held.push(res);
+    const port = await start({ maxConcurrent: 1 });
+    const first = send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":10}' });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{}' })).status).toBe(429);
+    held[0]!.end('{}');
+    await first;
+  });
+
+  it('refuses a request once the day total plus in-flight reservations reaches the cap', async () => {
+    const held: ServerResponse[] = [];
+    handle = (_req, res) => held.push(res);
+    await usage.add('2026-12-06', 400);
+    const port = await start({ dailyTokenCap: 1000 });
+    const first = send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":600}' });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+    expect(second.status).toBe(429);
+    expect(second.body).toBe(CAP_BODY);
+    held[0]!.writeHead(200, { 'content-type': 'application/json' });
+    held[0]!.end('{"usage":{"input_tokens":5,"output_tokens":5}}');
+    await first;
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(410));
+    handle = (_req, res) => res.end('{}');
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('answers 500 without detail when the usage store fails', async () => {
