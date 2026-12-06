@@ -8,7 +8,8 @@ import { boxExecFor, createBox, listBoxes, removeBox } from './boxes';
 // VM's RSS on the host and what holds memory inside it. Run by hand (README, "Memory budget").
 const run = process.env.TARFA_BOX_BUDGET === '1';
 const shell = new NodeShell();
-const NAMES = ['bud-1', 'bud-2', 'bud-3', 'bud-4', 'bud-5'];
+// Distinctive, so the run never removes a box of the user's.
+const NAMES = ['tarfa-bud-1', 'tarfa-bud-2', 'tarfa-bud-3', 'tarfa-bud-4', 'tarfa-bud-5'];
 const IDLE_MS = Number(process.env.TARFA_BOX_BUDGET_IDLE_MS ?? 10 * 60_000);
 let target: GuestTarget;
 

@@ -57,8 +57,12 @@ describe('containerArgs', () => {
     });
   });
 
-  it("turns off Claude Code's direct calls home and its updater", () => {
-    expect(envOf(containerArgs(spec))).toMatchObject({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' });
+  it("turns off Claude Code's direct calls home, its updater and its plugin auto-install", () => {
+    expect(envOf(containerArgs(spec))).toMatchObject({
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      DISABLE_AUTOUPDATER: '1',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+    });
   });
 
   it('carries no secret', () => {

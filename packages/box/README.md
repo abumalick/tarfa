@@ -51,8 +51,12 @@ All run from the repository root.
 
 Inside a box, Claude Code starts without a first-run prompt: the image carries
 `~agent/.claude.json` with onboarding done, `/work` trusted and the placeholder key approved, and
-the box sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_AUTOUPDATER=1`, so it does
-not call Anthropic or GitHub directly.
+the box sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1` and
+`CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1`. Without them it calls api.anthropic.com,
+platform.claude.com and raw.githubusercontent.com directly (refused by the egress proxy), checks
+for updates and installs the official plugin marketplace from downloads.claude.ai. With them, a
+box's Claude Code opens no direct connection in the live tests. downloads.claude.ai stays on the
+allowlist because the image build installs Claude Code from it, so a box can still reach it.
 
 ## Live tests
 
@@ -67,9 +71,11 @@ The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm
   `TARFA_BOX_RUNTIME=privileged` runs it on the privileged runtime instead.
 - `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run e2e.live` — Claude Code
   (`claude -p`, Sonnet, at most 30 turns) adds a column and a test to a small Node + Postgres
-  repository, runs `npm test` until it passes and commits; the host fetches the commit, and no
-  `sk-ant-` string is found under `/work`, in PID 1's or claude's environment, or in the agent's
-  Claude files. It spends real tokens (a few hundred thousand, mostly cached input): run it once.
+  repository, runs `npm test` until it passes and commits. The host fetches the commit, checks it
+  changed the schema and the test, and runs `npm test` on a clean checkout of it (more tests than
+  before, all passing). No string of an Anthropic key's shape is found under `/work` or the
+  agent's home, and no `sk-ant-` prefix in PID 1's, claude's or the container's environment. It
+  spends real tokens (about 75k, mostly cached input): run it once.
 - `TARFA_BOX_BUDGET=1 heavy pnpm --filter @tarfa/box exec vitest run budget.live` — the memory
   measurement below (about 15 minutes; it removes its boxes afterwards).
 
@@ -111,12 +117,20 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
   The VM is the boundary that protects the host.
 - **Model proxy policy.** Anything that makes Anthropic's servers fetch on the box's behalf is
   refused: server tools other than web search (web fetch, code execution), URL and file sources in
-  messages, MCP servers and containers. Client tools and `web_search_*` are allowed, so web search
-  results do come back into the box.
+  messages, MCP servers and containers. Custom (untyped) client tools and `web_search_*` are
+  allowed, so web search results do come back into the box.
 - **The daily token cap is soft near its limit.** A request is admitted while the day's total is
   under the cap; one admitted request can run past it, by up to its own size.
 - **`-sandbox on,spawn=deny` is not possible.** The proxies are reached through `cmd:` guestfwd,
   which spawns a dialer per connection, so QEMU's spawn sandbox cannot be enabled.
+- **Interactive Claude Code may be refused by the account.** Claude Code puts a billing line in
+  its system prompt, `x-anthropic-billing-header: cc_version=…; cc_entrypoint=cli;` in the
+  interactive session and `cc_entrypoint=sdk-cli` under `claude -p`. With the key these tests
+  were run with, every interactive request gets 400 "Your credit balance is too low" while
+  `claude -p` works. The entrypoint is the trigger: the same request passes with `sdk-cli`, and a
+  `-p` request fails with `cli`. It fails the same way sent straight to the API from the host, with
+  or without the client's own user agent, so the account decides it, not the proxy; the proxy does
+  not rewrite the body to get around it.
 - **`--extra` refuses known secret paths, best-effort.** It refuses paths such as `~/.ssh`,
   `~/.aws` or `~/.config/tarfa-box` and anything that holds them, but cannot recognise every
   secret: check what you copy in.

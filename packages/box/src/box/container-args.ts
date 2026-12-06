@@ -36,6 +36,8 @@ export function containerArgs(b: BoxSpec): string[] {
     // Without these, Claude Code calls api.anthropic.com and other hosts directly, past the model proxy.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
+    // Otherwise it downloads and installs third-party plugins at its first start.
+    CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
   };
   return [
     'docker', 'run', '-d',

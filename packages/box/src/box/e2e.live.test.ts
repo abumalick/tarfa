@@ -15,12 +15,15 @@ import { BOX_IMAGE } from './container-args';
 // and its commit comes out to the host. Spends real tokens: run it once, by hand.
 const live = process.env.TARFA_BOX_LIVE === '1';
 const shell = new NodeShell();
-const NAME = 'e2e';
+// Distinctive, so the test never removes a box of the user's.
+const NAME = 'tarfa-e2e-live';
 const CONTAINER = `box-${NAME}`;
 // An Anthropic key: sk-ant-<kind><version>-<long secret>, e.g. sk-ant-api03-….
 const KEY_SHAPE = 'sk-ant-[a-z]+[0-9]*-[A-Za-z0-9_-]{32,}';
 let target: GuestTarget;
 let repo: string;
+let base: string;
+let testsBefore: number;
 
 const PROMPT = [
   'Add a boolean column `done` (NOT NULL, default false) to the todos table in schema.sql.',
@@ -34,7 +37,7 @@ const FIXTURE: Record<string, string> = {
     null,
     2,
   ),
-  '.gitignore': 'node_modules/\n',
+  '.gitignore': 'node_modules/\npackage-lock.json\n',
   'compose.yaml': `services:
   db:
     image: postgres:17-alpine
@@ -102,6 +105,13 @@ function git(...args: string[]): string {
   return execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { env: gitEnv }).toString().trim();
 }
 
+/** The test count node:test reports. */
+function testCount(out: string): number {
+  const match = /^(?:ℹ|#) tests (\d+)$/m.exec(out);
+  if (!match) throw new Error(`no test count in: ${out}`);
+  return Number(match[1]);
+}
+
 function usageToday(): number {
   const day = new Date().toISOString().slice(0, 10);
   try {
@@ -137,6 +147,7 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: gitEnv });
     git('add', '.');
     git('commit', '-q', '-m', 'Todo list on Postgres');
+    base = git('rev-parse', 'HEAD');
 
     await createBox(shell, target, { name: NAME });
     let up = await inBox('docker info >/dev/null', 30_000);
@@ -150,6 +161,7 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     // Done before claude runs, so its turns go to the task and not to downloads.
     const prepared = await inBox('npm install --no-audit --no-fund && docker compose up -d --wait --quiet-pull && npm test', 20 * 60_000);
     expect(prepared.code, `fixture setup in the box: ${prepared.out}`).toBe(0);
+    testsBefore = testCount(prepared.out);
   }, 30 * 60_000);
 
   afterAll(async () => {
@@ -164,13 +176,29 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     console.log(`claude took ${Math.round((Date.now() - started) / 1000)} s, exit ${run.code}:\n${run.out}`);
     expect(run.code, run.out).toBe(0);
 
-    const tests = await inBox('npm test', 5 * 60_000);
-    expect(tests.code, `npm test in the box: ${tests.out}`).toBe(0);
+    // Everything the agent changed is in its commits.
+    const status = await inBox('git status --porcelain', 60_000);
+    expect(status, 'the box work tree is clean after the run').toEqual({ code: 0, out: '' });
 
     const result = await fetchOut(boxExecFor(shell, target, NAME), repo, NAME);
-    console.log(`${result.ref}: ${result.commits} commit(s)\n${git('log', '--oneline', `${result.ref}`, '-3')}\n${result.diffstat}`);
+    console.log(`${result.ref}: ${result.commits} commit(s)\n${git('log', '--oneline', result.ref, '-3')}\n${result.diffstat}`);
     expect(result.commits).toBeGreaterThanOrEqual(1);
-    expect(git('rev-parse', '--verify', 'refs/heads/box/e2e')).toMatch(/^[0-9a-f]{40}$/);
+    const oid = git('rev-parse', '--verify', `refs/heads/box/${NAME}^{commit}`);
+    expect(oid).toMatch(/^[0-9a-f]{40}$/);
+    const changed = git('diff', '--name-only', base, oid).split('\n');
+    expect(changed, 'files the commit changed').toEqual(expect.arrayContaining(['schema.sql', 'test/todos.test.js']));
+    expect(git('show', `${oid}:schema.sql`), 'the fetched schema').toMatch(/\bdone\b/);
+
+    // The fetched commit itself passes, with more tests than before: a clean checkout of it in the
+    // box, not the work tree the agent left.
+    const verify = await inBox(
+      `rm -rf /tmp/verify && git clone -q /work /tmp/verify && cd /tmp/verify && git checkout -q --detach ${oid} && ln -s /work/node_modules node_modules && npm test`,
+      5 * 60_000,
+    );
+    expect(verify.code, `npm test on ${oid}: ${verify.out}`).toBe(0);
+    const testsAfter = testCount(verify.out);
+    console.log(`tests before the run: ${testsBefore}, on the fetched commit: ${testsAfter}`);
+    expect(testsAfter).toBeGreaterThan(testsBefore);
 
     // The proxy records a request's tokens once its response has closed.
     await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -184,10 +212,14 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     const work = await inBox(`grep -rlE ${shq(KEY_SHAPE)} /work`, 5 * 60_000, 'root');
     expect(work.code, `sk-ant- under /work: ${work.out}`).toBe(1);
 
-    const init = await inBox("tr '\\0' '\\n' </proc/1/environ", 30_000, 'root');
-    expect(init.code, init.out).toBe(0);
-    expect(init.out, 'positive control: PID 1 has the placeholder').toMatch(/^ANTHROPIC_API_KEY=box-proxy$/m);
-    expect(init.out).not.toContain('sk-ant-');
+    // Counts only: a key must never reach the test output.
+    const init = await inBox(
+      "e=$(tr '\\0' '\\n' </proc/1/environ); echo \"placeholder=$(grep -cx ANTHROPIC_API_KEY=box-proxy <<<\"$e\") prefix=$(grep -c sk-ant- <<<\"$e\")\"",
+      30_000,
+      'root',
+    );
+    expect(init.out, 'positive control: PID 1 has the placeholder key').toMatch(/\bplaceholder=1\b/);
+    expect(/\bprefix=0\b/.test(init.out), 'no sk-ant- in PID 1 environment').toBe(true);
 
     // The interactive claude that pushIn's ready marker started in the tmux session.
     const procs = await inBox(
@@ -198,15 +230,19 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     expect(procs.out).not.toContain('key in');
     expect(Number(/inspected=(\d+)/.exec(procs.out)?.[1]), `claude processes: ${procs.out}`).toBeGreaterThanOrEqual(1);
 
-    // The official plugin marketplace Claude Code installs has docs and tests that mention
-    // placeholder keys ("sk-ant-..."): log them, and fail only on the shape of a real key.
-    const mentions = await inBox("grep -rhoE 'sk-ant-[A-Za-z0-9_.-]*' /work /home/agent | sort | uniq -c", 5 * 60_000, 'root');
+    // Claude Code's binary, and the docs of plugins it can install, mention placeholder keys
+    // ("sk-ant-api03-x"): log them, cut short, and fail only on the shape of a real key.
+    const mentions = await inBox("grep -rhoE 'sk-ant-[a-z]*[0-9]*(-.)?' /work /home/agent | sort | uniq -c", 5 * 60_000, 'root');
     console.log(`sk-ant- mentions under /work and /home/agent:\n${mentions.out}`);
     const home = await inBox(`grep -rlE ${shq(KEY_SHAPE)} /home/agent`, 5 * 60_000, 'root');
     expect(home.code, `a key in the agent's home: ${home.out}`).toBe(1);
 
-    const env = await guestExec(shell, target, `sudo docker inspect -f '{{json .Config.Env}}' ${CONTAINER}`);
-    expect(env.stdout.toString()).toContain('ANTHROPIC_API_KEY=box-proxy');
-    expect(env.stdout.toString()).not.toContain('sk-ant-');
+    const env = await guestExec(
+      shell,
+      target,
+      `e=$(sudo docker inspect -f '{{json .Config.Env}}' ${CONTAINER}); echo "placeholder=$(printf %s "$e" | grep -c ANTHROPIC_API_KEY=box-proxy) prefix=$(printf %s "$e" | grep -c sk-ant-)"`,
+    );
+    expect(env.stdout.toString(), 'positive control: the container config has the placeholder key').toMatch(/\bplaceholder=1\b/);
+    expect(/\bprefix=0\b/.test(env.stdout.toString()), 'no sk-ant- in the container config').toBe(true);
   }, 10 * 60_000);
 });
