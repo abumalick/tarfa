@@ -55,6 +55,12 @@ else
   fail "agent vitest: lost fileParallelism=false -- unbounded parallelism"
 fi
 
+if grep -qE '^[[:space:]]*fileParallelism:[[:space:]]*false' "$root/packages/box/vitest.config.ts"; then
+  pass "box vitest: fileParallelism=false"
+else
+  fail "box vitest: lost fileParallelism=false -- unbounded parallelism"
+fi
+
 if [ "$fails" -gt 0 ]; then
   echo "parallelism caps: $fails check(s) failed"
   exit 1
