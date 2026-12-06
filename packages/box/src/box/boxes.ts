@@ -1,10 +1,10 @@
 import type { Shell, ShellResult } from '../ports/shell';
+import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
 import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, containerArgs } from './container-args';
 import { parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
-const MIB = 1024 * 1024;
 const DEFAULT_MAX_STDOUT_BYTES = 16 * MIB;
 
 export interface BoxExec {

@@ -16,6 +16,36 @@ const STREAM = sse([
   ['message_stop', { type: 'message_stop' }],
 ]);
 
+describe('TokenCounter buffer cap', () => {
+  it('stops buffering a JSON body past the cap and reports no final usage', () => {
+    const counter = new TokenCounter('application/json', 100);
+    counter.push(Buffer.from(`{"usage":{"input_tokens":10,"output_tokens":5},"pad":"${'x'.repeat(200)}"}`));
+    expect(counter.result()).toEqual({ total: 0, input: 0, final: false });
+  });
+
+  it('counts a JSON body that stays under the cap', () => {
+    const counter = new TokenCounter('application/json', 100);
+    counter.push(Buffer.from('{"usage":{"input_tokens":10,'));
+    counter.push(Buffer.from('"output_tokens":5}}'));
+    expect(counter.result()).toEqual({ total: 15, input: 10, final: true });
+  });
+
+  it('keeps what an SSE stream counted before a line past the cap, and reads nothing after it', () => {
+    const counter = new TokenCounter('text/event-stream', 100);
+    counter.push(Buffer.from(sse([['message_start', { type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1 } } }]])));
+    counter.push(Buffer.from(`data: ${'x'.repeat(60)}`));
+    counter.push(Buffer.from('x'.repeat(60)));
+    counter.push(Buffer.from(`\n\n${sse([['message_delta', { type: 'message_delta', usage: { output_tokens: 7 } }]])}`));
+    expect(counter.result()).toEqual({ total: 11, input: 10, final: false });
+  });
+
+  it('caps by bytes, not characters', () => {
+    const counter = new TokenCounter('application/json', 100);
+    counter.push(Buffer.from(`{"usage":{"input_tokens":1,"output_tokens":1},"pad":"${'é'.repeat(30)}"}`));
+    expect(counter.result().final).toBe(false);
+  });
+});
+
 describe('tokensFromResponse', () => {
   it('sums input and output tokens of a JSON body', () => {
     expect(tokensFromResponse('application/json', '{"usage":{"input_tokens":10,"output_tokens":5}}')).toBe(15);

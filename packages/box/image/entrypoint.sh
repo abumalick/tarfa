@@ -13,8 +13,8 @@ fi
 # Left over by a stop, they keep a restarted dockerd from starting.
 rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid /var/run/docker.sock
 
-NO_PROXY=10.0.2.101,localhost,127.0.0.1,::1 no_proxy=10.0.2.101,localhost,127.0.0.1,::1 \
-  dockerd --host unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+# dockerd's proxy settings (HTTP_PROXY, HTTPS_PROXY, NO_PROXY) come from the box's environment.
+dockerd --host unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
 dockerd_pid=$!
 trap 'kill -TERM "$dockerd_pid" 2>/dev/null || true' TERM INT
 

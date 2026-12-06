@@ -30,7 +30,9 @@ describe('cloudInit', () => {
     for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
       expect(userData).toContain(`${name}=http://10.0.2.100:3128`);
     }
-    expect(userData).toContain('NO_PROXY=10.0.2.101');
+    expect(userData).toContain('NO_PROXY=10.0.2.101,localhost,127.0.0.1,::1');
+    expect(userData).toContain('no_proxy=10.0.2.101,localhost,127.0.0.1,::1');
+    expect(userData).toContain('Environment="NO_PROXY=10.0.2.101,localhost,127.0.0.1,::1"');
     expect(userData).toMatch(/apt:\n\s+http_proxy: http:\/\/10\.0\.2\.100:3128\n\s+https_proxy: http:\/\/10\.0\.2\.100:3128/);
     expect(userData).toContain('path: /etc/systemd/system/docker.service.d/proxy.conf');
     expect(userData).toContain('Environment="HTTP_PROXY=http://10.0.2.100:3128"');

@@ -1,5 +1,5 @@
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { STATE_DIR } from '../paths';
 import type { Shell, ShellResult } from '../ports/shell';
 import { cloudInit } from './cloud-init';
 import { NC_PATH, qemuArgs } from './qemu-args';
@@ -40,7 +40,7 @@ export interface BoxPaths {
   modelSocket: string;
 }
 
-export function boxPaths(stateDir: string = join(homedir(), '.local', 'share', 'tarfa-box')): BoxPaths {
+export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
   return {
     stateDir,
     baseImage: join(stateDir, 'base.img'),

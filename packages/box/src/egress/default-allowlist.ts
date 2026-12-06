@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { CONFIG_DIR } from '../paths';
 
 export const DEFAULT_ALLOWLIST: readonly string[] = [
   'archive.ubuntu.com',
@@ -24,7 +24,7 @@ export const DEFAULT_ALLOWLIST: readonly string[] = [
   'playwright.download.prss.microsoft.com',
 ];
 
-export const ALLOWLIST_EXTRAS_PATH = join(homedir(), '.config', 'tarfa-box', 'allowlist.txt');
+export const ALLOWLIST_EXTRAS_PATH = join(CONFIG_DIR, 'allowlist.txt');
 
 export function readAllowlistExtras(path: string = ALLOWLIST_EXTRAS_PATH): string[] {
   let text: string;

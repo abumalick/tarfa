@@ -4,6 +4,8 @@
 
 // On success, `body` is the parsed body serialized again: upstream must read exactly what was
 // checked, not raw bytes it could parse differently (duplicate keys, for one).
+import { isRecord } from '../shared';
+
 export type BodyVerdict =
   | { ok: true; body: Buffer; maxTokens: number | undefined; webSearch: boolean }
   | { ok: false; field: string };
@@ -12,10 +14,6 @@ const INLINE_SOURCES = new Set(['base64', 'text']);
 const MAX_DEPTH = 64;
 const WEB_SEARCH_TOOL = /^web_search_\d{8}$/;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 // Iterative, so it cannot overflow the stack it protects the recursive walker and JSON.stringify from.
 function tooDeep(value: unknown): boolean {

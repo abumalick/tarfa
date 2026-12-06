@@ -122,7 +122,8 @@ describe('entrypoint.sh', () => {
     expect(entrypoint).not.toMatch(/exec claude/);
   });
 
-  it("gives the nested dockerd the box's NO_PROXY", () => {
-    expect(entrypoint).toContain(`NO_PROXY=${BOX_NO_PROXY} no_proxy=${BOX_NO_PROXY}`);
+  it("leaves the nested dockerd the box's own proxy environment, with no address of its own", () => {
+    expect(entrypoint).not.toMatch(/10\.0\.2\.|NO_PROXY=|no_proxy=/);
+    expect(entrypoint).toMatch(/^dockerd --host /m);
   });
 });

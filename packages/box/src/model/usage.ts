@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { STATE_DIR } from '../paths';
+import { isRecord, MIB, parseJson } from '../shared';
 
 export interface UsageStore {
   add(day: string, tokens: number): Promise<void>;
@@ -12,17 +13,7 @@ const USAGE_FIELDS = ['input_tokens', 'output_tokens', 'cache_creation_input_tok
 type UsageField = (typeof USAGE_FIELDS)[number];
 const INPUT_FIELDS: readonly UsageField[] = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
+const MAX_BUFFERED_BYTES = 32 * MIB;
 
 function mediaType(contentType: string): string {
   return contentType.split(';')[0]!.trim().toLowerCase();
@@ -32,6 +23,8 @@ function mediaType(contentType: string): string {
  * Counts the tokens a Messages API response reports, fed chunk by chunk as it streams.
  * In a stream, `message_delta` usage is cumulative: each field keeps its latest value, so
  * `message_start`'s placeholder output count is replaced rather than added to.
+ * Past `maxBufferedBytes` of unparsed text (a JSON body, or one SSE line), it stops reading: what
+ * was counted stays, and the response is not final, so the proxy bills it from the request.
  */
 export class TokenCounter {
   private readonly kind: 'json' | 'sse' | 'other';
@@ -39,16 +32,25 @@ export class TokenCounter {
   private text = '';
   private readonly latest: Partial<Record<UsageField, number>> = {};
   private final = false;
+  private bufferedBytes = 0;
+  private overflowed = false;
 
-  constructor(contentType: string) {
+  constructor(contentType: string, private readonly maxBufferedBytes = MAX_BUFFERED_BYTES) {
     const type = mediaType(contentType);
     this.kind = type === 'text/event-stream' ? 'sse' : type === 'application/json' ? 'json' : 'other';
   }
 
   push(chunk: Buffer): void {
-    if (this.kind === 'other') return;
+    if (this.kind === 'other' || this.overflowed) return;
     this.text += this.decoder.write(chunk);
-    if (this.kind === 'sse') this.drainLines();
+    if (this.kind === 'sse') {
+      this.drainLines();
+      this.bufferedBytes = Buffer.byteLength(this.text);
+    } else this.bufferedBytes += chunk.length;
+    if (this.bufferedBytes > this.maxBufferedBytes) {
+      this.overflowed = true;
+      this.text = '';
+    }
   }
 
   total(): number {
@@ -60,7 +62,7 @@ export class TokenCounter {
    * an SSE `message_delta` with usage); `input` is the input-side tokens seen so far.
    */
   result(): { total: number; input: number; final: boolean } {
-    if (this.kind !== 'other') {
+    if (this.kind !== 'other' && !this.overflowed) {
       const text = this.text + this.decoder.end();
       this.text = '';
       if (this.kind === 'json') {
@@ -111,7 +113,7 @@ export function tokensFromResponse(contentType: string, body: string): number {
   return counter.total();
 }
 
-export const DEFAULT_USAGE_PATH = join(homedir(), '.local', 'share', 'tarfa-box', 'usage.json');
+export const DEFAULT_USAGE_PATH = join(STATE_DIR, 'usage.json');
 const KEPT_DAYS = 31;
 
 export class FileUsageStore implements UsageStore {

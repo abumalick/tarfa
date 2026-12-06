@@ -22,6 +22,8 @@ export interface ModelProxyLogEvent {
   path: string;
   status: number;
   beta: string[];
+  /** Beta entries left out of `beta`: malformed, over-long, or past the first 32. */
+  betaDropped: number;
   userAgent: boolean;
   xApp: boolean;
 }
@@ -40,6 +42,19 @@ const CONCURRENCY_REACHED = JSON.stringify({
   type: 'error',
   error: { type: 'rate_limit_error', message: 'tarfa-box concurrent request limit reached' },
 });
+
+const BETA_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const MAX_LOGGED_BETAS = 32;
+
+/** The `anthropic-beta` entries fit for a log line; the box writes the header, so it is bounded and plain. */
+export function loggableBetas(header: string | string[] | undefined): { beta: string[]; betaDropped: number } {
+  const entries = (Array.isArray(header) ? header.join(',') : (header ?? ''))
+    .split(',')
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const beta = entries.filter((b) => BETA_NAME.test(b)).slice(0, MAX_LOGGED_BETAS);
+  return { beta, betaDropped: entries.length - beta.length };
+}
 
 const MAX_CONCURRENT = 4;
 const MAX_BODY = 10 * 1024 * 1024;
@@ -264,7 +279,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
             method: req.method ?? '',
             path: target.split('?')[0]!,
             status: upstreamRes.statusCode ?? 0,
-            beta: String(req.headers['anthropic-beta'] ?? '').split(',').map((b) => b.trim()).filter(Boolean),
+            ...loggableBetas(req.headers['anthropic-beta']),
             userAgent: req.headers['user-agent'] !== undefined,
             xApp: req.headers['x-app'] !== undefined,
           });

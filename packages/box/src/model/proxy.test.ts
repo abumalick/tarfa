@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startModelProxy, type ModelProxyOptions } from './proxy';
+import { loggableBetas, startModelProxy, type ModelProxyOptions } from './proxy';
 import type { UsageStore } from './usage';
 
 const KEY = 'test-key';
@@ -183,8 +183,8 @@ describe('model proxy', () => {
     });
     await send(sock, { method: 'GET', path: '/v1/models' });
     expect(events).toEqual([
-      { method: 'POST', path: '/v1/messages', status: 200, beta: ['a-1', 'b-2'], userAgent: true, xApp: false },
-      { method: 'GET', path: '/v1/models', status: 200, beta: [], userAgent: false, xApp: false },
+      { method: 'POST', path: '/v1/messages', status: 200, beta: ['a-1', 'b-2'], betaDropped: 0, userAgent: true, xApp: false },
+      { method: 'GET', path: '/v1/models', status: 200, beta: [], betaDropped: 0, userAgent: false, xApp: false },
     ]);
     expect(JSON.stringify(events)).not.toMatch(/stolen|test-key|secret-body/);
   });
@@ -833,5 +833,28 @@ describe('model proxy', () => {
     expect(reply.status).toBe(500);
     expect(reply.body).not.toContain('disk gone');
     expect(seen).toEqual([]);
+  });
+});
+
+describe('loggableBetas', () => {
+  it('keeps plain entries and counts the rest', () => {
+    expect(loggableBetas('a-1, b.2,,c_3 ')).toEqual({ beta: ['a-1', 'b.2', 'c_3'], betaDropped: 0 });
+    expect(loggableBetas(undefined)).toEqual({ beta: [], betaDropped: 0 });
+  });
+
+  it('drops an over-long entry', () => {
+    expect(loggableBetas(`ok-1,${'x'.repeat(65)},${'y'.repeat(64)}`)).toEqual({ beta: ['ok-1', 'y'.repeat(64)], betaDropped: 1 });
+  });
+
+  it('drops an entry carrying a control character such as a C1 CSI', () => {
+    expect(loggableBetas('ok-1,bad\x9b31m,also bad,\x1b[2J')).toEqual({ beta: ['ok-1'], betaDropped: 3 });
+  });
+
+  it('logs at most 32 entries', () => {
+    const header = Array.from({ length: 40 }, (_, i) => `b-${i}`).join(',');
+    const { beta, betaDropped } = loggableBetas(header);
+    expect(beta).toHaveLength(32);
+    expect(beta[31]).toBe('b-31');
+    expect(betaDropped).toBe(8);
   });
 });

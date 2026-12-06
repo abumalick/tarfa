@@ -5,8 +5,8 @@ import { dirname, isAbsolute, join, posix } from 'node:path';
 import { shq, type BoxExec } from '../box/boxes';
 import { parseBoxName } from '../box/name';
 import { OutputLimitError, type Shell, type ShellResult } from '../ports/shell';
+import { MIB } from '../shared';
 
-const MIB = 1024 * 1024;
 export const MAX_BUNDLE_BYTES = 500 * MIB;
 /** A directory extra's tar stream. */
 const MAX_EXTRA_BYTES = 500 * MIB;

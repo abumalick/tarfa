@@ -1,7 +1,4 @@
-import { EGRESS_GUEST_ADDRESS, MODEL_GUEST_ADDRESS } from './qemu-args';
-
-const PROXY = `http://${EGRESS_GUEST_ADDRESS}`;
-const NO_PROXY = `${MODEL_GUEST_ADDRESS.split(':')[0]},localhost,127.0.0.1`;
+import { BOX_NO_PROXY as NO_PROXY, BOX_PROXY as PROXY } from '../box/container-args';
 const PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( [\w@.-]+)?$/;
 
 export function cloudInit(opts: { sshPubKey: string }): { userData: string; metaData: string } {

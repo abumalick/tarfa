@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { CONFIG_DIR } from './paths';
 
 export interface BoxConfig {
   dailyTokenCap: number;
@@ -12,7 +12,7 @@ export const DEFAULT_CONFIG: Readonly<BoxConfig> = {
   sshPort: 47122,
 };
 
-export const DEFAULT_CONFIG_PATH = join(homedir(), '.config', 'tarfa-box', 'config.json');
+export const DEFAULT_CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
 export async function loadConfig(path: string = DEFAULT_CONFIG_PATH): Promise<BoxConfig> {
   let text: string;
