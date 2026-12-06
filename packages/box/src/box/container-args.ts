@@ -33,6 +33,9 @@ export function containerArgs(b: BoxSpec): string[] {
     ANTHROPIC_BASE_URL: `http://${MODEL_GUEST_ADDRESS}`,
     // A placeholder: the model proxy drops it and adds the real key on the host.
     ANTHROPIC_API_KEY: 'box-proxy',
+    // Without these, Claude Code calls api.anthropic.com and other hosts directly, past the model proxy.
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_AUTOUPDATER: '1',
   };
   return [
     'docker', 'run', '-d',

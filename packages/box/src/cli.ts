@@ -92,7 +92,7 @@ async function runImage(action: string | undefined): Promise<void> {
   if (action !== 'build') throw new Error(USAGE);
   const shell = new NodeShell();
   const context = fileURLToPath(new URL('../image', import.meta.url));
-  const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh']);
+  const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh', 'claude.json']);
   if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr.trim()}`);
   const started = Date.now();
   await buildImage(shell, await guestTarget(), tar.stdout);

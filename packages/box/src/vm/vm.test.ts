@@ -404,6 +404,13 @@ describe('vmUp', () => {
       expect(shell.index(isInstall)).toBe(-1);
     });
 
+    it('names a single container in the singular', async () => {
+      const shell = readyShell((c) =>
+        c.cmd === 'ssh' && c.args.at(-1) === 'sudo docker ps -aq' ? { stdout: Buffer.from('abc123\n') } : missing(c),
+      );
+      await expect(vmUp(shell, paths, cfg)).rejects.toThrow('1 container exists in the VM;');
+    });
+
     it('refuses a cached .deb whose SHA256 no longer matches and drops it', async () => {
       const shell = readyShell((c) =>
         c.cmd === 'sha256sum' && c.args[0] === deb ? { stdout: Buffer.from(`${'0'.repeat(64)}  ${deb}\n`) } : missing(c),

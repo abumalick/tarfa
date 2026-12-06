@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      docker.io iptables git tmux curl ca-certificates python3 python3-venv less procps \
+      docker.io docker-compose-v2 iptables git tmux curl ca-certificates python3 python3-venv less procps \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
@@ -30,6 +30,9 @@ USER agent
 RUN npx -y playwright@latest install chromium && rm -rf /home/agent/.npm
 RUN curl -fsSL https://claude.ai/install.sh | bash
 USER root
+# Onboarding done, /work trusted and the placeholder key approved: no first-run prompt, and no
+# connectivity check against api.anthropic.com, which the egress proxy refuses.
+COPY --chown=agent:agent claude.json /home/agent/.claude.json
 
 COPY entrypoint.sh /usr/local/bin/box-entrypoint
 RUN chmod 755 /usr/local/bin/box-entrypoint

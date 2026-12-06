@@ -1,0 +1,7 @@
+{
+  "hasCompletedOnboarding": true,
+  "theme": "dark",
+  "bypassPermissionsModeAccepted": true,
+  "customApiKeyResponses": { "approved": ["box-proxy"], "rejected": [] },
+  "projects": { "/work": { "hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true } }
+}

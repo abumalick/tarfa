@@ -161,7 +161,7 @@ async function ensureSysbox(shell: Shell, target: GuestTarget): Promise<void> {
   if (ps.code !== 0) throw new Error(`docker ps failed (exit ${ps.code}): ${ps.stderr.trim()}`);
   const containers = ps.stdout.toString().split('\n').filter((line) => line.trim() !== '').length;
   if (containers > 0) {
-    throw new Error(`${containers} containers exist in the VM; remove them with \`pnpm box rm <name>\` before Sysbox can install`);
+    throw new Error(`${containers} container${containers === 1 ? '' : 's'} exist${containers === 1 ? 's' : ''} in the VM; remove them with \`pnpm box rm <name>\` before Sysbox can install`);
   }
   const deb = join(target.paths.stateDir, SYSBOX_DEB_URL.slice(SYSBOX_DEB_URL.lastIndexOf('/') + 1));
   if (!(await exists(shell, deb))) {

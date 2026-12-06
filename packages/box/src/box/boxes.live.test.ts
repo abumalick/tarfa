@@ -95,7 +95,7 @@ describe.skipIf(!live)('boxes (live)', () => {
       const probe = await guestExec(
         shell,
         target,
-        `sudo docker exec box-${name} sh -c 'cat /proc/self/uid_map; if echo "|/bin/true" > /proc/sys/kernel/core_pattern; then echo core_pattern=written; else echo core_pattern=refused; fi'`,
+        `sudo docker exec box-${name} sh -c 'cat /proc/self/uid_map; v=$(cat /proc/sys/kernel/core_pattern); if echo "$v" > /proc/sys/kernel/core_pattern; then echo core_pattern=written; else echo core_pattern=refused; fi'`,
       );
       const out = probe.stdout.toString();
       expect(out, `${name}: ${out}${probe.stderr}`).toMatch(/^core_pattern=refused$/m);
@@ -133,13 +133,14 @@ describe.skipIf(!live)('boxes (live)', () => {
     }
   }, 15 * 60_000);
 
-  it("keeps the tmux session once claude has run, whatever its exit", async () => {
+  it("starts claude in the tmux session, which outlives it", async () => {
     const ready = await inBox('lt-a', 'mkdir -p /work/.box && touch /work/.box/ready');
     expect(ready.code, ready.out).toBe(0);
-    // Long enough for the pane to start claude and, today, see it exit.
+    // Long enough for the pane to start claude, and to show it if claude failed.
     await new Promise((resolve) => setTimeout(resolve, 20_000));
     const session = await inBox('lt-a', 'tmux -L box has-session -t main && tmux -L box capture-pane -p -t main');
     expect(session.code, session.out).toBe(0);
     console.log(`lt-a pane after ready:\n${session.out}`);
+    expect(session.out, 'claude starts without calling Anthropic directly').not.toContain('Unable to connect');
   }, 120_000);
 });
