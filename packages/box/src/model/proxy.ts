@@ -179,17 +179,20 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     const target = allowedTarget(req.method, req.url);
     if (!target) return reply(res, 403);
     if (accountingBroken) return reply(res, 500);
-    const billable = req.method === 'POST' && target.split('?')[0] === '/v1/messages';
-    if (billable && inFlight >= maxConcurrent) return reply(res, 429, CONCURRENCY_REACHED);
+    // Every POST buffers and parses a body of up to 10 MB, so every POST takes a slot; only
+    // /v1/messages also reserves tokens.
+    const slotted = req.method === 'POST';
+    const billable = slotted && target.split('?')[0] === '/v1/messages';
+    if (slotted && inFlight >= maxConcurrent) return reply(res, 429, CONCURRENCY_REACHED);
 
     // Everything below holds a slot and possibly a reservation, released exactly once.
-    if (billable) inFlight++;
+    if (slotted) inFlight++;
     let reservation = 0;
     let settled = false;
     const release = () => {
       if (settled) return false;
       settled = true;
-      if (billable) inFlight--;
+      if (slotted) inFlight--;
       reserved -= reservation;
       return true;
     };

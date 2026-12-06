@@ -474,6 +474,43 @@ describe('model proxy', () => {
     );
   });
 
+  it('holds a slot for a count_tokens request, and frees it when it completes', async () => {
+    const held: ServerResponse[] = [];
+    handle = (_req, res) => held.push(res);
+    const port = await start({ maxConcurrent: 1 });
+    const first = send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{"max_tokens":10}' });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    const second = await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' });
+    expect(second.status).toBe(429);
+    expect(second.body).toBe(CONCURRENCY_BODY);
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(429);
+    held[0]!.end('{"input_tokens":3}');
+    expect((await first).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(usage.days.size).toBe(0);
+    handle = (_req, res) => res.end('{}');
+    await vi.waitFor(async () =>
+      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
+    );
+  });
+
+  it('frees the slot of a count_tokens request whose client aborts', async () => {
+    const upstreamClosed = new Promise<void>((resolve) => {
+      handle = (_req, res) => res.on('close', () => resolve());
+    });
+    const port = await start({ maxConcurrent: 1 });
+    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages/count_tokens', agent: false });
+    req.on('error', () => undefined);
+    req.end('{"max_tokens":1}');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    req.destroy();
+    await upstreamClosed;
+    handle = (_req, res) => res.end('{}');
+    await vi.waitFor(async () =>
+      expect((await send(port, { method: 'POST', path: '/v1/messages/count_tokens', body: '{}' })).status).toBe(200),
+    );
+  });
+
   it('honours a concurrency limit given in the options', async () => {
     const held: ServerResponse[] = [];
     handle = (_req, res) => held.push(res);

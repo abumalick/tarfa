@@ -19,12 +19,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // Iterative, so it cannot overflow the stack it protects the recursive walker and JSON.stringify from.
 function tooDeep(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
   const stack: [unknown, number][] = [[value, 1]];
   while (stack.length > 0) {
     const [node, depth] = stack.pop()!;
-    if (typeof node !== 'object' || node === null) continue;
     if (depth > MAX_DEPTH) return true;
-    for (const child of Object.values(node)) stack.push([child, depth + 1]);
+    for (const child of Object.values(node as object)) {
+      if (typeof child === 'object' && child !== null) stack.push([child, depth + 1]);
+    }
   }
   return false;
 }
