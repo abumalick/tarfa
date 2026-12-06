@@ -86,6 +86,7 @@ describe('model proxy', () => {
   let upstream: Server;
   let upstreamUrl: URL;
   let seen: Seen[];
+  let arrived: number;
   let handle: (req: IncomingMessage, res: ServerResponse) => void;
   let usage: MemoryUsage;
   let proxy: { port: number; close(): Promise<void> } | undefined;
@@ -106,12 +107,14 @@ describe('model proxy', () => {
 
   beforeEach(async () => {
     seen = [];
+    arrived = 0;
     usage = new MemoryUsage();
     handle = (_req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end('{"ok":true}');
     };
     upstream = createServer((req, res) => {
+      arrived++;
       let body = '';
       req.on('data', (c: Buffer) => (body += c.toString()));
       req.on('end', () => {
@@ -399,7 +402,7 @@ describe('model proxy', () => {
     expect(seen).toHaveLength(1);
   });
 
-  it('bills max_tokens when the client of a non-streaming request disconnects before the response', async () => {
+  it('bills the input estimate plus max_tokens when the client of a non-streaming request disconnects before the response', async () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
@@ -410,7 +413,7 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     req.destroy();
     await upstreamClosed;
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(300));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(300 + Math.ceil(30 / 2)));
   });
 
   it('bills a pessimistic max_tokens when the request body names none', async () => {
@@ -424,7 +427,7 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     req.destroy();
     await upstreamClosed;
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(64000));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(64000 + Math.ceil(13 / 2)));
   });
 
   it('bills the real usage, not max_tokens, of a complete stream', async () => {
@@ -498,6 +501,88 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(410));
     handle = (_req, res) => res.end('{}');
     expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+  });
+
+  async function abortAfterBody(port: number, body: string): Promise<void> {
+    const upstreamClosed = new Promise<void>((resolve) => {
+      handle = (_req, res) => res.on('close', () => resolve());
+    });
+    const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    req.on('error', () => undefined);
+    req.end(body);
+    await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000 });
+    req.destroy();
+    await upstreamClosed;
+  }
+
+  it('bills an input estimate from the body size plus max_tokens when aborted before any usage', async () => {
+    const body = JSON.stringify({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: 'x'.repeat(200_000) }] });
+    const port = await start({ dailyTokenCap: 10_000_000 });
+    await abortAfterBody(port, body);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 1));
+  });
+
+  it('bills the full body size of a body over the tee limit, with the fallback max_tokens', async () => {
+    const body = JSON.stringify({ max_tokens: 1, pad: 'x'.repeat(11 * 1024 * 1024) });
+    const port = await start({ dailyTokenCap: 100_000_000 });
+    await abortAfterBody(port, body);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+  });
+
+  it('falls back to 64000 when max_tokens appears more than once', async () => {
+    const body = '{"max_tokens":1,"max_tokens":2}';
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    await abortAfterBody(port, body);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+  });
+
+  it('falls back to 64000 when max_tokens is repeated under an escaped key', async () => {
+    const body = '{"max_tokens":1,"max\\u005ftokens":2}';
+    expect(Object.keys(JSON.parse(body))).toEqual(['max_tokens']);
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    await abortAfterBody(port, body);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+  });
+
+  it('reserves at admission, before the body arrives, so a concurrent request is refused at the cap', async () => {
+    const held: ServerResponse[] = [];
+    handle = (_req, res) => held.push(res);
+    await usage.add('2026-12-06', 40_000);
+    const port = await start({ dailyTokenCap: 100_000 });
+    const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    first.on('error', () => undefined);
+    first.write('{"max_tokens":');
+    await vi.waitFor(() => expect(arrived).toBe(1));
+    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+    expect(second.status).toBe(429);
+    expect(second.body).toBe(CAP_BODY);
+    first.destroy();
+  });
+
+  it('reserves the full size of a body over the tee limit', async () => {
+    const held: ServerResponse[] = [];
+    handle = (_req, res) => held.push(res);
+    const pad = 'x'.repeat(11 * 1024 * 1024);
+    const size = Buffer.byteLength(`{"max_tokens":1,"pad":"${pad}"}`);
+    const port = await start({ dailyTokenCap: 64000 + Math.ceil(size / 2) });
+    // Chunked, with no content-length: only the body's own size can raise the reservation.
+    const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
+    first.on('error', () => undefined);
+    first.write('{"max_tokens":1,"pad":"');
+    first.write(pad);
+    first.end('"}');
+    await vi.waitFor(() => expect(held).toHaveLength(1), { timeout: 5000 });
+    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+    expect(second.status).toBe(429);
+    first.destroy();
+  });
+
+  it('releases the slot when sending upstream throws synchronously', async () => {
+    const port = await start({ upstream: new URL('ftp://127.0.0.1/'), maxConcurrent: 1 });
+    for (let i = 0; i < 3; i++) {
+      const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
+      expect(reply.status).toBe(500);
+    }
   });
 
   it('answers 500 without detail when the usage store fails', async () => {

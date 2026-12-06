@@ -39,13 +39,28 @@ const MAX_CONCURRENT = 4;
 const MAX_TEED_BODY = 10 * 1024 * 1024;
 const FALLBACK_MAX_TOKENS = 64_000;
 
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
+
+// A body naming max_tokens twice (possibly under an escaped key) could be read differently
+// upstream, so only a single occurrence is trusted.
 function parseMaxTokens(body: Buffer): number | undefined {
+  const text = body.toString('utf8');
+  let value: unknown;
   try {
-    const value: unknown = (JSON.parse(body.toString('utf8')) as { max_tokens?: unknown }).max_tokens;
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+    value = (JSON.parse(text) as { max_tokens?: unknown }).max_tokens;
   } catch {
     return undefined;
   }
+  let occurrences = 0;
+  for (const [literal] of text.matchAll(JSON_STRING)) {
+    if (JSON.parse(literal) === 'max_tokens' && ++occurrences > 1) return undefined;
+  }
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+// Pessimistic: no tokenizer averages fewer than two bytes of request JSON per input token.
+function inputEstimate(bytes: number): number {
+  return Math.ceil(bytes / 2);
 }
 
 const FORWARDED_REQUEST_HEADERS = ['anthropic-version', 'anthropic-beta', 'content-type', 'accept', 'content-length'];
@@ -170,6 +185,16 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       throw err;
     }
     if (total + reserved >= opts.dailyTokenCap) return refuse(429, CAP_REACHED);
+    // Reserved in the same tick as the check, so concurrent admissions see each other. The
+    // placeholder is replaced by the parsed value once the body has arrived.
+    const reserve = (tokens: number) => {
+      reserved += tokens - reservation;
+      reservation = tokens;
+    };
+    if (billable) {
+      const declared = Number(req.headers['content-length']);
+      reserve(FALLBACK_MAX_TOKENS + (Number.isSafeInteger(declared) && declared > 0 ? inputEstimate(declared) : 0));
+    }
     let key: string;
     try {
       key = (await opts.readKey()).trim();
@@ -182,24 +207,23 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       return;
     }
 
-    // A response cut short carries no final usage, so the request's own max_tokens is billed for
-    // it: the request body is teed (bounded) while it is forwarded, to read that value.
-    let body: Buffer[] | undefined = billable ? [] : undefined;
+    // A response cut short carries no final usage, so it is billed from the request: its max_tokens
+    // and, unless upstream already reported it, an input estimate from the body size. The body is
+    // teed (bounded) while it is forwarded; its full size is counted past the bound.
+    let teed: Buffer[] | undefined = billable ? [] : undefined;
     let bodySize = 0;
     let maxTokens = FALLBACK_MAX_TOKENS;
-    if (body) {
+    if (billable) {
       req.on('data', (chunk: Buffer) => {
-        if (!body) return;
         bodySize += chunk.length;
-        if (bodySize > MAX_TEED_BODY) body = undefined;
-        else body.push(chunk);
+        if (!teed) return;
+        if (bodySize > MAX_TEED_BODY) teed = undefined;
+        else teed.push(chunk);
       });
       req.on('end', () => {
-        if (!body || settled) return;
-        maxTokens = parseMaxTokens(Buffer.concat(body)) ?? FALLBACK_MAX_TOKENS;
-        body = undefined;
-        reservation = maxTokens;
-        reserved += reservation;
+        if (teed) maxTokens = parseMaxTokens(Buffer.concat(teed)) ?? FALLBACK_MAX_TOKENS;
+        teed = undefined;
+        if (!settled) reserve(maxTokens + inputEstimate(bodySize));
       });
     }
 
@@ -216,32 +240,38 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       const status = response?.statusCode ?? 0;
       const answered = response?.complete === true && (status < 200 || status >= 300);
       if (!billable || seen.final || answered) record(day, seen.total);
-      else if (requestSent) record(day, seen.input + maxTokens);
+      else if (requestSent) record(day, (seen.input || inputEstimate(bodySize)) + maxTokens);
     };
 
-    const upstream = send(
-      {
-        protocol: opts.upstream.protocol,
-        hostname: opts.upstream.hostname,
-        port: opts.upstream.port || undefined,
-        method: req.method,
-        path: target,
-        headers: upstreamRequestHeaders(req, opts.upstream, key),
-      },
-      (upstreamRes) => {
-        response = upstreamRes;
-        const tokens = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
-        counter = tokens;
-        upstreamRes.on('data', (chunk: Buffer) => tokens.push(chunk));
-        upstreamRes.once('close', () => {
-          responseClosed = true;
-          settle();
-        });
-        upstreamRes.on('error', () => res.destroy());
-        res.writeHead(upstreamRes.statusCode ?? 502, responseHeaders(upstreamRes.headers));
-        upstreamRes.pipe(res);
-      },
-    );
+    let upstream: ReturnType<typeof send>;
+    try {
+      upstream = send(
+        {
+          protocol: opts.upstream.protocol,
+          hostname: opts.upstream.hostname,
+          port: opts.upstream.port || undefined,
+          method: req.method,
+          path: target,
+          headers: upstreamRequestHeaders(req, opts.upstream, key),
+        },
+        (upstreamRes) => {
+          response = upstreamRes;
+          const tokens = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
+          counter = tokens;
+          upstreamRes.on('data', (chunk: Buffer) => tokens.push(chunk));
+          upstreamRes.once('close', () => {
+            responseClosed = true;
+            settle();
+          });
+          upstreamRes.on('error', () => res.destroy());
+          res.writeHead(upstreamRes.statusCode ?? 502, responseHeaders(upstreamRes.headers));
+          upstreamRes.pipe(res);
+        },
+      );
+    } catch (err) {
+      release();
+      throw err;
+    }
     upstream.on('finish', () => {
       requestSent = true;
     });
