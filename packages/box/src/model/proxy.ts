@@ -19,6 +19,17 @@ export interface ModelProxyOptions {
   usage: UsageStore;
   now: () => Date;
   maxConcurrent?: number;
+  /** One line per answered upstream request. Carries no key and no body. */
+  log?: (event: ModelProxyLogEvent) => void;
+}
+
+export interface ModelProxyLogEvent {
+  method: string;
+  path: string;
+  status: number;
+  beta: string[];
+  userAgent: boolean;
+  xApp: boolean;
 }
 
 export interface ModelProxy {
@@ -282,6 +293,14 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
         },
         (upstreamRes) => {
           response = upstreamRes;
+          opts.log?.({
+            method: req.method ?? '',
+            path: target.split('?')[0]!,
+            status: upstreamRes.statusCode ?? 0,
+            beta: String(req.headers['anthropic-beta'] ?? '').split(',').map((b) => b.trim()).filter(Boolean),
+            userAgent: req.headers['user-agent'] !== undefined,
+            xApp: req.headers['x-app'] !== undefined,
+          });
           const tokens = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
           counter = tokens;
           upstreamRes.on('data', (chunk: Buffer) => tokens.push(chunk));

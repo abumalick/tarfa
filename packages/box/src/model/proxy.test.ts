@@ -166,6 +166,23 @@ describe('model proxy', () => {
     expect(seen[0]!.body).toBe('{"model":"m"}');
   });
 
+  it('logs each request\'s betas and client headers, never the key or the body', async () => {
+    const events: unknown[] = [];
+    const port = await start({ dailyTokenCap: 1_000_000, log: (e) => events.push(e) });
+    await send(port, {
+      method: 'POST',
+      path: '/v1/messages?beta=true',
+      headers: { 'x-api-key': 'stolen', 'anthropic-beta': 'a-1, b-2', 'user-agent': 'ua/1', 'content-type': 'application/json' },
+      body: '{"model":"secret-body"}',
+    });
+    await send(port, { method: 'GET', path: '/v1/models' });
+    expect(events).toEqual([
+      { method: 'POST', path: '/v1/messages', status: 200, beta: ['a-1', 'b-2'], userAgent: true, xApp: false },
+      { method: 'GET', path: '/v1/models', status: 200, beta: [], userAgent: false, xApp: false },
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/stolen|test-key|secret-body/);
+  });
+
   it.each([
     ['POST', '/v1/messages'],
     ['POST', '/v1/messages/count_tokens'],

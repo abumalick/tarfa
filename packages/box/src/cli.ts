@@ -43,6 +43,7 @@ async function runProxies(): Promise<void> {
     dailyTokenCap: config.dailyTokenCap,
     usage: new FileUsageStore(),
     now: () => new Date(),
+    log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), model: e })}\n`),
   });
   process.stdout.write(`tarfa-box proxies: egress 127.0.0.1:${egress.port}, model 127.0.0.1:${model.port}\n`);
   const stop = () => {
