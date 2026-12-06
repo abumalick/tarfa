@@ -2,15 +2,31 @@
 // box's behalf (url or file sources, MCP servers, server tools other than web search, containers)
 // would bypass the egress allowlist, and would bring in input the body size does not bound.
 
+// On success, `body` is the parsed body serialized again: upstream must read exactly what was
+// checked, not raw bytes it could parse differently (duplicate keys, for one).
 export type BodyVerdict =
-  | { ok: true; maxTokens: number | undefined; webSearch: boolean }
+  | { ok: true; body: Buffer; maxTokens: number | undefined; webSearch: boolean }
   | { ok: false; field: string };
 
 const INLINE_SOURCES = new Set(['base64', 'text']);
-const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
+const MAX_DEPTH = 64;
+const WEB_SEARCH_TOOL = /^web_search_\d{8}$/;
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Iterative, so it cannot overflow the stack it protects the recursive walker and JSON.stringify from.
+function tooDeep(value: unknown): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  while (stack.length > 0) {
+    const [node, depth] = stack.pop()!;
+    if (typeof node !== 'object' || node === null) continue;
+    if (depth > MAX_DEPTH) return true;
+    for (const child of Object.values(node)) stack.push([child, depth + 1]);
+  }
+  return false;
 }
 
 // Content blocks are recognised by a string `type`; everything nested inside messages and system
@@ -38,29 +54,13 @@ function refusedContent(value: unknown, path: string): string | undefined {
 function allowedTool(tool: unknown): 'client' | 'web_search' | undefined {
   if (!isRecord(tool)) return undefined;
   if (tool.type === undefined || tool.type === 'custom') return 'client';
-  if (typeof tool.type === 'string' && tool.type.startsWith('web_search_')) return 'web_search';
+  if (typeof tool.type === 'string' && WEB_SEARCH_TOOL.test(tool.type)) return 'web_search';
   return undefined;
 }
 
-// A body naming max_tokens twice (possibly under an escaped key) could be read differently
-// upstream, so only a single occurrence is trusted.
-function singleMaxTokens(text: string, value: unknown): number | undefined {
-  let occurrences = 0;
-  for (const [literal] of text.matchAll(JSON_STRING)) {
-    if (JSON.parse(literal) === 'max_tokens' && ++occurrences > 1) return undefined;
-  }
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-}
-
-export function inspectBody(body: Buffer): BodyVerdict {
-  const text = body.toString('utf8');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { ok: false, field: 'body' };
-  }
+function inspectParsed(parsed: unknown): BodyVerdict {
   if (!isRecord(parsed)) return { ok: false, field: 'body' };
+  if (tooDeep(parsed)) return { ok: false, field: 'nesting' };
   for (const field of ['mcp_servers', 'container']) {
     if (parsed[field] !== undefined) return { ok: false, field };
   }
@@ -75,5 +75,19 @@ export function inspectBody(body: Buffer): BodyVerdict {
   }
   const refused = refusedContent(parsed.messages, 'messages') ?? refusedContent(parsed.system, 'system');
   if (refused) return { ok: false, field: refused };
-  return { ok: true, maxTokens: singleMaxTokens(text, parsed.max_tokens), webSearch };
+  const maxTokens = parsed.max_tokens;
+  return {
+    ok: true,
+    body: Buffer.from(JSON.stringify(parsed)),
+    maxTokens: typeof maxTokens === 'number' && Number.isSafeInteger(maxTokens) && maxTokens > 0 ? maxTokens : undefined,
+    webSearch,
+  };
+}
+
+export function inspectBody(raw: Buffer): BodyVerdict {
+  try {
+    return inspectParsed(JSON.parse(UTF8.decode(raw)));
+  } catch {
+    return { ok: false, field: 'body' };
+  }
 }

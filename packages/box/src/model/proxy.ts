@@ -182,7 +182,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     const billable = req.method === 'POST' && target.split('?')[0] === '/v1/messages';
     if (billable && inFlight >= maxConcurrent) return reply(res, 429, CONCURRENCY_REACHED);
 
-    // Everything below holds a slot and possibly a reservation, released exactly once by settle().
+    // Everything below holds a slot and possibly a reservation, released exactly once.
     if (billable) inFlight++;
     let reservation = 0;
     let settled = false;
@@ -198,83 +198,77 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       reply(res, status, body);
     };
 
-    const day = utcDay(opts.now());
-    let total: number;
+    // A throw anywhere below must not leak the slot or the reservation.
     try {
-      total = await opts.usage.total(day);
-    } catch (err) {
-      release();
-      throw err;
-    }
-    if (total + reserved >= opts.dailyTokenCap) return refuse(429, CAP_REACHED);
-    // Reserved in the same tick as the check, so concurrent admissions see each other. The
-    // placeholder is replaced by the parsed value once the body has arrived.
-    const reserve = (tokens: number) => {
-      reserved += tokens - reservation;
-      reservation = tokens;
-    };
-    let body: Buffer | undefined;
-    let maxTokens = FALLBACK_MAX_TOKENS;
-    let webSearch = false;
-    const bodySize = () => body?.length ?? 0;
-    const unfinishedCost = (inputSeen: number) =>
-      (inputSeen || inputEstimate(bodySize())) + maxTokens + (webSearch ? WEB_SEARCH_FLOOR : 0);
-    if (billable) {
-      const declared = Number(req.headers['content-length']);
-      reserve(FALLBACK_MAX_TOKENS + (Number.isSafeInteger(declared) && declared > 0 ? inputEstimate(declared) : 0));
-    }
-    let key: string;
-    try {
-      key = (await opts.readKey()).trim();
-    } catch {
-      return refuse(503);
-    }
-    if (!key) return refuse(503);
+      const day = utcDay(opts.now());
+      const total = await opts.usage.total(day);
+      if (total + reserved >= opts.dailyTokenCap) return refuse(429, CAP_REACHED);
+      // Reserved in the same tick as the check, so concurrent admissions see each other. The
+      // placeholder is replaced by the parsed value once the body has arrived.
+      const reserve = (tokens: number) => {
+        reserved += tokens - reservation;
+        reservation = tokens;
+      };
+      let body: Buffer | undefined;
+      let maxTokens = FALLBACK_MAX_TOKENS;
+      let webSearch = false;
+      const bodySize = () => body?.length ?? 0;
+      const unfinishedCost = (inputSeen: number) =>
+        (inputSeen || inputEstimate(bodySize())) + maxTokens + (webSearch ? WEB_SEARCH_FLOOR : 0);
+      if (billable) {
+        const declared = Number(req.headers['content-length']);
+        reserve(FALLBACK_MAX_TOKENS + (Number.isSafeInteger(declared) && declared > 0 ? inputEstimate(declared) : 0));
+      }
+      let key: string;
+      try {
+        key = (await opts.readKey()).trim();
+      } catch {
+        return refuse(503);
+      }
+      if (!key) return refuse(503);
 
-    // The body is read whole (bounded) and checked before anything reaches upstream. A response cut
-    // short carries no final usage, so it is billed from the request: its max_tokens and, unless
-    // upstream already reported it, an input estimate from the body size.
-    if (req.method === 'POST') {
-      const read = await readBody(req, MAX_BODY);
-      if ('aborted' in read) {
+      // The body is read whole (bounded) and checked before anything reaches upstream. A response cut
+      // short carries no final usage, so it is billed from the request: its max_tokens and, unless
+      // upstream already reported it, an input estimate from the body size.
+      if (req.method === 'POST') {
+        const read = await readBody(req, MAX_BODY);
+        if ('aborted' in read) {
+          release();
+          return;
+        }
+        if ('tooLarge' in read) return refuse(413, TOO_LARGE);
+        const verdict = inspectBody(read.body);
+        if (!verdict.ok) return refuse(400, refusedField(verdict.field));
+        body = verdict.body;
+        maxTokens = verdict.maxTokens ?? FALLBACK_MAX_TOKENS;
+        webSearch = verdict.webSearch;
+        if (billable) reserve(unfinishedCost(0));
+      } else if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
+        return refuse(400);
+      }
+
+      if (res.destroyed) {
         release();
         return;
       }
-      if ('tooLarge' in read) return refuse(413, TOO_LARGE);
-      const verdict = inspectBody(read.body);
-      if (!verdict.ok) return refuse(400, refusedField(verdict.field));
-      body = read.body;
-      maxTokens = verdict.maxTokens ?? FALLBACK_MAX_TOKENS;
-      webSearch = verdict.webSearch;
-      if (billable) reserve(unfinishedCost(0));
-    } else if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
-      return refuse(400);
-    }
 
-    if (res.destroyed) {
-      release();
-      return;
-    }
+      let response: IncomingMessage | undefined;
+      let counter: TokenCounter | undefined;
+      let requestSent = false;
+      let requestClosed = false;
+      let responseClosed = false;
 
-    let response: IncomingMessage | undefined;
-    let counter: TokenCounter | undefined;
-    let requestSent = false;
-    let requestClosed = false;
-    let responseClosed = false;
+      const settle = () => {
+        if (!requestClosed || (response && !responseClosed)) return;
+        if (!release()) return;
+        const seen = counter?.result() ?? { total: 0, input: 0, final: false };
+        const status = response?.statusCode ?? 0;
+        const answered = response?.complete === true && (status < 200 || status >= 300);
+        if (!billable || seen.final || answered) record(day, seen.total);
+        else if (requestSent) record(day, unfinishedCost(seen.input));
+      };
 
-    const settle = () => {
-      if (!requestClosed || (response && !responseClosed)) return;
-      if (!release()) return;
-      const seen = counter?.result() ?? { total: 0, input: 0, final: false };
-      const status = response?.statusCode ?? 0;
-      const answered = response?.complete === true && (status < 200 || status >= 300);
-      if (!billable || seen.final || answered) record(day, seen.total);
-      else if (requestSent) record(day, unfinishedCost(seen.input));
-    };
-
-    let upstream: ReturnType<typeof send>;
-    try {
-      upstream = send(
+      const upstream = send(
         {
           protocol: opts.upstream.protocol,
           hostname: opts.upstream.hostname,
@@ -297,22 +291,22 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
           upstreamRes.pipe(res);
         },
       );
+      upstream.on('finish', () => {
+        requestSent = true;
+      });
+      upstream.on('error', () => reply(res, 502));
+      upstream.once('close', () => {
+        requestClosed = true;
+        settle();
+      });
+      res.on('close', () => {
+        if (!res.writableFinished) upstream.destroy();
+      });
+      upstream.end(body);
     } catch (err) {
       release();
       throw err;
     }
-    upstream.on('finish', () => {
-      requestSent = true;
-    });
-    upstream.on('error', () => reply(res, 502));
-    upstream.once('close', () => {
-      requestClosed = true;
-      settle();
-    });
-    res.on('close', () => {
-      if (!res.writableFinished) upstream.destroy();
-    });
-    upstream.end(body);
   }
 
   const server = createServer((req, res) => {

@@ -6,7 +6,7 @@ const inspect = (body: unknown) => inspectBody(Buffer.from(JSON.stringify(body))
 
 describe('inspectBody', () => {
   it('accepts a plain request and reads its max_tokens', () => {
-    expect(inspect(user('hello'))).toEqual({ ok: true, maxTokens: 10, webSearch: false });
+    expect(inspect(user('hello'))).toMatchObject({ ok: true, maxTokens: 10, webSearch: false });
   });
 
   it('accepts base64 and text sources', () => {
@@ -66,8 +66,8 @@ describe('inspectBody', () => {
       { name: 'Read', input_schema: { type: 'object', properties: { source: { type: 'url' } } } },
       { type: 'custom', name: 'x', input_schema: { type: 'object' } },
     ];
-    expect(inspect({ ...user('x'), tools })).toEqual({ ok: true, maxTokens: 10, webSearch: false });
-    expect(inspect({ ...user('x'), tools: [...tools, { type: 'web_search_20250305', name: 'web_search' }] })).toEqual({
+    expect(inspect({ ...user('x'), tools })).toMatchObject({ ok: true, maxTokens: 10, webSearch: false });
+    expect(inspect({ ...user('x'), tools: [...tools, { type: 'web_search_20250305', name: 'web_search' }] })).toMatchObject({
       ok: true,
       maxTokens: 10,
       webSearch: true,
@@ -82,6 +82,8 @@ describe('inspectBody', () => {
     'text_editor_20250728',
     'memory_20250818',
     'tool_search_tool_regex_20251119',
+    'web_search_fetch_20250101',
+    'web_search_',
     'something_new',
   ])('refuses the typed tool %s', (type) => {
     expect(inspect({ ...user('x'), tools: [{ name: 'a' }, { type, name: 't' }] })).toEqual({
@@ -100,10 +102,46 @@ describe('inspectBody', () => {
     expect(inspectBody(Buffer.from(''))).toEqual({ ok: false, field: 'body' });
   });
 
-  it('gives no max_tokens when it is missing, invalid or repeated, even under an escaped key', () => {
-    expect(inspectBody(Buffer.from('{"model":"m"}'))).toEqual({ ok: true, maxTokens: undefined, webSearch: false });
+  it('gives no max_tokens when it is missing or invalid', () => {
+    expect(inspectBody(Buffer.from('{"model":"m"}'))).toMatchObject({ ok: true, maxTokens: undefined, webSearch: false });
     expect(inspectBody(Buffer.from('{"max_tokens":-1}'))).toMatchObject({ maxTokens: undefined });
-    expect(inspectBody(Buffer.from('{"max_tokens":1,"max_tokens":2}'))).toMatchObject({ maxTokens: undefined });
-    expect(inspectBody(Buffer.from('{"max_tokens":1,"max\\u005ftokens":2}'))).toMatchObject({ maxTokens: undefined });
+  });
+
+  it('reads a repeated max_tokens as JSON does, and gives back the body it read', () => {
+    for (const text of ['{"max_tokens":1,"max_tokens":2}', '{"max_tokens":1,"max\\u005ftokens":2}']) {
+      const verdict = inspectBody(Buffer.from(text));
+      expect(verdict).toMatchObject({ ok: true, maxTokens: 2 });
+      expect(verdict.ok && verdict.body.toString()).toBe('{"max_tokens":2}');
+    }
+  });
+
+  it('gives back a body without the value a duplicate key hid', () => {
+    const text =
+      '{"max_tokens":1,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"https://x.test/a.png","type":"base64","media_type":"image/png","data":"AA"}}]}]}';
+    const verdict = inspectBody(Buffer.from(text));
+    expect(verdict.ok).toBe(true);
+    expect(verdict.ok && verdict.body.toString()).not.toContain('"type":"url"');
+  });
+
+  it('refuses a body that is not valid UTF-8', () => {
+    const body = Buffer.concat([Buffer.from('{"max_tokens":1,"x":"a'), Buffer.from([0xff]), Buffer.from('"}')]);
+    expect(inspectBody(body)).toEqual({ ok: false, field: 'body' });
+  });
+
+  // depth counts the top-level object as 1
+  const nested = (depth: number) =>
+    Buffer.from(`{"max_tokens":1,"messages":${'['.repeat(depth - 1)}${']'.repeat(depth - 1)}}`);
+
+  it('accepts nesting up to 64 deep and refuses deeper', () => {
+    expect(inspectBody(nested(63)).ok).toBe(true);
+    expect(inspectBody(nested(64)).ok).toBe(true);
+    expect(inspectBody(nested(65))).toEqual({ ok: false, field: 'nesting' });
+  });
+
+  it('refuses deep nesting outside messages too, without throwing', () => {
+    const deep = `{"max_tokens":1,"metadata":${'['.repeat(10_000)}${']'.repeat(10_000)}}`;
+    expect(inspectBody(Buffer.from(deep))).toEqual({ ok: false, field: 'nesting' });
+    const messages = `{"max_tokens":1,"messages":${'['.repeat(5000)}${']'.repeat(5000)}}`;
+    expect(inspectBody(Buffer.from(messages))).toEqual({ ok: false, field: 'nesting' });
   });
 });

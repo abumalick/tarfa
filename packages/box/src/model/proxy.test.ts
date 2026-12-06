@@ -522,19 +522,78 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 1));
   });
 
-  it('falls back to 64000 when max_tokens appears more than once', async () => {
-    const body = '{"max_tokens":1,"max_tokens":2}';
+  it.each([
+    ['repeated', '{"max_tokens":1,"max_tokens":2}'],
+    ['repeated under an escaped key', '{"max_tokens":1,"max\\u005ftokens":2}'],
+  ])('forwards and bills the max_tokens JSON reads when it is %s', async (_name, body) => {
     const port = await start({ dailyTokenCap: 1_000_000 });
     await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 64000));
+    expect(seen[0]!.body).toBe('{"max_tokens":2}');
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe('{"max_tokens":2}'.length + 2));
   });
 
-  it('falls back to 64000 when max_tokens is repeated under an escaped key', async () => {
-    const body = '{"max_tokens":1,"max\\u005ftokens":2}';
-    expect(Object.keys(JSON.parse(body))).toEqual(['max_tokens']);
+  it.each([
+    [
+      'a url source hidden behind a later base64 type',
+      '{"max_tokens":1,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"url","url":"https://x.test/a.png","type":"base64","media_type":"image/png","data":"AA"}}]}]}',
+      '"type":"url"',
+    ],
+    [
+      'a web_fetch tool hidden behind a later empty tools',
+      '{"max_tokens":1,"messages":[],"tools":[{"type":"web_fetch_20250910","name":"web_fetch"}],"tools":[]}',
+      'web_fetch',
+    ],
+  ])('forwards the body it checked, not %s', async (_name, body, refused) => {
     const port = await start({ dailyTokenCap: 1_000_000 });
-    await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 64000));
+    const reply = await send(port, { method: 'POST', path: '/v1/messages', body });
+    if (reply.status === 200) {
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.body).not.toContain(refused);
+      expect(seen[0]!.headers['content-length']).toBe(String(Buffer.byteLength(seen[0]!.body)));
+    } else {
+      expect(reply.status).toBe(400);
+      expect(arrived).toBe(0);
+    }
+  });
+
+  it('refuses a body that is not valid UTF-8 and forwards nothing', async () => {
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    const body = Buffer.concat([Buffer.from('{"max_tokens":1,"x":"a'), Buffer.from([0xff, 0xfe]), Buffer.from('"}')]);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+    expect(status).toBe(400);
+    expect(arrived).toBe(0);
+  });
+
+  it('refuses a deeply nested body with 400 and keeps its slot free', async () => {
+    const port = await start({ dailyTokenCap: 1_000_000, maxConcurrent: 1 });
+    const deep = `{"max_tokens":1,"messages":${'['.repeat(5000)}${']'.repeat(5000)}}`;
+    for (let i = 0; i < 3; i++) {
+      const reply = await send(port, { method: 'POST', path: '/v1/messages', body: deep });
+      expect(reply.status).toBe(400);
+      expect(reply.body).toContain('invalid_request_error');
+    }
+    expect(arrived).toBe(0);
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+  });
+
+  it('releases the slot whatever throws while handling a request', async () => {
+    let calls = 0;
+    const port = await start({
+      maxConcurrent: 1,
+      now: () => {
+        if (calls++ === 0) throw new Error('clock gone');
+        return new Date('2026-12-06T23:59:00Z');
+      },
+    });
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(500);
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
   });
 
   it('reserves at admission, before the body arrives, so a concurrent request is refused at the cap', async () => {
