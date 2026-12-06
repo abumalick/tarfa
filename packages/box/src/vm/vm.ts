@@ -8,6 +8,11 @@ export const PROXIES_UNIT = 'tarfa-box-proxies';
 export const VM_UNIT = 'tarfa-box-vm';
 export const BASE_IMAGE_URL =
   'https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img';
+// Sysbox CE, the boxes' container runtime (image/sysbox.md). The host downloads it, so the VM's
+// egress never needs GitHub; bump the version and its SHA-256 together.
+export const SYSBOX_VERSION = '0.7.2';
+export const SYSBOX_DEB_URL = `https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}/sysbox-ce_${SYSBOX_VERSION}.linux_amd64.deb`;
+export const SYSBOX_DEB_SHA256 = '50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9';
 const DISK_SIZE = '80G';
 const PROXIES_MEMORY_MAX = '1G';
 // Every guest connection through a guestfwd forks a host nc: bound them below the user slice's limit.
@@ -137,6 +142,42 @@ async function ensureBaseImage(shell: Shell, paths: BoxPaths): Promise<void> {
     throw new Error(`${name}: refusing the base image: ${refusal}`);
   }
   await must(shell, 'mv', [part, paths.baseImage]);
+}
+
+async function ensureSysbox(shell: Shell, target: GuestTarget): Promise<void> {
+  // A failed postinst leaves the package half-configured with its version set: check the status too.
+  const installed = await guestExec(shell, target, "dpkg-query -W -f='${Status} ${Version}' sysbox-ce", undefined, 30_000);
+  if (installed.code === 0 && installed.stdout.toString().trim() === `install ok installed ${SYSBOX_VERSION}.linux`) return;
+  const deb = join(target.paths.stateDir, SYSBOX_DEB_URL.slice(SYSBOX_DEB_URL.lastIndexOf('/') + 1));
+  if (!(await exists(shell, deb))) {
+    const part = `${deb}.part`;
+    await must(shell, 'curl',
+      ['-fsSL', ...HTTPS_ONLY, '--max-time', String(DOWNLOAD_TIMEOUT_SEC), '-o', part, SYSBOX_DEB_URL],
+      { timeoutMs: (DOWNLOAD_TIMEOUT_SEC + 30) * 1000 },
+    );
+    const actual = (await must(shell, 'sha256sum', [part])).stdout.toString().split(/\s+/)[0];
+    if (actual !== SYSBOX_DEB_SHA256) {
+      await shell.run('rm', ['-f', part]);
+      throw new Error(`Sysbox ${SYSBOX_VERSION}: SHA256 mismatch (expected ${SYSBOX_DEB_SHA256}, got ${actual})`);
+    }
+    await must(shell, 'mv', [part, deb]);
+  }
+  const bytes = (await must(shell, 'cat', [deb])).stdout;
+  // Its dependencies come from the Ubuntu archive through apt's proxy. The installer restarts Docker
+  // and refuses while any container exists, so an existing VM needs its boxes removed first.
+  const install = [
+    'set -e',
+    'f=$(mktemp --suffix=.deb)',
+    'trap \'rm -f "$f"\' EXIT',
+    'cat >"$f"',
+    'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$f"',
+    "sudo docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc",
+  ].join('\n');
+  const result = await guestExec(shell, target, install, bytes);
+  if (result.code !== 0) {
+    const output = `${result.stdout.toString()}${result.stderr}`.trim().split('\n').slice(-12).join('\n');
+    throw new Error(`Sysbox install failed (exit ${result.code}):\n${output}`);
+  }
 }
 
 async function ensureKey(shell: Shell, paths: BoxPaths): Promise<string> {
@@ -291,6 +332,7 @@ export async function vmUp(shell: Shell, paths: BoxPaths, cfg: VmUpConfig): Prom
   if (init.code !== 0 && init.code !== 2) {
     throw new Error(`cloud-init failed (exit ${init.code}): ${init.stdout.toString().trim()} ${init.stderr.trim()}`);
   }
+  await ensureSysbox(shell, target);
 }
 
 export async function vmDown(shell: Shell, target?: GuestTarget): Promise<void> {

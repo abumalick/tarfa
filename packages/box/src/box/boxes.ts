@@ -55,7 +55,7 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
     cpus: opts.cpus ?? BOX_DEFAULTS.cpus,
     pids: opts.pids ?? BOX_DEFAULTS.pids,
     image: BOX_IMAGE,
-    runtime: opts.runtime ?? 'privileged',
+    runtime: opts.runtime ?? BOX_DEFAULTS.runtime,
   });
   const names = (await mustGuest(shell, target, 'docker ps', sudo(['docker', 'ps', '-a', '--format', '{{.Names}}']))).stdout.toString().split('\n');
   if (names.includes(`box-${opts.name}`)) throw new Error(`box ${opts.name} already exists`);

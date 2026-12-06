@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
 import { NodeShell } from '../infrastructure/node-shell';
 import { boxPaths, guestExec, type GuestTarget } from '../vm/vm';
-import { boxExecFor, createBox, listBoxes, removeBox, type BoxExec } from './boxes';
+import { boxExecFor, createBox, listBoxes, removeBox, type BoxExec, type CreateBoxOptions } from './boxes';
 import { BOX_IMAGE } from './container-args';
 
 // Two real boxes in the real VM: each runs its own Postgres and nginx on the same ports, and a
@@ -15,6 +15,8 @@ const live = process.env.TARFA_BOX_LIVE === '1';
 const shell = new NodeShell();
 const NAMES = ['lt-a', 'lt-b'] as const;
 const TEST_MEM_MIB = 1536;
+const runtime = process.env.TARFA_BOX_RUNTIME as CreateBoxOptions['runtime'];
+if (runtime !== undefined && runtime !== 'privileged' && runtime !== 'sysbox') throw new Error(`TARFA_BOX_RUNTIME: ${runtime}`);
 let target: GuestTarget;
 const boxes: Record<string, BoxExec> = {};
 
@@ -60,7 +62,7 @@ describe.skipIf(!live)('boxes (live)', () => {
     }
     await removeTestBoxes();
     for (const name of NAMES) {
-      await createBox(shell, target, { name, memMiB: TEST_MEM_MIB });
+      await createBox(shell, target, { name, memMiB: TEST_MEM_MIB, runtime });
       boxes[name] = boxExecFor(shell, target, name);
     }
     for (const name of NAMES) {

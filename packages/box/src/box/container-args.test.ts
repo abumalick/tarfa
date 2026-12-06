@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
 
-const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE, runtime: 'privileged' };
+const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE };
 
 function flag(args: readonly string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -33,8 +33,8 @@ describe('containerArgs', () => {
     expect(args.at(-1)).toBe(BOX_IMAGE);
   });
 
-  it('defaults to 2048 MiB, 2 CPUs and 4096 pids', () => {
-    expect(BOX_DEFAULTS).toEqual({ memMiB: 2048, cpus: 2, pids: 4096 });
+  it('defaults to 2048 MiB, 2 CPUs, 4096 pids and Sysbox', () => {
+    expect(BOX_DEFAULTS).toEqual({ memMiB: 2048, cpus: 2, pids: 4096, runtime: 'sysbox' });
     const args = containerArgs(spec);
     expect(flag(args, '--memory')).toBe('2048m');
     expect(flag(args, '--cpus')).toBe('2');
@@ -61,11 +61,12 @@ describe('containerArgs', () => {
     for (const arg of containerArgs(spec)) expect(arg).not.toContain('sk-ant-');
   });
 
-  it('is privileged by default and uses sysbox-runc instead when asked', () => {
-    expect(containerArgs(spec)).toContain('--privileged');
-    const sysbox = containerArgs({ ...spec, runtime: 'sysbox' });
-    expect(sysbox).not.toContain('--privileged');
-    expect(flag(sysbox, '--runtime')).toBe('sysbox-runc');
+  it('runs under sysbox-runc by default and is privileged only when asked', () => {
+    expect(containerArgs(spec)).not.toContain('--privileged');
+    expect(flag(containerArgs(spec), '--runtime')).toBe('sysbox-runc');
+    const privileged = containerArgs({ ...spec, runtime: 'privileged' });
+    expect(privileged).toContain('--privileged');
+    expect(privileged).not.toContain('--runtime');
   });
 
   it('never pulls the image', () => {

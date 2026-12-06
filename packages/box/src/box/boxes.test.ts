@@ -52,6 +52,8 @@ describe('createBox', () => {
     expect(argv.slice(0, 3)).toEqual(['docker', 'run', '-d']);
     expect(argv).toContain('2048m');
     expect(argv).toContain('box-feat-1');
+    expect(argv[argv.indexOf('--runtime') + 1]).toBe('sysbox-runc');
+    expect(argv).not.toContain('--privileged');
   });
 
   it('fails when docker cannot be asked, rather than taking the box as absent', async () => {

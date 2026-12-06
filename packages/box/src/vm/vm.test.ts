@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Shell, ShellResult } from '../ports/shell';
 import { DEFAULT_VM_RESOURCES } from './qemu-args';
-import { boxPaths, vmDown, vmStatus, vmUp, type VmUpConfig } from './vm';
+import { boxPaths, SYSBOX_DEB_SHA256, SYSBOX_DEB_URL, SYSBOX_VERSION, vmDown, vmStatus, vmUp, type VmUpConfig } from './vm';
 
 type Call = { cmd: string; args: readonly string[]; input?: Buffer };
 type Responder = (call: Call) => Partial<ShellResult> | undefined;
@@ -50,6 +50,7 @@ class FakeShell implements Shell {
   }
 
   private defaultOut(c: Call): string | undefined {
+    if (c.cmd === 'ssh' && c.args.at(-1)?.startsWith('dpkg-query')) return `install ok installed ${SYSBOX_VERSION}.linux`;
     if (c.cmd === 'qemu-img' && c.args[0] === 'info') return '{"format": "qcow2", "virtual-size": 3758096384}';
     if (c.cmd === 'curl' && c.args.at(-1)?.endsWith('SHA256SUMS')) return `${'b'.repeat(64)} *other.img\n${HASH} *${IMAGE}\n`;
     if (c.cmd === 'sha256sum') return `${HASH}  ${c.args[0]}\n`;
@@ -335,6 +336,67 @@ describe('vmUp', () => {
     const shell = readyShell();
     await vmUp(shell, paths, cfg);
     expect(shell.index((c) => c.cmd === 'chmod' && c.args.join(' ') === `700 ${paths.stateDir}`)).toBeGreaterThanOrEqual(0);
+  });
+
+  describe('Sysbox', () => {
+    const deb = `${paths.stateDir}/sysbox-ce_${SYSBOX_VERSION}.linux_amd64.deb`;
+    const DEB_BYTES = Buffer.from('deb bytes');
+    const isProbe = (c: Call) => c.cmd === 'ssh' && c.args.at(-1)!.startsWith('dpkg-query');
+    const isInstall = (c: Call) => c.cmd === 'ssh' && c.args.at(-1)!.includes('apt-get install');
+    const missing: Responder = (c) => {
+      if (isProbe(c)) return { code: 1 };
+      if (c.cmd === 'sha256sum') return { stdout: Buffer.from(`${SYSBOX_DEB_SHA256}  ${c.args[0]}\n`) };
+      if (c.cmd === 'cat' && c.args[0] === deb) return { stdout: DEB_BYTES };
+      return undefined;
+    };
+
+    it('leaves an installed Sysbox of the pinned version alone', async () => {
+      const shell = readyShell();
+      await vmUp(shell, paths, cfg);
+      expect(shell.index(isProbe)).toBeGreaterThan(shell.index((c) => c.cmd === 'ssh' && c.args.at(-1) === 'cloud-init status --wait'));
+      expect(shell.index((c) => c.cmd === 'curl' && c.args.includes(SYSBOX_DEB_URL))).toBe(-1);
+      expect(shell.index(isInstall)).toBe(-1);
+    });
+
+    it('downloads the pinned .deb on the host, checks its SHA256 and installs it in the guest', async () => {
+      const shell = readyShell(missing);
+      await vmUp(shell, paths, cfg);
+      const download = shell.calls.find((c) => c.cmd === 'curl' && c.args.includes(SYSBOX_DEB_URL))!;
+      expect(download.args).toEqual(expect.arrayContaining(['--proto', '=https', '-o', `${deb}.part`]));
+      expect(shell.index((c) => c.cmd === 'mv' && c.args.join(' ') === `${deb}.part ${deb}`)).toBeGreaterThan(
+        shell.index((c) => c.cmd === 'sha256sum' && c.args[0] === `${deb}.part`),
+      );
+      const install = shell.calls.find(isInstall)!;
+      expect(install.input).toEqual(DEB_BYTES);
+      expect(install.args.at(-1)).toContain('sysbox-runc');
+    });
+
+    it('installs again over a half-configured package', async () => {
+      const shell = readyShell((c) => (isProbe(c) ? { stdout: Buffer.from(`install ok half-configured ${SYSBOX_VERSION}.linux`) } : missing(c)));
+      await vmUp(shell, paths, cfg);
+      expect(shell.index(isInstall)).toBeGreaterThanOrEqual(0);
+    });
+
+    it('installs from the cached .deb without downloading it again', async () => {
+      const shell = readyShell(missing);
+      shell.present.add(deb);
+      await vmUp(shell, paths, cfg);
+      expect(shell.index((c) => c.cmd === 'curl' && c.args.includes(SYSBOX_DEB_URL))).toBe(-1);
+      expect(shell.index(isInstall)).toBeGreaterThanOrEqual(0);
+    });
+
+    it('refuses a .deb whose SHA256 does not match and never keeps or installs it', async () => {
+      const shell = readyShell((c) => (c.cmd === 'sha256sum' ? { stdout: Buffer.from(`${'0'.repeat(64)}  x\n`) } : missing(c)));
+      await expect(vmUp(shell, paths, cfg)).rejects.toThrow(/Sysbox .*SHA256 mismatch/);
+      expect(shell.index((c) => c.cmd === 'rm' && c.args.includes(`${deb}.part`))).toBeGreaterThanOrEqual(0);
+      expect(shell.index((c) => c.cmd === 'mv')).toBe(-1);
+      expect(shell.index(isInstall)).toBe(-1);
+    });
+
+    it('fails clearly when the install fails', async () => {
+      const shell = readyShell((c) => (isInstall(c) ? { code: 100, stderr: 'E: broken' } : missing(c)));
+      await expect(vmUp(shell, paths, cfg)).rejects.toThrow('Sysbox install failed (exit 100):\nE: broken');
+    });
   });
 });
 

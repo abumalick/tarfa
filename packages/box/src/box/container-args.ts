@@ -2,7 +2,7 @@ import { EGRESS_GUEST_ADDRESS, MODEL_GUEST_ADDRESS } from '../vm/qemu-args';
 import { parseBoxName } from './name';
 
 export const BOX_IMAGE = 'tarfa-box-agent';
-export const BOX_DEFAULTS = { memMiB: 2048, cpus: 2, pids: 4096 } as const;
+export const BOX_DEFAULTS = { memMiB: 2048, cpus: 2, pids: 4096, runtime: 'sysbox' } as const;
 
 export const BOX_PROXY = `http://${EGRESS_GUEST_ADDRESS}`;
 export const MODEL_HOST = MODEL_GUEST_ADDRESS.split(':')[0]!;
