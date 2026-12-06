@@ -30,12 +30,18 @@ async function inBox(name: string, cmd: string, timeoutMs = 60_000): Promise<{ c
   return { code: r.code, out: `${r.stdout.toString()}${r.stderr}`.trim() };
 }
 
-/** OOM kills counted in the box's own cgroup, its nested containers included. */
-async function oomKills(name: string): Promise<number> {
-  const events = await inBox(name, 'cat /sys/fs/cgroup/memory.events');
-  const kills = /^oom_kill (\d+)$/m.exec(events.out)?.[1];
-  if (events.code !== 0 || kills === undefined) throw new Error(`memory.events in ${name}: ${events.out}`);
-  return Number(kills);
+/**
+ * The box's OOM counters. `oomKill` (memory.events) counts kills anywhere below the box, whatever
+ * fired them; `oom` comes from memory.events.local, so it rises only when the box's own memory.max
+ * was hit, not a nested container's limit.
+ */
+async function oomCounters(name: string): Promise<{ oom: number; oomKill: number }> {
+  const events = await inBox(name, 'cat /sys/fs/cgroup/memory.events; echo ---; cat /sys/fs/cgroup/memory.events.local');
+  const [hierarchical = '', local = ''] = events.out.split('---');
+  const oomKill = /^oom_kill (\d+)$/m.exec(hierarchical)?.[1];
+  const oom = /^oom (\d+)$/m.exec(local)?.[1];
+  if (events.code !== 0 || oomKill === undefined || oom === undefined) throw new Error(`memory.events in ${name}: ${events.out}`);
+  return { oom: Number(oom), oomKill: Number(oomKill) };
 }
 
 async function removeTestBoxes(): Promise<void> {
@@ -93,11 +99,14 @@ describe.skipIf(!live)('boxes (live)', () => {
   }, 40 * 60_000);
 
   it("kills a memory bomb at box A's own cap while both databases keep answering", async () => {
-    const before = { a: await oomKills('lt-a'), b: await oomKills('lt-b') };
+    const before = { a: await oomCounters('lt-a'), b: await oomCounters('lt-b') };
     const bomb = await inBox('lt-a', 'docker run --rm alpine tail /dev/zero; echo "exit=$?"', 10 * 60_000);
     expect(bomb.out).toMatch(/^exit=137$/m);
-    expect(await oomKills('lt-a'), "the OOM kill happened in box A's own cgroup").toBeGreaterThan(before.a);
-    expect(await oomKills('lt-b')).toBe(before.b);
+    const after = { a: await oomCounters('lt-a'), b: await oomCounters('lt-b') };
+    console.log(`oom counters before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
+    expect(after.a.oom, "box A's own memory cap fired").toBeGreaterThan(before.a.oom);
+    expect(after.a.oomKill, "the kill happened inside box A").toBeGreaterThan(before.a.oomKill);
+    expect(after.b).toEqual(before.b);
     for (const name of NAMES) {
       const ready = await inBox(name, 'docker exec pg pg_isready -h 127.0.0.1');
       expect(ready.code, `pg_isready in ${name} after the bomb: ${ready.out}`).toBe(0);
