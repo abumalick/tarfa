@@ -8,6 +8,7 @@ import {
 } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import { inspectBody } from './body-policy';
 import { TokenCounter, type UsageStore } from './usage';
 
 export interface ModelProxyOptions {
@@ -36,34 +37,49 @@ const CONCURRENCY_REACHED = JSON.stringify({
 });
 
 const MAX_CONCURRENT = 4;
-const MAX_TEED_BODY = 10 * 1024 * 1024;
+const MAX_BODY = 10 * 1024 * 1024;
+const WEB_SEARCH_FLOOR = 64_000;
 const FALLBACK_MAX_TOKENS = 64_000;
 
-const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
+const TOO_LARGE = JSON.stringify({
+  type: 'error',
+  error: { type: 'request_too_large', message: 'tarfa-box request body over 10 MB' },
+});
 
-// A body naming max_tokens twice (possibly under an escaped key) could be read differently
-// upstream, so only a single occurrence is trusted.
-function parseMaxTokens(body: Buffer): number | undefined {
-  const text = body.toString('utf8');
-  let value: unknown;
-  try {
-    value = (JSON.parse(text) as { max_tokens?: unknown }).max_tokens;
-  } catch {
-    return undefined;
-  }
-  let occurrences = 0;
-  for (const [literal] of text.matchAll(JSON_STRING)) {
-    if (JSON.parse(literal) === 'max_tokens' && ++occurrences > 1) return undefined;
-  }
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+function refusedField(field: string): string {
+  return JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `tarfa-box refuses ${field}` } });
 }
 
-// Pessimistic: no tokenizer averages fewer than two bytes of request JSON per input token.
+// Pessimistic: a byte-level upper bound, since no input token is shorter than one byte.
 function inputEstimate(bytes: number): number {
-  return Math.ceil(bytes / 2);
+  return bytes;
 }
 
-const FORWARDED_REQUEST_HEADERS = ['anthropic-version', 'anthropic-beta', 'content-type', 'accept', 'content-length'];
+type BodyRead = { body: Buffer } | { tooLarge: true } | { aborted: true };
+
+function readBody(req: IncomingMessage, limit: number): Promise<BodyRead> {
+  return new Promise((resolve) => {
+    if (req.destroyed) return resolve({ aborted: true });
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > limit) return resolve({ tooLarge: true });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        req.off('data', onData);
+        req.pause();
+        resolve({ tooLarge: true });
+      } else chunks.push(chunk);
+    };
+    req.on('data', onData);
+    req.once('end', () => resolve({ body: Buffer.concat(chunks) }));
+    req.once('close', () => resolve({ aborted: true }));
+    req.once('error', () => resolve({ aborted: true }));
+  });
+}
+
+const FORWARDED_REQUEST_HEADERS = ['anthropic-version', 'anthropic-beta', 'content-type', 'accept'];
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -95,8 +111,14 @@ function allowedTarget(method: string | undefined, url: string | undefined): str
   return url;
 }
 
-function upstreamRequestHeaders(req: IncomingMessage, upstream: URL, key: string): OutgoingHttpHeaders {
+function upstreamRequestHeaders(
+  req: IncomingMessage,
+  upstream: URL,
+  key: string,
+  body: Buffer | undefined,
+): OutgoingHttpHeaders {
   const out: OutgoingHttpHeaders = {};
+  if (body) out['content-length'] = body.length;
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = req.headers[name];
     if (value !== undefined) out[name] = value;
@@ -191,6 +213,12 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       reserved += tokens - reservation;
       reservation = tokens;
     };
+    let body: Buffer | undefined;
+    let maxTokens = FALLBACK_MAX_TOKENS;
+    let webSearch = false;
+    const bodySize = () => body?.length ?? 0;
+    const unfinishedCost = (inputSeen: number) =>
+      (inputSeen || inputEstimate(bodySize())) + maxTokens + (webSearch ? WEB_SEARCH_FLOOR : 0);
     if (billable) {
       const declared = Number(req.headers['content-length']);
       reserve(FALLBACK_MAX_TOKENS + (Number.isSafeInteger(declared) && declared > 0 ? inputEstimate(declared) : 0));
@@ -202,29 +230,30 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       return refuse(503);
     }
     if (!key) return refuse(503);
+
+    // The body is read whole (bounded) and checked before anything reaches upstream. A response cut
+    // short carries no final usage, so it is billed from the request: its max_tokens and, unless
+    // upstream already reported it, an input estimate from the body size.
+    if (req.method === 'POST') {
+      const read = await readBody(req, MAX_BODY);
+      if ('aborted' in read) {
+        release();
+        return;
+      }
+      if ('tooLarge' in read) return refuse(413, TOO_LARGE);
+      const verdict = inspectBody(read.body);
+      if (!verdict.ok) return refuse(400, refusedField(verdict.field));
+      body = read.body;
+      maxTokens = verdict.maxTokens ?? FALLBACK_MAX_TOKENS;
+      webSearch = verdict.webSearch;
+      if (billable) reserve(unfinishedCost(0));
+    } else if (req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0) {
+      return refuse(400);
+    }
+
     if (res.destroyed) {
       release();
       return;
-    }
-
-    // A response cut short carries no final usage, so it is billed from the request: its max_tokens
-    // and, unless upstream already reported it, an input estimate from the body size. The body is
-    // teed (bounded) while it is forwarded; its full size is counted past the bound.
-    let teed: Buffer[] | undefined = billable ? [] : undefined;
-    let bodySize = 0;
-    let maxTokens = FALLBACK_MAX_TOKENS;
-    if (billable) {
-      req.on('data', (chunk: Buffer) => {
-        bodySize += chunk.length;
-        if (!teed) return;
-        if (bodySize > MAX_TEED_BODY) teed = undefined;
-        else teed.push(chunk);
-      });
-      req.on('end', () => {
-        if (teed) maxTokens = parseMaxTokens(Buffer.concat(teed)) ?? FALLBACK_MAX_TOKENS;
-        teed = undefined;
-        if (!settled) reserve(maxTokens + inputEstimate(bodySize));
-      });
     }
 
     let response: IncomingMessage | undefined;
@@ -240,7 +269,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       const status = response?.statusCode ?? 0;
       const answered = response?.complete === true && (status < 200 || status >= 300);
       if (!billable || seen.final || answered) record(day, seen.total);
-      else if (requestSent) record(day, (seen.input || inputEstimate(bodySize)) + maxTokens);
+      else if (requestSent) record(day, unfinishedCost(seen.input));
     };
 
     let upstream: ReturnType<typeof send>;
@@ -252,7 +281,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
           port: opts.upstream.port || undefined,
           method: req.method,
           path: target,
-          headers: upstreamRequestHeaders(req, opts.upstream, key),
+          headers: upstreamRequestHeaders(req, opts.upstream, key, body),
         },
         (upstreamRes) => {
           response = upstreamRes;
@@ -283,7 +312,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     res.on('close', () => {
       if (!res.writableFinished) upstream.destroy();
     });
-    req.pipe(upstream);
+    upstream.end(body);
   }
 
   const server = createServer((req, res) => {

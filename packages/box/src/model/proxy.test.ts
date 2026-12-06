@@ -413,7 +413,7 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     req.destroy();
     await upstreamClosed;
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(300 + Math.ceil(30 / 2)));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(300 + 30));
   });
 
   it('bills a pessimistic max_tokens when the request body names none', async () => {
@@ -427,7 +427,7 @@ describe('model proxy', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     req.destroy();
     await upstreamClosed;
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(64000 + Math.ceil(13 / 2)));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(64000 + 13));
   });
 
   it('bills the real usage, not max_tokens, of a complete stream', async () => {
@@ -519,21 +519,14 @@ describe('model proxy', () => {
     const body = JSON.stringify({ model: 'm', max_tokens: 1, messages: [{ role: 'user', content: 'x'.repeat(200_000) }] });
     const port = await start({ dailyTokenCap: 10_000_000 });
     await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 1));
-  });
-
-  it('bills the full body size of a body over the tee limit, with the fallback max_tokens', async () => {
-    const body = JSON.stringify({ max_tokens: 1, pad: 'x'.repeat(11 * 1024 * 1024) });
-    const port = await start({ dailyTokenCap: 100_000_000 });
-    await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 1));
   });
 
   it('falls back to 64000 when max_tokens appears more than once', async () => {
     const body = '{"max_tokens":1,"max_tokens":2}';
     const port = await start({ dailyTokenCap: 1_000_000 });
     await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 64000));
   });
 
   it('falls back to 64000 when max_tokens is repeated under an escaped key', async () => {
@@ -541,40 +534,48 @@ describe('model proxy', () => {
     expect(Object.keys(JSON.parse(body))).toEqual(['max_tokens']);
     const port = await start({ dailyTokenCap: 1_000_000 });
     await abortAfterBody(port, body);
-    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(Math.ceil(body.length / 2) + 64000));
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 64000));
   });
 
   it('reserves at admission, before the body arrives, so a concurrent request is refused at the cap', async () => {
     const held: ServerResponse[] = [];
     handle = (_req, res) => held.push(res);
     await usage.add('2026-12-06', 40_000);
-    const port = await start({ dailyTokenCap: 100_000 });
+    const readKey = vi.fn(async () => KEY);
+    const port = await start({ dailyTokenCap: 100_000, readKey });
     const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
     first.on('error', () => undefined);
     first.write('{"max_tokens":');
-    await vi.waitFor(() => expect(arrived).toBe(1));
+    await vi.waitFor(() => expect(readKey).toHaveBeenCalledTimes(1));
     const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
     expect(second.status).toBe(429);
     expect(second.body).toBe(CAP_BODY);
     first.destroy();
   });
 
-  it('reserves the full size of a body over the tee limit', async () => {
-    const held: ServerResponse[] = [];
-    handle = (_req, res) => held.push(res);
-    const pad = 'x'.repeat(11 * 1024 * 1024);
-    const size = Buffer.byteLength(`{"max_tokens":1,"pad":"${pad}"}`);
-    const port = await start({ dailyTokenCap: 64000 + Math.ceil(size / 2) });
-    // Chunked, with no content-length: only the body's own size can raise the reservation.
+  it('releases the slot when the client leaves while the proxy is still admitting it', async () => {
+    let clientGone!: () => void;
+    const gone = new Promise<void>((resolve) => (clientGone = resolve));
+    let calls = 0;
+    const readKey = async () => {
+      if (calls++ === 0) {
+        await gone;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return KEY;
+    };
+    const port = await start({ readKey, maxConcurrent: 1 });
     const first = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false });
     first.on('error', () => undefined);
-    first.write('{"max_tokens":1,"pad":"');
-    first.write(pad);
-    first.end('"}');
-    await vi.waitFor(() => expect(held).toHaveLength(1), { timeout: 5000 });
-    const second = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
-    expect(second.status).toBe(429);
+    first.on('close', () => clientGone());
+    first.end('{"max_tokens":1}');
+    await new Promise((r) => setTimeout(r, 20));
     first.destroy();
+    await gone;
+    await vi.waitFor(async () =>
+      expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200),
+    );
+    expect(arrived).toBe(1);
   });
 
   it('releases the slot when sending upstream throws synchronously', async () => {
@@ -583,6 +584,121 @@ describe('model proxy', () => {
       const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' });
       expect(reply.status).toBe(500);
     }
+  });
+
+  const image = (source: unknown) => ({
+    model: 'm',
+    max_tokens: 10,
+    messages: [{ role: 'user', content: [{ type: 'image', source }] }],
+  });
+
+  it.each([
+    ['a url image source', '/v1/messages', image({ type: 'url', url: 'https://x.test/a.png' }), 'source.type'],
+    [
+      'a file document source',
+      '/v1/messages',
+      { max_tokens: 1, messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'file', file_id: 'f' } }] }] },
+      'source.type',
+    ],
+    [
+      'a url nested in a tool_result',
+      '/v1/messages',
+      {
+        max_tokens: 1,
+        messages: [
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: [{ type: 'image', source: { type: 'url', url: 'https://x.test' } }] }] },
+        ],
+      },
+      'source.type',
+    ],
+    ['mcp_servers', '/v1/messages', { max_tokens: 1, messages: [], mcp_servers: [{ type: 'url', url: 'https://x.test' }] }, 'mcp_servers'],
+    ['a web_fetch tool', '/v1/messages', { max_tokens: 1, messages: [], tools: [{ type: 'web_fetch_20250910', name: 'web_fetch' }] }, 'tools[0].type'],
+    [
+      'a code_execution tool',
+      '/v1/messages',
+      { max_tokens: 1, messages: [], tools: [{ type: 'code_execution_20250825', name: 'code_execution' }] },
+      'tools[0].type',
+    ],
+    ['a url source in count_tokens', '/v1/messages/count_tokens', image({ type: 'url', url: 'https://x.test' }), 'source.type'],
+  ])('refuses %s with 400 and forwards nothing', async (_name, path, body, field) => {
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    const reply = await send(port, { method: 'POST', path, body: JSON.stringify(body) });
+    expect(reply.status).toBe(400);
+    const error = JSON.parse(reply.body) as { type: string; error: { type: string; message: string } };
+    expect(error.type).toBe('error');
+    expect(error.error.type).toBe('invalid_request_error');
+    expect(error.error.message).toContain(field);
+    expect(arrived).toBe(0);
+    expect(usage.days.size).toBe(0);
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+  });
+
+  it('refuses a body that is not JSON with 400', async () => {
+    const port = await start();
+    const reply = await send(port, { method: 'POST', path: '/v1/messages', body: '{nope' });
+    expect(reply.status).toBe(400);
+    expect(reply.body).toContain('invalid_request_error');
+    expect(arrived).toBe(0);
+  });
+
+  it('refuses a GET that carries a body', async () => {
+    const port = await start();
+    for (const framing of ['Content-Length: 2', 'Transfer-Encoding: chunked']) {
+      const body = framing.startsWith('Content') ? '{}' : '2\r\n{}\r\n0\r\n\r\n';
+      const response = await rawRequest(
+        port,
+        `GET /v1/models HTTP/1.1\r\nHost: x\r\n${framing}\r\nConnection: close\r\n\r\n${body}`,
+      );
+      expect(response, framing).toMatch(/^HTTP\/1\.1 400 /);
+    }
+    expect(arrived).toBe(0);
+  });
+
+  it.each([
+    ['with a content-length', false],
+    ['chunked', true],
+  ])('refuses a body over 10 MB with 413 and forwards nothing (%s)', async (_name, chunked) => {
+    const body = JSON.stringify({ max_tokens: 1, pad: 'x'.repeat(11 * 1024 * 1024) });
+    const port = await start({ dailyTokenCap: 100_000_000, maxConcurrent: 1 });
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      if (chunked) {
+        req.write(body.slice(0, 1000));
+        req.end(body.slice(1000));
+      } else {
+        req.end(body);
+      }
+    }).catch(() => 'reset');
+    expect(status).toBe(413);
+    expect(arrived).toBe(0);
+    expect(usage.days.size).toBe(0);
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body: '{"max_tokens":1}' })).status).toBe(200);
+  });
+
+  it('forwards a client tool and a web_search tool', async () => {
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    const body = JSON.stringify({
+      max_tokens: 1,
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [
+        { name: 'Read', input_schema: { type: 'object' } },
+        { type: 'web_search_20250305', name: 'web_search' },
+      ],
+    });
+    expect((await send(port, { method: 'POST', path: '/v1/messages', body })).status).toBe(200);
+    expect(seen[0]!.body).toBe(body);
+    expect(seen[0]!.headers['content-length']).toBe(String(Buffer.byteLength(body)));
+  });
+
+  it('bills an extra 64000 for an unfinished response of a request with web search', async () => {
+    const body = JSON.stringify({ max_tokens: 5, messages: [], tools: [{ type: 'web_search_20250305', name: 'web_search' }] });
+    const port = await start({ dailyTokenCap: 1_000_000 });
+    await abortAfterBody(port, body);
+    await vi.waitFor(() => expect(usage.days.get('2026-12-06')).toBe(body.length + 5 + 64000));
   });
 
   it('answers 500 without detail when the usage store fails', async () => {
