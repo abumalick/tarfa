@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, posix } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { shq, type BoxExec } from '../box/boxes';
 import { parseBoxName } from '../box/name';
 import { OutputLimitError } from '../ports/shell';
@@ -10,10 +10,28 @@ import { OutputLimitError } from '../ports/shell';
 const MIB = 1024 * 1024;
 export const MAX_BUNDLE_BYTES = 500 * MIB;
 const GIT_TIMEOUT_MS = 10 * 60_000;
-const STALE_TEMP_MS = 3600_000;
+const STALE_TEMP_MS = 24 * 3600_000;
 const NO_NEW_COMMITS_EXIT = 3;
-/** Folders under the home dir an extra may neither be in nor contain. */
-const SECRET_DIRS = ['.ssh', '.gnupg', '.tarfa', '.config/tarfa-box', '.local/share/tarfa-box', '.config/Bitwarden CLI', '.aws'];
+/** Paths under the home dir an extra may neither be, be in, nor contain. */
+const SECRET_PATHS = [
+  '.ssh',
+  '.gnupg',
+  '.aws',
+  '.tarfa',
+  '.config/tarfa-box',
+  '.local/share/tarfa-box',
+  '.config/Bitwarden CLI',
+  '.claude',
+  '.claude.json',
+  '.netrc',
+  '.git-credentials',
+  '.config/gh',
+  '.docker',
+  '.kube',
+  '.npmrc',
+  '.pypirc',
+  '.config/gcloud',
+];
 const BOX_WORK = '/work';
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -138,11 +156,13 @@ async function withGitTemp<T>(repo: string, use: (dir: string) => Promise<T>): P
   }
 }
 
-async function resolvedOrSelf(path: string): Promise<string> {
-  try {
-    return await realpath(path);
-  } catch {
-    return path;
+/** dev:ino of a path and of each of its ancestors, compared by identity so no spelling slips past. */
+async function identities(real: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (let path = real; ; path = dirname(path)) {
+    const info = await stat(path);
+    ids.push(`${info.dev}:${info.ino}`);
+    if (dirname(path) === path) return ids;
   }
 }
 
@@ -150,11 +170,15 @@ async function resolvedOrSelf(path: string): Promise<string> {
 async function checkHostPath(hostPath: string, home: string): Promise<{ isDir: boolean }> {
   const info = await lstat(hostPath);
   if (info.isSymbolicLink()) throw new Error(`extra host path is a symlink; pass its target: ${hostPath}`);
-  const real = await realpath(hostPath);
-  for (const dir of SECRET_DIRS) {
-    const secret = await resolvedOrSelf(join(home, dir));
-    if (real === secret || real.startsWith(`${secret}/`) || secret.startsWith(`${real}/`)) {
-      throw new Error(`extra host path is or holds a secret folder (${join(home, dir)}): ${hostPath}`);
+  const hostIds = await identities(await realpath(hostPath));
+  const hostId = hostIds[0]!;
+  for (const secretPath of SECRET_PATHS.map((p) => join(home, p))) {
+    const secretReal = await realpath(secretPath).catch(() => undefined);
+    if (secretReal === undefined) continue;
+    const secretIds = await identities(secretReal);
+    // The host path is the secret or inside it, or the secret is inside the host path.
+    if (hostIds.includes(secretIds[0]!) || secretIds.includes(hostId)) {
+      throw new Error(`extra host path is, is in, or holds a secret path (${secretPath}): ${hostPath}`);
     }
   }
   return { isDir: info.isDirectory() };

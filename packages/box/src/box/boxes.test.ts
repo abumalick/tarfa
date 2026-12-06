@@ -129,10 +129,11 @@ describe('boxExecFor', () => {
     expect(() => boxExecFor(new FakeShell(), target, 'A')).toThrow('invalid box name');
   });
 
-  it('passes a stdout limit down to the shell', async () => {
+  it('passes a stdout limit down to the shell, 16 MiB unless the caller names one', async () => {
     const shell = new FakeShell();
     await boxExecFor(shell, target, 'feat-1').run('true', undefined, { maxStdoutBytes: 42 });
-    expect(shell.calls[0]!.maxStdoutBytes).toBe(42);
+    await boxExecFor(shell, target, 'feat-1').run('true');
+    expect(shell.calls.map((c) => c.maxStdoutBytes)).toEqual([42, 16 * 1024 * 1024]);
   });
 });
 

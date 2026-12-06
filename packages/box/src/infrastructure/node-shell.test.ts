@@ -35,6 +35,13 @@ describe('NodeShell', () => {
     expect(result.stdout.length).toBe(1000);
   });
 
+  it('keeps the first 64 KiB of stderr and drops the rest', async () => {
+    const result = await shell.run('sh', ['-c', "head -c 1000000 /dev/zero | tr '\\0' x >&2; echo done"]);
+    expect(result.stdout.toString()).toBe('done\n');
+    expect(result.stderr.startsWith('x'.repeat(64 * 1024))).toBe(true);
+    expect(result.stderr.slice(64 * 1024)).toBe(`\n[… ${1_000_000 - 64 * 1024} bytes dropped]`);
+  });
+
   it('rejects when the command does not exist', async () => {
     await expect(shell.run('tarfa-box-no-such-command', [])).rejects.toThrow(/ENOENT/);
   });

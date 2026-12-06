@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -149,6 +149,21 @@ describe('pushIn', () => {
     const box = localBox(work);
     for (const hostPath of [join(home, '.ssh'), join(home, '.ssh', 'id_ed25519'), join(home, '.config', 'Bitwarden CLI'), home, `${join(root, 'via', 'aws')}/`]) {
       await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home })).rejects.toThrow('secret');
+    }
+    expect(box.cmds).toEqual([]);
+  });
+
+  it('refuses every credential file and folder on the list, and a hard link to one', async () => {
+    const home = join(root, 'home');
+    const dirs = ['.claude', '.config/gh', '.docker', '.kube', '.config/gcloud'];
+    const files = ['.claude.json', '.netrc', '.git-credentials', '.npmrc', '.pypirc'];
+    for (const dir of dirs) mkdirSync(join(home, dir), { recursive: true });
+    for (const file of files) writeFileSync(join(home, file), 'secret\n');
+    // Same inode, a name no path normalisation maps back to ~/.netrc.
+    linkSync(join(home, '.netrc'), join(root, 'innocent.txt'));
+    const box = localBox(work);
+    for (const hostPath of [...dirs, ...files].map((p) => join(home, p)).concat(join(root, 'innocent.txt'))) {
+      await expect(pushIn(box, host, 'feat-1', 'HEAD', [{ hostPath, boxPath: '/work/x' }], { home }), hostPath).rejects.toThrow('secret');
     }
     expect(box.cmds).toEqual([]);
   });
@@ -308,17 +323,19 @@ describe('fetchOut', () => {
     await expect(pushIn(down, host, 'feat-1', 'HEAD', [])).rejects.toThrow(/existing repository failed in the box \(exit 255\): ssh: connect refused/);
   });
 
-  it('sweeps temp dirs older than an hour from the git dir', async () => {
+  it('sweeps temp dirs older than a day from the git dir', async () => {
     const old = join(host, '.git', 'box-stale');
     const fresh = join(host, '.git', 'box-fresh');
     mkdirSync(old);
     mkdirSync(fresh);
+    const dayAgo = new Date(Date.now() - 25 * 3600_000);
+    utimesSync(old, dayAgo, dayAgo);
     const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
-    utimesSync(old, twoHoursAgo, twoHoursAgo);
+    utimesSync(fresh, twoHoursAgo, twoHoursAgo);
     const box = await pushedBox();
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
-    utimesSync(fresh, twoHoursAgo, twoHoursAgo);
+    utimesSync(fresh, dayAgo, dayAgo);
     agentCommits();
     await fetchOut(box, host, 'feat-1');
     expect(existsSync(fresh)).toBe(false);

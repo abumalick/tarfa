@@ -5,9 +5,10 @@ import { parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
 const MIB = 1024 * 1024;
+const DEFAULT_MAX_STDOUT_BYTES = 16 * MIB;
 
 export interface BoxExec {
-  /** Rejects with `OutputLimitError` once stdout passes `maxStdoutBytes`. */
+  /** Rejects with `OutputLimitError` once stdout passes `maxStdoutBytes` (16 MiB unless given). */
   run(cmd: string, input?: Buffer, opts?: { maxStdoutBytes?: number }): Promise<ShellResult>;
 }
 
@@ -88,7 +89,7 @@ export function boxExecFor(shell: Shell, target: GuestTarget, name: string): Box
         sudo(['docker', 'exec', '-i', '-u', 'agent', '-w', '/work', container, 'bash', '-lc', cmd]),
         input,
         undefined,
-        opts?.maxStdoutBytes,
+        opts?.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES,
       ),
   };
 }
