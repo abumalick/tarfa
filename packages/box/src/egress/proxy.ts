@@ -99,6 +99,10 @@ function parseConnectTarget(target: string | undefined): { host: string; port: n
   return { host: (match[1] ?? match[2]!).toLowerCase(), port };
 }
 
+function carriesBody(req: IncomingMessage): boolean {
+  return req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) !== 0;
+}
+
 function rawStatus(status: number): string {
   return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
 }
@@ -133,7 +137,7 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
 
   async function forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const target = parseHttpTarget(req);
-    if (!target) {
+    if (!target || ((req.method === 'GET' || req.method === 'HEAD') && carriesBody(req))) {
       res.writeHead(400, { connection: 'close' }).end();
       return;
     }
@@ -199,8 +203,15 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     });
   }
 
-  const server = createServer((req, res) => void forward(req, res));
-  server.on('connect', (req, client, head) => void tunnel(req, client, head));
+  const server = createServer((req, res) => {
+    forward(req, res).catch(() => {
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500, { connection: 'close' }).end();
+    });
+  });
+  server.on('connect', (req, client: Duplex, head: Buffer) => {
+    tunnel(req, client, head).catch(() => client.end(rawStatus(500)));
+  });
 
   await new Promise<void>((done, fail) => {
     server.once('error', fail);

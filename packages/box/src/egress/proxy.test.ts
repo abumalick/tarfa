@@ -254,6 +254,65 @@ describe('egress proxy', () => {
     socket.destroy();
   });
 
+  it('answers 500 when the list throws, and keeps serving', async () => {
+    let broken = true;
+    const port = await start({
+      list: () => {
+        if (broken) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        return list;
+      },
+    });
+    const tunnel = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    expect(await tunnel.head).toMatch(/^HTTP\/1\.1 500 /);
+    tunnel.socket.destroy();
+    const get = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n\r\n');
+    expect(await get.head).toMatch(/^HTTP\/1\.1 500 /);
+    get.socket.destroy();
+    broken = false;
+    const next = openRaw(port, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+    expect(await next.head).toMatch(/^HTTP\/1\.1 200 /);
+    next.socket.destroy();
+  });
+
+  it('answers 500 when the log throws, and keeps serving', async () => {
+    let broken = true;
+    const port = await start({
+      log: (e) => {
+        if (broken) throw new Error('log failed');
+        events.push(e);
+      },
+    });
+    const get = openRaw(port, 'GET http://denied.test/ HTTP/1.1\r\nHost: denied.test\r\n\r\n');
+    expect(await get.head).toMatch(/^HTTP\/1\.1 500 /);
+    get.socket.destroy();
+    broken = false;
+    const next = openRaw(port, 'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nConnection: close\r\n\r\n');
+    expect(await next.head).toMatch(/^HTTP\/1\.1 200 /);
+    next.socket.destroy();
+  });
+
+  it.each([
+    ['GET', 'Transfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n'],
+    ['HEAD', 'Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n'],
+    ['GET', 'Content-Length: 4\r\n\r\nbody'],
+  ])('answers 400 to a %s that carries a body', async (method, rest) => {
+    const port = await start();
+    const { socket, head } = openRaw(port, `${method} http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\n${rest}`);
+    expect(await head).toMatch(/^HTTP\/1\.1 400 /);
+    socket.destroy();
+    expect(dial).not.toHaveBeenCalled();
+  });
+
+  it('forwards a GET with an empty Content-Length', async () => {
+    const port = await start();
+    const { socket, head } = openRaw(
+      port,
+      'GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+    );
+    expect(await head).toMatch(/^HTTP\/1\.1 200 /);
+    socket.destroy();
+  });
+
   it('reads the list on each request', async () => {
     const port = await start();
     list = [];

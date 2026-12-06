@@ -40,6 +40,14 @@ describe('isAllowed', () => {
     expect(isAllowed('a.localhost', 80, ['*.localhost'])).toBe(false);
   });
 
+  it('refuses numeric and inet_aton-style names, even when listed', () => {
+    for (const host of ['2130706433', '0x7f.1', '017700000001', '127.1', 'foo.0x1', 'foo.123']) {
+      expect(isAllowed(host, 443, [host]), host).toBe(false);
+    }
+    expect(isAllowed('0x7f.example', 443, ['0x7f.example'])).toBe(true);
+    expect(isAllowed('123.example', 443, ['123.example'])).toBe(true);
+  });
+
   it('refuses hosts with characters outside a hostname', () => {
     expect(isAllowed('registry.npmjs.org/x', 443, ['registry.npmjs.org/x'])).toBe(false);
     expect(isAllowed('a b', 443, ['a b'])).toBe(false);
@@ -93,6 +101,17 @@ describe('isPublicAddress', () => {
     '::ffff:127.0.0.1',
     '::ffff:10.0.0.1',
     '::ffff:7f00:1',
+    '64:ff9b::7f00:1',
+    '64:ff9b::1.1.1.1',
+    '64:ff9b:1::1',
+    '2002:7f00:1::1',
+    '2002:0101:0101::1',
+    '::7f00:1',
+    '::1.1.1.1',
+    '::ffff:0:7f00:1',
+    '::ffff:0:101:101',
+    'fec0::1',
+    'ff0e::1',
     'not-an-ip',
   ])('refuses %s', (address) => {
     expect(isPublicAddress(address)).toBe(false);
