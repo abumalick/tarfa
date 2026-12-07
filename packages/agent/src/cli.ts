@@ -544,7 +544,16 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       const lines: string[] = [];
       let failed = false;
       for (const id of args) {
-        const { status, json } = await post('/close', { id });
+        let answer: Awaited<ReturnType<typeof post>>;
+        try {
+          answer = await post('/close', { id });
+        } catch (error) {
+          // Only a boxed close waits that long: the session is gone, the collect goes on.
+          if (!(error instanceof AgentSlowError)) throw error;
+          lines.push(`${id}: closed; its box is still being collected (see ~/.tarfa/workspace-log.jsonl)`);
+          continue;
+        }
+        const { status, json } = answer;
         if (status !== 200 || typeof json.result !== 'string') {
           const why = status === 404 ? ' (it predates tarfa close: restart it)' : json.error ? ` (${json.error})` : '';
           throw new Error([...lines, `${id}: the agent answered ${status}${why}`].join('\n'));
@@ -605,6 +614,14 @@ export function closedBoxLine(box: ClosedBox): string {
   return box.fetched > 0 ? `box ${box.name}: ${fetched}, kept: ${why}` : `box ${box.name} kept: ${why}`;
 }
 
+// The agent took the request but answered nothing within fetch's 300 s header timeout: it is
+// running, just busy (a close collecting a large box).
+class AgentSlowError extends Error {
+  constructor() {
+    super('the agent did not answer within 300 s');
+  }
+}
+
 // `unpark`, `close` and `send` go through the running agent, the one process that writes status.json (it
 // holds it in memory, so a write from here would be overwritten) and parked.json, and the one
 // that tells the phones. It authenticates with the hooks secret the agent writes at each start.
@@ -628,7 +645,8 @@ function agentPost(port: number, stateDir: string, fetchFn: typeof fetch) {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` },
         body: JSON.stringify(body),
       });
-    } catch {
+    } catch (error) {
+      if ((error as { cause?: { code?: unknown } }).cause?.code === 'UND_ERR_HEADERS_TIMEOUT') throw new AgentSlowError();
       throw new Error(`${notRunning}${retry}`);
     }
     if (res.status === 401) throw new Error('the agent refused the hooks secret: was it restarted since ~/.tarfa/token was read?');

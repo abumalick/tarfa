@@ -1400,15 +1400,21 @@ describe('WsServer (E2E, real tmux)', () => {
     await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'box']);
     await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_box', 'acme-1']);
     const logged: WorkspaceLogEntry[] = [];
+    const order: string[] = [];
     let sessionAtCollect: boolean | undefined;
     const boxes = {
       ...fakeBoxes(true),
       collect: vi.fn(async () => {
+        order.push('collect');
         sessionAtCollect = await exec('tmux', ['has-session', '-t', `=${name}:`]).then(() => true, () => false);
         return { fetched: 2, removed: true };
       }),
     };
-    const deps = { ...makeServerDeps(testConfig(home), noClientLog), boxes, workspaceLog: { append: async (e: WorkspaceLogEntry) => void logged.push(e) } };
+    const scopes = {
+      scopeForPid: async () => 'tmux-spawn-box.scope',
+      stopScope: async (scope: string) => void order.push(`stop ${scope}`),
+    };
+    const deps = { ...makeServerDeps(testConfig(home), noClientLog), boxes, scopes, workspaceLog: { append: async (e: WorkspaceLogEntry) => void logged.push(e) } };
     server = new WsServer(deps);
     await server.start();
     const res = await fetch(`http://127.0.0.1:${server.address().port}/close`, {
@@ -1419,6 +1425,8 @@ describe('WsServer (E2E, real tmux)', () => {
     expect(await res.json()).toEqual({ result: 'closed', box: { name: 'acme-1', fetched: 2, removed: true } });
     expect(boxes.collect).toHaveBeenCalledWith('acme-1', tmpdir());
     expect(sessionAtCollect).toBe(false);
+    // The pane's scope is stopped first, so an attach loop that outlived the kill stops retrying.
+    expect(order).toEqual(['stop tmux-spawn-box.scope', 'collect']);
     expect(logged).toEqual([
       expect.objectContaining({ id: name, reason: 'closed-by-user', box: { name: 'acme-1', fetched: 2, removed: true } }),
     ]);

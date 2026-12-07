@@ -1202,6 +1202,25 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       );
     });
 
+    // fetch gives up on headers after 300 s, while the agent goes on collecting the box.
+    it('says a box is still being collected when the agent answers too late', async () => {
+      const { home, env } = await closing();
+      const fetch = async () => {
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) });
+      };
+      expect(await run(['close', 'perch-a1'], env, home, io(fakeTmux().tmux, { fetch }))).toBe(
+        'perch-a1: closed; its box is still being collected (see ~/.tarfa/workspace-log.jsonl)',
+      );
+    });
+
+    it('still says the agent is not running when nothing answers', async () => {
+      const { home, env } = await closing();
+      const fetch = async () => {
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+      };
+      await expect(run(['close', 'perch-a1'], env, home, io(fakeTmux().tmux, { fetch }))).rejects.toThrow(/the Tarfa agent is not running/);
+    });
+
     it('tries every id and fails if any does not exist', async () => {
       const { home, env, calls, fetch } = await closing({ 'perch-nope': 'no-such-workspace' });
       await expect(run(['close', 'perch-nope', 'perch-aaaaaa'], env, home, io(fakeTmux().tmux, { fetch }))).rejects.toThrow(

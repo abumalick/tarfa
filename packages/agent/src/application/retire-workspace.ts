@@ -104,7 +104,9 @@ export async function collectClosedBox(
 
 // The slow tail of a close, run detached once the client has been acknowledged. Every step
 // swallows its own failures; the outer catch only guards against an unhandled rejection
-// taking the agent down for work nobody is waiting on.
+// taking the agent down for work nobody is waiting on. The scope goes before the box is
+// collected: an attach loop that outlived the kill would otherwise keep retrying into a box
+// being removed.
 export async function finishClose(
   deps: {
     scopes?: ProcessScopePort;
@@ -117,10 +119,10 @@ export async function finishClose(
   retired: RetiredWorkspace,
 ): Promise<void> {
   try {
-    if (retired.box) await collectClosedBox(deps, retired.box);
     await reapWorkspaceScope({ scopes: deps.scopes }, retired.scope);
     await closeWorkspaceBrowserSessions({ discovery: deps.browserDiscovery, commands: deps.browserCommands }, id);
   } catch {
     // best-effort
   }
+  if (retired.box) await collectClosedBox(deps, retired.box);
 }

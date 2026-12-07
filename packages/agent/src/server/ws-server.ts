@@ -550,10 +550,11 @@ export class WsServer {
       );
       this.broadcastClosed(id);
       // `tarfa close` prints what became of the box, so this answer waits for the collect; the
-      // phone's close does not (ConnectionHandler), and the rest of the tail stays detached here.
+      // phone's close does not (ConnectionHandler). The scope's reap starts first, as in finishClose.
+      const tail = finishClose(this.deps, id, { scope: retired.scope });
       const box = retired.box ? await collectClosedBox(this.deps, retired.box) : undefined;
       json(200, { result: 'closed', ...(box ? { box } : {}) });
-      void finishClose(this.deps, id, { scope: retired.scope });
+      void tail;
     } catch (err) {
       json(500, { error: (err as Error).message });
     }

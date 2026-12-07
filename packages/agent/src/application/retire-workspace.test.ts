@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectClosedBox, type BoxToCollect } from './retire-workspace';
+import { collectClosedBox, finishClose, type BoxToCollect } from './retire-workspace';
 import type { WorkspaceLogEntry } from '../ports/workspace-log-port';
 
 const entry: WorkspaceLogEntry = {
@@ -33,5 +33,29 @@ describe('collectClosedBox', () => {
     const boxes = { collect: async () => ({ fetched: 1, removed: true }) };
     const workspaceLog = { append: async () => Promise.reject(new Error('disk full')) };
     expect(await collectClosedBox({ boxes, workspaceLog }, box)).toEqual({ name: 'acme-1', fetched: 1, removed: true });
+  });
+});
+
+describe('finishClose', () => {
+  it('reaps the scope and stops the browsers before collecting the box, and collects even when they fail', async () => {
+    const order: string[] = [];
+    const { workspaceLog } = log();
+    await finishClose(
+      {
+        scopes: { scopeForPid: async () => null, stopScope: async (scope) => void order.push(`stop ${scope}`) },
+        browserDiscovery: {
+          listSessions: async () => {
+            order.push('browsers');
+            throw new Error('no agent-browser');
+          },
+        },
+        browserCommands: { start: async () => {}, navigate: async () => {}, back: async () => {}, forward: async () => {}, stop: async () => {}, setViewport: async () => {} },
+        boxes: { collect: async () => (order.push('collect'), { fetched: 0, removed: true }) },
+        workspaceLog,
+      },
+      'perch-a',
+      { scope: 'tmux-spawn-a.scope', box },
+    );
+    expect(order).toEqual(['stop tmux-spawn-a.scope', 'browsers', 'collect']);
   });
 });

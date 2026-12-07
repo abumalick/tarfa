@@ -14,6 +14,9 @@ import { childEnv } from './child-env';
 const SSH_FAILED = 255;
 // Asked at agent startup: a wedged systemctl must not hold the agent up.
 const PROBE_TIMEOUT_MS = 5000;
+// The quick ssh steps (git status, docker rm, image inspect, ls), so a wedged VM cannot hold a
+// close or a spawn for guestExec's 10 minutes. Never the bundle fetch, which takes as long as it takes.
+const SHORT_STEP_TIMEOUT_MS = 60_000;
 
 /** Gives every command @tarfa/box runs the agent's child environment, whatever env it asked for. */
 class ChildEnvShell implements Shell {
@@ -33,10 +36,13 @@ export interface TarfaBoxBackendOptions {
   shell?: Shell;
   recipesDir?: string;
   probeTimeoutMs?: number;
+  shortStepTimeoutMs?: number;
 }
 
 export class TarfaBoxBackend implements BoxBackend {
   private readonly shell: Shell;
+  // `shell` with every timeout capped at the short step's.
+  private readonly quick: Shell;
   private readonly target: GuestTarget;
   private readonly recipesDir: string;
   private readonly probeTimeoutMs: number;
@@ -46,6 +52,8 @@ export class TarfaBoxBackend implements BoxBackend {
     this.target = opts.target;
     this.recipesDir = opts.recipesDir ?? RECIPES_DIR;
     this.probeTimeoutMs = opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
+    const short = opts.shortStepTimeoutMs ?? SHORT_STEP_TIMEOUT_MS;
+    this.quick = { run: (cmd, args, o = {}) => this.shell.run(cmd, args, { ...o, timeoutMs: Math.min(o.timeoutMs ?? short, short) }) };
   }
 
   async available(): Promise<boolean> {
@@ -80,7 +88,7 @@ export class TarfaBoxBackend implements BoxBackend {
         launch: { ...launch, notes },
       });
     } catch (error) {
-      const removal = await removeBox(this.shell, this.target, name).then(
+      const removal = await removeBox(this.quick, this.target, name).then(
         () => undefined,
         (removeError: unknown) => removeError,
       );
@@ -94,20 +102,19 @@ export class TarfaBoxBackend implements BoxBackend {
   }
 
   async collect(name: string, projectPath: string): Promise<BoxCollectResult> {
-    const box = boxExecFor(this.shell, this.target, name);
     let fetched = 0;
     try {
-      fetched = (await fetchOut(this.shell, box, projectPath, name)).commits;
+      fetched = (await fetchOut(this.shell, boxExecFor(this.shell, this.target, name), projectPath, name)).commits;
     } catch (error) {
       if (!(error instanceof NoNewCommitsError)) return { fetched: 0, removed: false, error: message(error) };
       // Nothing to fetch: a work tree with changes never committed is kept for whoever wants them.
-      const status = await box.run('git status --porcelain', undefined, { login: false }).catch((statusError: unknown) => statusError as Error);
+      const status = await boxExecFor(this.quick, this.target, name).run('git status --porcelain', undefined, { login: false }).catch((statusError: unknown) => statusError as Error);
       if (status instanceof Error) return { fetched: 0, removed: false, error: message(status) };
       if (status.code !== 0) return { fetched: 0, removed: false, error: `git status failed in the box (exit ${status.code}): ${status.stderr.trim()}` };
       if (status.stdout.toString('utf8').trim() !== '') return { fetched: 0, removed: false, kept: 'dirty' };
     }
     try {
-      await removeBox(this.shell, this.target, name);
+      await removeBox(this.quick, this.target, name);
       return { fetched, removed: true };
     } catch (error) {
       return { fetched, removed: false, error: message(error) };
@@ -115,7 +122,7 @@ export class TarfaBoxBackend implements BoxBackend {
   }
 
   async list(): Promise<string[]> {
-    return (await listBoxes(this.shell, this.target)).map((box) => box.name);
+    return (await listBoxes(this.quick, this.target)).map((box) => box.name);
   }
 
   async branches(projectPath: string): Promise<string[]> {
@@ -126,12 +133,12 @@ export class TarfaBoxBackend implements BoxBackend {
   }
 
   remove(name: string): Promise<void> {
-    return removeBox(this.shell, this.target, name);
+    return removeBox(this.quick, this.target, name);
   }
 
   private async requireImage(recipe: Recipe | undefined): Promise<void> {
     const image = recipe ? recipeImage(recipe) : BOX_IMAGE;
-    const inspect = await guestExec(this.shell, this.target, `sudo ${['docker', 'image', 'inspect', '--format', '{{.Id}}', image].map(shq).join(' ')}`);
+    const inspect = await guestExec(this.quick, this.target, `sudo ${['docker', 'image', 'inspect', '--format', '{{.Id}}', image].map(shq).join(' ')}`);
     if (inspect.code === 0) return;
     if (inspect.code === SSH_FAILED || !inspect.stderr.includes('No such image')) {
       throw new Error(`checking for image ${image} failed (exit ${inspect.code}): ${inspect.stderr.trim()}`);

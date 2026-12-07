@@ -249,6 +249,18 @@ describe('TarfaBoxBackend.collect', () => {
     expect(shell.guestCmds().some(isRmCmd)).toBe(false);
   });
 
+  // A wedged VM must not hold a close for guestExec's 10 minutes on a step that takes seconds.
+  it('bounds git status and docker rm to the short step timeout, but not the bundle fetch', async () => {
+    await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : undefined));
+    await backend(shell).collect('feat-1', project);
+    const ssh = shell.calls.filter((c) => c.cmd === 'ssh');
+    const timeoutOf = (match: (args: readonly string[]) => boolean) => ssh.find((c) => match(c.args))!.timeoutMs;
+    expect(timeoutOf(isStatus)).toBe(60_000);
+    expect(timeoutOf(isRm)).toBe(60_000);
+    expect(timeoutOf(isBundle)).toBeGreaterThan(60_000);
+  });
+
   it('keeps the box and says why when the fetch fails', async () => {
     const shell = new FakeShell((cmd) => (cmd === 'git' ? { code: 1 } : undefined));
     const result = await backend(shell).collect('feat-1', project);
@@ -285,6 +297,20 @@ describe('TarfaBoxBackend.available', () => {
     await mkdir(target.paths.stateDir, { recursive: true });
     const shell: Shell = { run: async () => Promise.reject(new Error('spawn systemctl ENOENT')) };
     expect(await backend(shell).available()).toBe(false);
+  });
+});
+
+describe('TarfaBoxBackend short steps', () => {
+  it('bounds listing, removing and the image check to the short step timeout', async () => {
+    const shell = new FakeShell();
+    const boxes = backend(shell);
+    await boxes.list();
+    await boxes.remove('feat-1');
+    await boxes.start('feat-1', project, { brief: '', model: 'opus', name: 'feat-1' }, []).catch(() => undefined);
+    const ssh = shell.calls.filter((c) => c.cmd === 'ssh');
+    expect(ssh.find((c) => guest(c.args).includes('docker inspect') || guest(c.args).includes("'ps'"))!.timeoutMs).toBe(60_000);
+    expect(ssh.find((c) => isRmCmd(guest(c.args)))!.timeoutMs).toBe(60_000);
+    expect(ssh.find((c) => guest(c.args).includes("'image' 'inspect'"))!.timeoutMs).toBe(60_000);
   });
 });
 
