@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveProjectPath, displayProjectPath, relativeProjectPath } from './resolve-path';
+import { resolveProjectPath, displayProjectPath, relativeProjectPath, normalizeProjectPath } from './resolve-path';
 
 describe('resolveProjectPath', () => {
   it('returns the input unchanged when no default path is set', () => {
@@ -91,5 +91,16 @@ describe('relativeProjectPath', () => {
     for (const abs of ['/home/u/workspace', '/home/u/workspace/api', '/home/u/workspace/a/b', '/other/place']) {
       expect(resolveProjectPath(dp, relativeProjectPath(dp, abs))).toBe(abs);
     }
+  });
+});
+
+describe('normalizeProjectPath', () => {
+  it('collapses what path.resolve collapses', () => {
+    expect(normalizeProjectPath('/home/u/workspace/demo/')).toBe('/home/u/workspace/demo');
+    expect(normalizeProjectPath('/home/u/workspace/./demo')).toBe('/home/u/workspace/demo');
+    expect(normalizeProjectPath('/home/u/workspace/a/../demo')).toBe('/home/u/workspace/demo');
+    expect(normalizeProjectPath('/home/u//workspace/demo')).toBe('/home/u/workspace/demo');
+    expect(normalizeProjectPath('/../x')).toBe('/x');
+    expect(normalizeProjectPath('/')).toBe('/');
   });
 });

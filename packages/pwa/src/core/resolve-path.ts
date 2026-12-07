@@ -35,3 +35,17 @@ export function relativeProjectPath(defaultPath: string | undefined, absolute: s
   if (absolute.startsWith(`${root}/`)) return absolute.slice(root.length + 1);
   return absolute;
 }
+
+// A path as the agent's `path.resolve` stores it, for comparing with what the form sent: `//`,
+// `.` and `..` collapsed and no trailing slash. A relative path stays relative.
+export function normalizeProjectPath(path: string): string {
+  const absolute = path.startsWith('/');
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
+    else if (part !== '..' || !absolute) parts.push(part);
+  }
+  const joined = parts.join('/');
+  return absolute ? `/${joined}` : joined || '.';
+}

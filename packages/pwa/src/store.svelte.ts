@@ -1,6 +1,7 @@
 import type { AgentMessage, BrowserSession, ClientMessage, MachineStats, MediaResult, Workspace, WorkspaceStatus } from '@tarfa/contracts';
 import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink } from '@tarfa/contracts';
 import { linkedMachine, resolveLinkOpen } from './core/workspace-link-open';
+import { normalizeProjectPath } from './core/resolve-path';
 import { SvelteSet } from 'svelte/reactivity';
 import { agentTooOld, MIN_AGENT_VERSION } from './core/agent-skew';
 import type { ConnectionManager } from './core/connection-manager';
@@ -801,11 +802,15 @@ export class TarfaStore {
         if (message.code === 'bad_message') return;
         // The agent reports failures (e.g. a rejected/unreadable path) as a generic error;
         // surface it in whichever view is waiting so it doesn't hang or vanish silently.
-        if (this.view === 'browser' || this.pickerActive) this.browseError = message.message;
-        else if (this.view === 'create' && this.pendingCreate) {
-          this.createError = agentErrorText(message);
+        // A pending create owns the error whatever is showing (the folder picker over the form,
+        // too): otherwise its Create would wait on an answer that already came. Off the form, it
+        // shows as an action error.
+        if (this.pendingCreate) {
           this.pendingCreate = null;
-        } else if (this.view === 'viewer') this.viewError = message.message;
+          if (this.view === 'create') this.createError = agentErrorText(message);
+          else this.actionError = agentErrorText(message);
+        } else if (this.view === 'browser' || this.pickerActive) this.browseError = message.message;
+        else if (this.view === 'viewer') this.viewError = message.message;
         else this.actionError = agentErrorText(message);
         return;
       default:
@@ -1771,12 +1776,15 @@ export class TarfaStore {
   private maybeOpenCreated(): void {
     const pending = this.pendingCreate;
     if (!pending) return;
-    const created = this.workspaces.find(
-      (w) => w.machineId === pending.machineId && w.projectPath === pending.projectPath && !pending.existingIds.has(w.id),
-    );
-    if (!created) return;
+    const fresh = this.workspaces.filter((w) => w.machineId === pending.machineId && !pending.existingIds.has(w.id));
+    if (fresh.length === 0) return;
+    // The agent answers a create with nothing correlated to it, so the first new workspace on
+    // the machine ends the wait; it is opened only when it is in the folder asked for (the agent
+    // stores the path resolved, the form sends it as typed).
     this.pendingCreate = null;
-    if (this.view === 'list' || this.view === 'create') this.open(created, true);
+    const asked = normalizeProjectPath(pending.projectPath);
+    const created = fresh.find((w) => normalizeProjectPath(w.projectPath) === asked);
+    if (created && (this.view === 'list' || this.view === 'create')) this.open(created, true);
   }
 
   private origin(): string {

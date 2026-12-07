@@ -1061,6 +1061,54 @@ describe('TarfaStore', () => {
     expect(store.active).toBeNull();
   });
 
+  // The form sends the path as typed; the agent stores it resolved.
+  for (const typed of ['/home/u/workspace/demo/', '/home/u/workspace/./demo']) {
+    it(`opens the created workspace and stops waiting when the agent stored ${typed} resolved`, () => {
+      const { store, sockets } = build([mac]);
+      store.start();
+      sockets['wss://mac']!.open();
+      sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+      store.goCreate();
+      store.requestCreate('mac', typed, 'claude');
+      expect(store.creating).toBe(true);
+      sockets['wss://mac']!.deliver({
+        type: 'workspaceUpdated',
+        workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+      });
+      expect(store.creating).toBe(false);
+      expect(store.active?.id).toBe('demo-1');
+    });
+  }
+
+  it('stops waiting on the first new workspace of the machine, opening it only when it is the folder asked for', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    store.goCreate();
+    store.requestCreate('mac', '/home/u/workspace/demo', 'claude');
+    sockets['wss://mac']!.deliver({
+      type: 'workspaceUpdated',
+      workspace: { machineId: 'mac', id: 'else-1', name: 'else', projectPath: '/home/u/elsewhere', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+    });
+    expect(store.creating).toBe(false);
+    expect(store.view).toBe('create');
+  });
+
+  it('gives a create error to the create form even while the folder picker is open', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    store.goCreate();
+    store.requestCreate('mac', '/p', 'claude', false, true);
+    store.openFolderPicker();
+    sockets['wss://mac']!.deliver({ type: 'error', code: 'boxes-unavailable', message: 'down' });
+    expect(store.creating).toBe(false);
+    expect(store.createError).toBe(msg().errors.agent['boxes-unavailable']);
+    expect(store.browseError).toBeNull();
+  });
+
   it('opens the created workspace even while still on the create form', () => {
     const { store, sockets } = build([mac]);
     store.start();
