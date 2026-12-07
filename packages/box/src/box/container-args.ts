@@ -31,8 +31,9 @@ export function containerArgs(b: BoxSpec): string[] {
     HTTPS_PROXY: BOX_PROXY,
     NO_PROXY: BOX_NO_PROXY,
     ANTHROPIC_BASE_URL: `http://${MODEL_GUEST_ADDRESS}`,
-    // A placeholder: the model proxy drops it and adds the real key on the host.
-    ANTHROPIC_API_KEY: 'box-proxy',
+    // A placeholder that puts Claude Code in subscription mode: the model proxy drops it and adds the
+    // real OAuth token on the host. No ANTHROPIC_API_KEY: Claude Code would prefer it over the token.
+    CLAUDE_CODE_OAUTH_TOKEN: 'box-proxy',
     // Without these, Claude Code calls api.anthropic.com and other hosts directly, past the model proxy.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',

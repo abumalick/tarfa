@@ -18,7 +18,7 @@ const shell = new NodeShell();
 // Distinctive, so the test never removes a box of the user's.
 const NAME = 'tarfa-e2e-live';
 const CONTAINER = `box-${NAME}`;
-// An Anthropic key: sk-ant-<kind><version>-<long secret>, e.g. sk-ant-api03-….
+// An Anthropic credential: sk-ant-<kind><version>-<long secret>, e.g. an API key sk-ant-api03-… or an OAuth token sk-ant-oat01-….
 const KEY_SHAPE = 'sk-ant-[a-z]+[0-9]*-[A-Za-z0-9_-]{32,}';
 let target: GuestTarget;
 let repo: string;
@@ -214,11 +214,11 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
 
     // Counts only: a key must never reach the test output.
     const init = await inBox(
-      "e=$(tr '\\0' '\\n' </proc/1/environ); echo \"placeholder=$(grep -cx ANTHROPIC_API_KEY=box-proxy <<<\"$e\") prefix=$(grep -c sk-ant- <<<\"$e\")\"",
+      "e=$(tr '\\0' '\\n' </proc/1/environ); echo \"placeholder=$(grep -cx CLAUDE_CODE_OAUTH_TOKEN=box-proxy <<<\"$e\") prefix=$(grep -c sk-ant- <<<\"$e\")\"",
       30_000,
       'root',
     );
-    expect(init.out, 'positive control: PID 1 has the placeholder key').toMatch(/\bplaceholder=1\b/);
+    expect(init.out, 'positive control: PID 1 has the placeholder token').toMatch(/\bplaceholder=1\b/);
     expect(/\bprefix=0\b/.test(init.out), 'no sk-ant- in PID 1 environment').toBe(true);
 
     // The interactive claude that pushIn's ready marker started in the tmux session.
@@ -240,9 +240,9 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     const env = await guestExec(
       shell,
       target,
-      `e=$(sudo docker inspect -f '{{json .Config.Env}}' ${CONTAINER}); echo "placeholder=$(printf %s "$e" | grep -c ANTHROPIC_API_KEY=box-proxy) prefix=$(printf %s "$e" | grep -c sk-ant-)"`,
+      `e=$(sudo docker inspect -f '{{json .Config.Env}}' ${CONTAINER}); echo "placeholder=$(printf %s "$e" | grep -c CLAUDE_CODE_OAUTH_TOKEN=box-proxy) prefix=$(printf %s "$e" | grep -c sk-ant-)"`,
     );
-    expect(env.stdout.toString(), 'positive control: the container config has the placeholder key').toMatch(/\bplaceholder=1\b/);
+    expect(env.stdout.toString(), 'positive control: the container config has the placeholder token').toMatch(/\bplaceholder=1\b/);
     expect(/\bprefix=0\b/.test(env.stdout.toString()), 'no sk-ant- in the container config').toBe(true);
   }, 10 * 60_000);
 });

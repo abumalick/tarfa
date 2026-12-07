@@ -9,11 +9,13 @@ export interface ModelProxyOptions {
   socketPath: string;
   upstream: URL;
   readKey: () => Promise<string>;
+  /** A Claude subscription OAuth token, for clients that authenticate with a bearer token. */
+  readSubscriptionToken: () => Promise<string>;
   dailyTokenCap: number;
   usage: UsageStore;
   now: () => Date;
   maxConcurrent?: number;
-  /** One line per answered upstream request. Carries no key and no body. */
+  /** One line per answered upstream request. Carries no credential and no body. */
   log?: (event: ModelProxyLogEvent) => void;
 }
 
@@ -21,6 +23,7 @@ export interface ModelProxyLogEvent {
   method: string;
   path: string;
   status: number;
+  auth: AuthMode;
   beta: string[];
   /** Beta entries left out of `beta`: malformed, over-long, or past the first 32. */
   betaDropped: number;
@@ -119,10 +122,19 @@ function allowedTarget(method: string | undefined, url: string | undefined): str
   return url;
 }
 
+export type AuthMode = 'api-key' | 'subscription';
+
+// The client's own auth scheme picks the credential, so each client stays in the mode it runs in:
+// Claude Code with an OAuth token sends a bearer, an API-key client sends x-api-key.
+function authMode(req: IncomingMessage): AuthMode {
+  return /^bearer\s/i.test(req.headers.authorization ?? '') ? 'subscription' : 'api-key';
+}
+
 function upstreamRequestHeaders(
   req: IncomingMessage,
   upstream: URL,
-  key: string,
+  mode: AuthMode,
+  credential: string,
   body: Buffer | undefined,
 ): OutgoingHttpHeaders {
   const out: OutgoingHttpHeaders = {};
@@ -133,7 +145,8 @@ function upstreamRequestHeaders(
   }
   out.host = upstream.host;
   out['accept-encoding'] = 'identity';
-  out['x-api-key'] = key;
+  if (mode === 'subscription') out.authorization = `Bearer ${credential}`;
+  else out['x-api-key'] = credential;
   return out;
 }
 
@@ -215,13 +228,14 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
         const declared = Number(req.headers['content-length']);
         reserve(FALLBACK_MAX_TOKENS + (Number.isSafeInteger(declared) && declared > 0 ? inputEstimate(declared) : 0));
       }
-      let key: string;
+      const mode = authMode(req);
+      let credential: string;
       try {
-        key = (await opts.readKey()).trim();
+        credential = (await (mode === 'subscription' ? opts.readSubscriptionToken() : opts.readKey())).trim();
       } catch {
         return refuse(503);
       }
-      if (!key) return refuse(503);
+      if (!credential) return refuse(503);
 
       // The body is read whole (bounded) and checked before anything reaches upstream. A response cut
       // short carries no final usage, so it is billed from the request: its max_tokens and, unless
@@ -271,7 +285,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
           port: opts.upstream.port || undefined,
           method: req.method,
           path: target,
-          headers: upstreamRequestHeaders(req, opts.upstream, key, body),
+          headers: upstreamRequestHeaders(req, opts.upstream, mode, credential, body),
         },
         (upstreamRes) => {
           response = upstreamRes;
@@ -279,6 +293,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
             method: req.method ?? '',
             path: target.split('?')[0]!,
             status: upstreamRes.statusCode ?? 0,
+            auth: mode,
             ...loggableBetas(req.headers['anthropic-beta']),
             userAgent: req.headers['user-agent'] !== undefined,
             xApp: req.headers['x-app'] !== undefined,

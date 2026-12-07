@@ -7,8 +7,14 @@ host-side proxies only:
 
 - an **egress proxy** (`10.0.2.100:3128` in the VM) that allows a fixed list of package and
   registry hosts, plus extras from `~/.config/tarfa-box/allowlist.txt`;
-- a **model proxy** (`10.0.2.101:80`) that adds the real Anthropic API key on the host, refuses
-  what the policy forbids, and counts tokens against a daily cap (per UTC day).
+- a **model proxy** (`10.0.2.101:80`) that adds the real credential on the host, refuses what the
+  policy forbids, and counts tokens against a daily cap (per UTC day).
+
+The credential follows the client's own auth scheme. Claude Code in a box runs in subscription
+mode (a placeholder `CLAUDE_CODE_OAUTH_TOKEN`) and sends `Authorization: Bearer`; the proxy swaps
+in a Claude subscription OAuth token. A client in API-key mode sends `x-api-key`; the proxy swaps
+in the API key. Each request gets only its own mode's credential: a missing one answers 503,
+never the other. Nothing in the request body is changed.
 
 On the host both proxies listen on Unix sockets, `egress.sock` and `model.sock` (mode 0600) in
 the state directory `~/.local/share/tarfa-box` (mode 0700), so other local users cannot reach
@@ -26,9 +32,13 @@ without running anything from the box.
    transient `systemd-run` units with no restart policy: after a host reboot, or if the proxies
    crash, nothing comes back until the next `pnpm box vm up`. A proxies crash fails closed: the
    VM keeps running but reaches neither the network nor the model.
-2. **The key.** Put the Anthropic API key in `~/.config/tarfa-box/anthropic-key`, mode 0600,
-   without printing it (for example by piping it from a password manager into
-   `install -m 600 /dev/stdin ~/.config/tarfa-box/anthropic-key`). Only the model proxy reads it.
+2. **The credentials**, each mode 0600, written without printing them (for example by piping
+   from a password manager into `install -m 600 /dev/stdin <path>`). Only the model proxy reads
+   them, per request, so a new one applies without a restart.
+   - `~/.config/tarfa-box/claude-oauth-token`: a Claude subscription token from
+     `claude setup-token`, for Claude Code.
+   - `~/.config/tarfa-box/anthropic-key`: an Anthropic API key, for API-key clients (Pi,
+     OpenCode, …). Optional while no such client runs in a box.
 3. **The VM:** `pnpm box vm up`. The first boot installs Docker and Sysbox in the VM (several
    minutes); later boots take seconds.
 4. **The image:** `pnpm box image build` builds `tarfa-box-agent` in the VM (Ubuntu 24.04,
@@ -83,8 +93,9 @@ The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm
   (`claude -p`, Sonnet, at most 30 turns) adds a column and a test to a small Node + Postgres
   repository, runs `npm test` until it passes and commits. The host fetches the commit, checks it
   changed the schema and the test, and runs `npm test` on a clean checkout of it (more tests than
-  before, all passing). No string of an Anthropic key's shape is found under `/work` or the
-  agent's home, and no `sk-ant-` prefix in PID 1's, claude's or the container's environment. It
+  before, all passing). No string of an Anthropic credential's shape (API key or OAuth token) is
+  found under `/work` or the agent's home, and no `sk-ant-` prefix in PID 1's, claude's or the
+  container's environment. It
   spends real tokens (about 75k, mostly cached input): run it once.
 - `TARFA_BOX_BUDGET=1 heavy pnpm --filter @tarfa/box exec vitest run budget.live` — the memory
   measurement below (about 15 minutes; it removes its boxes afterwards).
@@ -142,14 +153,15 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
   under the cap; one admitted request can run past it, by up to its own size.
 - **`-sandbox on,spawn=deny` is not possible.** The proxies are reached through `cmd:` guestfwd,
   which spawns a dialer per connection, so QEMU's spawn sandbox cannot be enabled.
-- **Interactive Claude Code may be refused by the account.** Claude Code puts a billing line in
-  its system prompt, `x-anthropic-billing-header: cc_version=…; cc_entrypoint=cli;` in the
-  interactive session and `cc_entrypoint=sdk-cli` under `claude -p`. With the key these tests
-  were run with, every interactive request gets 400 "Your credit balance is too low" while
-  `claude -p` works. The entrypoint is the trigger: the same request passes with `sdk-cli`, and a
-  `-p` request fails with `cli`. It fails the same way sent straight to the API from the host, with
-  or without the client's own user agent, so the account decides it, not the proxy; the proxy does
-  not rewrite the body to get around it.
+- **Any process in a box can spend the subscription.** The proxy cannot tell clients apart: a
+  request with a bearer gets the subscription token, whoever sent it, including a client given
+  `ANTHROPIC_AUTH_TOKEN` (sent as a bearer). Give an API-key client (Pi, OpenCode) only
+  `ANTHROPIC_API_KEY=box-proxy`, set for that command, never in the
+  container's environment: Claude Code prefers an API key over its OAuth token, and interactive
+  Claude Code billed to an API key is refused by an account whose only credit is a promotional
+  grant that excludes Claude Code ("Your credit balance is too low"). Boxes share the
+  subscription's usage limits with every other session on it; the daily token cap is the only
+  brake the proxy adds.
 - **`--extra` refuses known secret paths, best-effort.** It refuses paths such as `~/.ssh`,
   `~/.aws` or `~/.config/tarfa-box` and anything that holds them, but cannot recognise every
   secret: check what you copy in.

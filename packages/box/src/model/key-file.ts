@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 
-/** Reads the API key, refusing a link, or a file another user owns or can read. */
+/** Reads a credential file, refusing a link, or a file another user owns or can read. */
 export async function readKeyFile(path: string, uid: number | undefined = process.getuid?.()): Promise<string> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {

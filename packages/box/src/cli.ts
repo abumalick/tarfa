@@ -20,6 +20,7 @@ import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
 const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(CONFIG_DIR, 'anthropic-key');
+const SUBSCRIPTION_TOKEN_PATH = join(CONFIG_DIR, 'claude-oauth-token');
 const UPSTREAM = new URL('https://api.anthropic.com');
 
 function proxiesCommand(): string[] {
@@ -40,16 +41,19 @@ async function runProxies(): Promise<void> {
     socketPath: paths.modelSocket,
     upstream: UPSTREAM,
     readKey: () => readKeyFile(KEY_PATH),
+    readSubscriptionToken: () => readKeyFile(SUBSCRIPTION_TOKEN_PATH),
     dailyTokenCap: config.dailyTokenCap,
     usage: new FileUsageStore(),
     now: () => new Date(),
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), model: e })}\n`),
   });
   process.stdout.write(`tarfa-box proxies: egress ${egress.socketPath}, model ${model.socketPath}\n`);
-  // The model proxy reads the key per request and answers 503 while it is refused: say why once, up front.
-  await readKeyFile(KEY_PATH).catch((error: unknown) => {
-    process.stderr.write(`tarfa-box proxies: warning: the model proxy cannot use its key: ${error instanceof Error ? error.message : String(error)}\n`);
-  });
+  // The model proxy reads each credential per request and answers 503 while it is refused: say why once, up front.
+  for (const [what, path] of [['API key (API-key clients)', KEY_PATH], ['subscription token (Claude Code)', SUBSCRIPTION_TOKEN_PATH]] as const) {
+    await readKeyFile(path).catch((error: unknown) => {
+      process.stderr.write(`tarfa-box proxies: warning: the model proxy cannot use its ${what}: ${error instanceof Error ? error.message : String(error)}\n`);
+    });
+  }
   const stop = () => {
     // Open tunnels can keep close() waiting; the unit is stopping either way.
     setTimeout(() => process.exit(0), 5000).unref();

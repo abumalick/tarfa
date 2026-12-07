@@ -15,6 +15,7 @@ import { loggableBetas, startModelProxy, type ModelProxyOptions } from './proxy'
 import type { UsageStore } from './usage';
 
 const KEY = 'test-key';
+const TOKEN = 'test-subscription-token';
 const CONCURRENCY_BODY =
   '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box concurrent request limit reached"}}';
 const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box daily token cap reached"}}';
@@ -103,6 +104,7 @@ describe('model proxy', () => {
       socketPath: join(sockDir, 'proxy.sock'),
       upstream: upstreamUrl,
       readKey: async () => KEY,
+      readSubscriptionToken: async () => TOKEN,
       dailyTokenCap: 1000,
       usage,
       now,
@@ -138,14 +140,14 @@ describe('model proxy', () => {
     await new Promise<void>((done) => upstream.close(() => done()));
   });
 
-  it('replaces every incoming credential with the key from readKey', async () => {
+  it('replaces every incoming credential of an api-key client with the key from readKey', async () => {
     const sock = await start();
     const reply = await send(sock, {
       method: 'POST',
       path: '/v1/messages',
       headers: {
         'x-api-key': 'stolen',
-        authorization: 'Bearer x',
+        authorization: 'Basic eDp5',
         'proxy-authorization': 'Basic eDp5',
         cookie: 'a=b',
         'anthropic-version': '2023-06-01',
@@ -183,10 +185,20 @@ describe('model proxy', () => {
     });
     await send(sock, { method: 'GET', path: '/v1/models' });
     expect(events).toEqual([
-      { method: 'POST', path: '/v1/messages', status: 200, beta: ['a-1', 'b-2'], betaDropped: 0, userAgent: true, xApp: false },
-      { method: 'GET', path: '/v1/models', status: 200, beta: [], betaDropped: 0, userAgent: false, xApp: false },
+      { method: 'POST', path: '/v1/messages', status: 200, auth: 'api-key', beta: ['a-1', 'b-2'], betaDropped: 0, userAgent: true, xApp: false },
+      { method: 'GET', path: '/v1/models', status: 200, auth: 'api-key', beta: [], betaDropped: 0, userAgent: false, xApp: false },
     ]);
     expect(JSON.stringify(events)).not.toMatch(/stolen|test-key|secret-body/);
+  });
+
+  it('logs a bearer request as subscription, never the token', async () => {
+    const events: unknown[] = [];
+    const sock = await start({ log: (e) => events.push(e) });
+    await send(sock, { path: '/v1/models', headers: { authorization: 'Bearer box-proxy' } });
+    expect(events).toEqual([
+      { method: 'GET', path: '/v1/models', status: 200, auth: 'subscription', beta: [], betaDropped: 0, userAgent: false, xApp: false },
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/box-proxy|test-subscription-token/);
   });
 
   it.each([
@@ -331,6 +343,85 @@ describe('model proxy', () => {
     expect(reply.body).not.toContain(KEY);
     expect(reply.body).not.toContain('cannot read');
     expect(seen).toEqual([]);
+  });
+
+  it('answers a client in subscription mode with the subscription token, never the key', async () => {
+    const readKey = vi.fn(async () => KEY);
+    const sock = await start({ readKey });
+    const reply = await send(sock, {
+      method: 'POST',
+      path: '/v1/messages?beta=true',
+      headers: {
+        authorization: 'Bearer box-proxy',
+        'x-api-key': 'stolen',
+        'proxy-authorization': 'Basic eDp5',
+        cookie: 'a=b',
+        'anthropic-beta': 'claude-code-20250219,oauth-2025-04-20',
+        'content-type': 'application/json',
+      },
+      body: '{"model":"m"}',
+    });
+    expect(reply.status).toBe(200);
+    const h = seen[0]!.headers;
+    expect(h.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(h['x-api-key']).toBeUndefined();
+    expect(h['proxy-authorization']).toBeUndefined();
+    expect(h.cookie).toBeUndefined();
+    expect(h['anthropic-beta']).toBe('claude-code-20250219,oauth-2025-04-20');
+    expect(seen[0]!.body).toBe('{"model":"m"}');
+    expect(readKey).not.toHaveBeenCalled();
+  });
+
+  it('recognises the bearer scheme in any case', async () => {
+    const sock = await start();
+    await send(sock, { path: '/v1/models', headers: { authorization: 'bearer box-proxy' } });
+    expect(seen[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]!.headers['x-api-key']).toBeUndefined();
+  });
+
+  it('treats a non-bearer authorization as api-key mode', async () => {
+    const sock = await start();
+    await send(sock, { path: '/v1/models', headers: { authorization: 'Basic eDp5' } });
+    expect(seen[0]!.headers['x-api-key']).toBe(KEY);
+    expect(seen[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it('answers 503 in subscription mode when the token cannot be read, without falling back to the key', async () => {
+    const readKey = vi.fn(async () => KEY);
+    const sock = await start({
+      readKey,
+      readSubscriptionToken: async () => {
+        throw new Error(`cannot read ${TOKEN}`);
+      },
+    });
+    const reply = await send(sock, { path: '/v1/models', headers: { authorization: 'Bearer box-proxy' } });
+    expect(reply.status).toBe(503);
+    expect(reply.body).not.toContain(TOKEN);
+    expect(readKey).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+  });
+
+  it('answers 503 in api-key mode when the key cannot be read, without falling back to the token', async () => {
+    const readSubscriptionToken = vi.fn(async () => TOKEN);
+    const sock = await start({
+      readKey: async () => {
+        throw new Error('missing');
+      },
+      readSubscriptionToken,
+    });
+    expect((await send(sock, { path: '/v1/models' })).status).toBe(503);
+    expect(readSubscriptionToken).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+  });
+
+  it('trims the subscription token and answers 503 when it is empty', async () => {
+    const sock = await start({ readSubscriptionToken: async () => `${TOKEN}\n` });
+    await send(sock, { path: '/v1/models', headers: { authorization: 'Bearer x' } });
+    expect(seen[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    await proxy!.close();
+    const empty = await start({ readSubscriptionToken: async () => ' \n' });
+    expect((await send(empty, { path: '/v1/models', headers: { authorization: 'Bearer x' } })).status).toBe(503);
+    expect(seen).toHaveLength(1);
   });
 
   it('answers 502 when upstream is unreachable and keeps serving', async () => {

@@ -47,14 +47,18 @@ describe('containerArgs', () => {
     expect(flag(args, '--memory-swap')).toBe(flag(args, '--memory'));
   });
 
-  it('points the box at the egress and model proxies with a placeholder key', () => {
+  it('points the box at the egress and model proxies with a placeholder subscription token', () => {
     expect(envOf(containerArgs(spec))).toMatchObject({
       HTTP_PROXY: 'http://10.0.2.100:3128',
       HTTPS_PROXY: 'http://10.0.2.100:3128',
       NO_PROXY: '10.0.2.101,localhost,127.0.0.1,::1',
       ANTHROPIC_BASE_URL: 'http://10.0.2.101:80',
-      ANTHROPIC_API_KEY: 'box-proxy',
+      CLAUDE_CODE_OAUTH_TOKEN: 'box-proxy',
     });
+  });
+
+  it('sets no ANTHROPIC_API_KEY, which Claude Code would use instead of the subscription token', () => {
+    expect(envOf(containerArgs(spec))).not.toHaveProperty('ANTHROPIC_API_KEY');
   });
 
   it("turns off Claude Code's direct calls home, its updater and its plugin auto-install", () => {
