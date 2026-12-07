@@ -22,7 +22,6 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
   };
   const boxes = {
     available: vi.fn(async () => true),
-    recipeFor: vi.fn(() => undefined),
     start: vi.fn(async (_name: string, _projectPath: string, _launch: BoxLaunch, _extras: Extra[]) => {}),
     attachArgv: vi.fn((name: string) => ['ssh', '-t', `attach ${name}`]),
     attachProxyArgv: vi.fn(() => ['/bin/node', '/agent/proxy.js']),

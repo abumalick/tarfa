@@ -1,6 +1,7 @@
 // A box's terminal output, with every string sequence dropped: OSC (clipboard, hyperlinks,
 // titles, status, colour queries), DCS (tmux passthrough included), SOS, PM, APC and tmux's
-// `ESC k` rename; also a title push or pop (CSI 22 t, CSI 23 t), which could undo a rename. It
+// `ESC k` rename; also every window op (a CSI with final `t` and no intermediate): a title push or
+// pop (22 or 23, as any parameter) could undo a rename, and the rest only resize or report. It
 // runs twice: in the attach proxy, between the box and the host pane, so host tmux never acts on
 // or answers one (an OSC 52 query would read the host's paste buffer); and on the agent's stream
 // to the phone, as a second layer (docs/BOXES.md).
@@ -22,7 +23,7 @@ type State = 'ground' | 'escape' | 'escape-intermediate' | 'csi' | 'csi-drop' | 
 const STRING_INTRODUCERS = new Set([']', 'P', 'X', '^', '_', 'k']);
 const C1_STRING_INTRODUCERS = new Set(['\x90', '\x98', '\x9d', '\x9e', '\x9f']);
 const CSI_MAX = 64;
-const TITLE_STACK = /^(?:\x1b\[|\x9b)2[23](?:;[0-9;]*)?t$/;
+const WINDOW_OP = /^(?:\x1b\[|\x9b)[^ -/]*t$/;
 
 const isC0 = (ch: string) => ch < ' ' || ch === '\x7f';
 const isCancel = (ch: string) => ch === '\x18' || ch === '\x1a';
@@ -80,7 +81,7 @@ export function boxOutputFilter(): (chunk: string) => string {
           else if (isCancel(ch) || isC1(ch)) ground(ch);
           else if (isC0(ch)) out += ch;
           else if (ch >= '@' && ch <= '~') {
-            if (state === 'csi' && !TITLE_STACK.test(csi + ch)) out += csi + ch;
+            if (state === 'csi' && !WINDOW_OP.test(csi + ch)) out += csi + ch;
             state = 'ground';
           } else if (state === 'csi') {
             csi += ch;

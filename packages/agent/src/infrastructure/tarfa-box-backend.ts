@@ -6,7 +6,7 @@ import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
-import { fetchOut, hostEnv, NoNewCommitsError, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
+import { fetchOut, hostEnv, NoNewCommitsError, printable, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
 import { boxPaths, guestExec, vmStatus, type GuestTarget } from '@tarfa/box/vm';
 import type { BoxBackend, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
 import { childEnv } from './child-env';
@@ -31,6 +31,13 @@ class ChildEnvShell implements Shell {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+// What the box prints reaches the workspace log, `tarfa close` and the phone: never a terminal escape.
+function clean(error: unknown): Error {
+  const text = message(error);
+  const safe = printable(text);
+  return error instanceof Error && safe === text ? error : new Error(safe, { cause: error });
 }
 
 export interface TarfaBoxBackendOptions {
@@ -75,12 +82,14 @@ export class TarfaBoxBackend implements BoxBackend {
     }
   }
 
-  recipeFor(projectPath: string): Recipe | undefined {
-    return recipeFor(projectPath, loadRecipes(this.recipesDir), childEnv(hostEnv()));
+  async start(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void> {
+    await this.startBox(name, projectPath, launch, extras).catch((error: unknown) => {
+      throw clean(error);
+    });
   }
 
-  async start(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void> {
-    const recipe = this.recipeFor(projectPath);
+  private async startBox(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void> {
+    const recipe = recipeFor(projectPath, loadRecipes(this.recipesDir), childEnv(hostEnv()));
     await this.requireImage(recipe);
     await createBox(this.shell, this.target, { name, memMiB: recipe?.memMiB, cpus: recipe?.cpus, image: recipe && recipeImage(recipe) });
     try {
@@ -108,23 +117,34 @@ export class TarfaBoxBackend implements BoxBackend {
   }
 
   async collect(name: string, projectPath: string): Promise<BoxCollectResult> {
+    const box = boxExecFor(this.shell, this.target, name);
     let fetched = 0;
     try {
-      fetched = (await fetchOut(this.shell, boxExecFor(this.shell, this.target, name), projectPath, name)).commits;
+      fetched = (await fetchOut(this.shell, box, projectPath, name)).commits;
     } catch (error) {
-      if (!(error instanceof NoNewCommitsError)) return { fetched: 0, removed: false, error: message(error) };
-      // Nothing to fetch: a work tree with changes never committed is kept for whoever wants them.
-      const status = await boxExecFor(this.quick, this.target, name).run('git status --porcelain', undefined, { login: false }).catch((statusError: unknown) => statusError as Error);
-      if (status instanceof Error) return { fetched: 0, removed: false, error: message(status) };
-      if (status.code !== 0) return { fetched: 0, removed: false, error: `git status failed in the box (exit ${status.code}): ${status.stderr.trim()}` };
-      if (status.stdout.toString('utf8').trim() !== '') return { fetched: 0, removed: false, kept: 'dirty' };
+      if (!(error instanceof NoNewCommitsError)) return { fetched: 0, removed: false, error: clean(error).message };
     }
+    // The fetch takes HEAD's commits only: changes never committed, a stash or another branch stay in the box for whoever wants them.
+    const unfetched = await this.unfetchedWork(name).catch((error: unknown) => clean(error));
+    if (unfetched instanceof Error) return { fetched, removed: false, error: unfetched.message };
+    if (unfetched) return { fetched, removed: false, kept: 'dirty' };
     try {
       await removeBox(this.quick, this.target, name);
       return { fetched, removed: true };
     } catch (error) {
-      return { fetched, removed: false, error: message(error) };
+      return { fetched, removed: false, error: clean(error).message };
     }
+  }
+
+  private async unfetchedWork(name: string): Promise<boolean> {
+    const box = boxExecFor(this.quick, this.target, name);
+    const status = await box.run('git -c status.showUntrackedFiles=normal status --porcelain', undefined, { login: false });
+    if (status.code !== 0) throw new Error(`git status failed in the box (exit ${status.code}): ${status.stderr}`);
+    if (status.stdout.toString('utf8').trim() !== '') return true;
+    const refs = await box.run('git rev-list --count --all --not HEAD', undefined, { login: false });
+    const count = refs.stdout.toString('utf8').trim();
+    if (refs.code !== 0 || !/^\d+$/.test(count)) throw new Error(`git rev-list failed in the box (exit ${refs.code}): ${refs.stderr}`);
+    return count !== '0';
   }
 
   async list(): Promise<string[]> {
@@ -138,8 +158,10 @@ export class TarfaBoxBackend implements BoxBackend {
     return result.stdout.toString('utf8').split('\n').filter((name) => name !== '');
   }
 
-  remove(name: string): Promise<void> {
-    return removeBox(this.quick, this.target, name);
+  async remove(name: string): Promise<void> {
+    await removeBox(this.quick, this.target, name).catch((error: unknown) => {
+      throw clean(error);
+    });
   }
 
   private async requireImage(recipe: Recipe | undefined): Promise<void> {

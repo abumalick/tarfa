@@ -126,24 +126,29 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
     `boxes-need-title-lock`).
   - **Close** collects the box after the kill, and after the pane's scope is reaped (an attach
     loop that outlived the kill would retry into a box being removed): `BoxBackend.collect`
-    fetches its commits into `box/<box>` and removes it, or keeps it when the fetch fails, when
-    `git status` fails in it, or when a box with no new commits has uncommitted changes. The
-    quick ssh steps (`git status`, `docker rm`, the image check, the box list) time out after
+    fetches its commits into `box/<box>` and removes it. Before any removal, fetched or not, it
+    runs `git -c status.showUntrackedFiles=normal status --porcelain` and `git rev-list --count
+    --all --not HEAD` in the box, and keeps it (`kept: 'dirty'`, with the fetched count) when
+    either finds something: changes, untracked files, a stash or another branch. It also keeps
+    it when the fetch or either check fails. Every error built from the box's output is passed
+    through `printable` (no terminal escapes) before it reaches the log or `tarfa close`. The
+    quick ssh steps (`git status`, `git rev-list`, `docker rm`, the image check, the box list) time out after
     60 s; the bundle fetch has only the guest exec's 10-minute bound. The closed entry waits for the collect and carries its result
     (`box: {name, fetched, removed, kept?, error?}`). The phone's close stays detached
-    (`finishClose`); `POST /close` waits for the collect, and answers with `box`, so `tarfa close`
-    prints one of:
+    (`finishClose`); `POST /close` awaits the scope's reap, then the collect (only the browser
+    teardown stays detached), and answers with `box`, so `tarfa close` prints one of:
     - `box <box>: fetched <n> commit(s) into box/<box>, removed`
     - `box <box>: no new commits, removed`
     - `box <box>: fetched <n> commit(s) into box/<box>, kept: <error>` (the removal failed)
     - `box <box> kept: <error>`
-    - `box <box> kept: uncommitted changes`
+    - `box <box>: fetched <n> commit(s) into box/<box>, kept: uncommitted changes or other refs`
+    - `box <box> kept: uncommitted changes or other refs`
 
     It exits 0 when the box is kept: the workspace did close. When the agent has not answered
-    within fetch's 300 s header timeout, it prints `<id>: the agent took the close but has not
-    answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and
-    ~/.tarfa/workspace-log.jsonl`: the close itself is unconfirmed, and the agent writes the
-    collect's result to the log when it is done. The box a
+    within fetch's 300 s header timeout, it prints `<id>: the agent has not answered the close in
+    300 s (a boxed close may still be collecting its box): check tarfa ls and
+    ~/.tarfa/workspace-log.jsonl` and exits non-zero: the close itself is unconfirmed, and the
+    agent writes the collect's result to the log when it is done. The box a
     close acts on is the session's `@tarfa_box`, which `tarfa-guard.sh` refuses to set by hand.
   - **Park** is refused (`ParkResult` `boxed`, error code `park-boxed`): the box runs on, so parking
     would free nothing.
@@ -197,7 +202,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   urgent member, and Next walks children of parents folded by nesting too (a parent's own fold, not a stage fold).
   **`tarfa close <id>...` is the phone's close** (`POST /close`, the hooks secret;
   `application/retire-workspace.ts` is shared with the phone's path, so the two cannot drift): the
-  snapshot, the kill, the `closed-by-user` log line, the state drop, the reply, then the scope reap.
+  snapshot, the kill, the `closed-by-user` log line, the state drop, the reply, then the scope reap
+  (a boxed workspace's reply waits for the scope reap and the box's collect, above).
   The agent refuses an id that names no workspace, and the CLI the caller's own workspace (the kill
   would take the command with it). **It is deliberately not limited to the
   caller's children:** one Linux user can `tmux kill-session` anything anyway, the phone and

@@ -597,7 +597,6 @@ describe('ConnectionHandler control routing', () => {
     function boxes(available = true) {
       return {
         available: async () => available,
-        recipeFor: () => undefined,
         start: vi.fn(async () => undefined),
         attachArgv: (name: string) => ['box-attach', name],
         attachProxyArgv: () => ['box-attach-proxy'],
@@ -1076,7 +1075,6 @@ describe('ConnectionHandler park/unpark', () => {
     const order: string[] = [];
     const boxes = {
       available: async () => true,
-      recipeFor: () => undefined,
       start: async () => undefined,
       attachArgv: () => [],
       attachProxyArgv: () => [],

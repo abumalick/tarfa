@@ -1,7 +1,6 @@
-import type { Recipe } from '@tarfa/box/recipe';
 import type { Extra } from '@tarfa/box/transfer';
 
-export type { Extra, Recipe };
+export type { Extra };
 
 /** What Claude Code starts with in a new box. */
 export interface BoxLaunch {
@@ -22,7 +21,6 @@ export interface BoxCollectResult {
 export interface BoxBackend {
   /** The VM's unit is active and its state dir exists. Never starts the VM, never throws. */
   available(): Promise<boolean>;
-  recipeFor(projectPath: string): Recipe | undefined;
   /** Checks the image, creates the box and pushes the project's HEAD with `launch`; removes the box on any failure after creating it. */
   start(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void>;
   attachArgv(name: string): string[];
@@ -30,7 +28,8 @@ export interface BoxBackend {
   attachProxyArgv(): string[];
   /**
    * Fetches the box's commits into `box/<name>`, then removes the box; keeps it when the fetch fails.
-   * A box with no new commits is removed when its work tree is clean, else kept (`kept: 'dirty'`).
+   * A box whose work tree has changes, or with commits HEAD does not reach (a stash, another branch),
+   * is kept (`kept: 'dirty'`), with whatever was fetched.
    */
   collect(name: string, projectPath: string): Promise<BoxCollectResult>;
   list(): Promise<string[]>;

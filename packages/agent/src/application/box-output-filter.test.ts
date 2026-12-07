@@ -24,9 +24,15 @@ describe('boxOutputFilter', () => {
     expect(run([`a${ESC}Px${ESC}${ESC}\n]52;c;?${BEL}b`])).toBe('a\nb');
   });
 
-  it('drops a title push or pop (CSI 22 t, CSI 23 t), which could undo a rename, and keeps other window ops', () => {
+  // A title push or pop (22 or 23, as any parameter) could undo a rename.
+  it('drops every window op (CSI ... t without an intermediate)', () => {
     expect(run([`a${ESC}[22;0tb${ESC}[23;0tc${ESC}[23tdx${ESC}[22`, ';2te'])).toBe('abcdxe');
-    expect(run([`${ESC}[18t${ESC}[8;24;80t`])).toBe(`${ESC}[18t${ESC}[8;24;80t`);
+    expect(run([`a${ESC}[1;23;0tb${ESC}[023tc\x9b22td`])).toBe('abcd');
+    expect(run([`a${ESC}[18tb${ESC}[8;24;80tc${ESC}[td`])).toBe('abcd');
+  });
+
+  it('keeps a CSI t with an intermediate, which is no window op', () => {
+    expect(run([`${ESC}[5 t`])).toBe(`${ESC}[5 t`);
   });
 
 

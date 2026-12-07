@@ -56,6 +56,7 @@ import type { BoxBackend } from '../ports/box-backend-port';
 import { listWorkspaces } from '../application/list-workspaces';
 import { isHiddenPath } from '../application/is-hidden-path';
 import { closeWorkspaceBrowserSessions } from '../application/close-workspace-browsers';
+import { reapWorkspaceScope } from '../application/reap-workspace-scope';
 import { OpenRequests, type OpenRequest } from '../application/open-requests';
 import { openUrl } from '../application/open-url';
 
@@ -550,11 +551,12 @@ export class WsServer {
       );
       this.broadcastClosed(id);
       // `tarfa close` prints what became of the box, so this answer waits for the collect; the
-      // phone's close does not (ConnectionHandler). The scope's reap starts first, as in finishClose.
-      const tail = finishClose(this.deps, id, { scope: retired.scope });
+      // phone's close does not (ConnectionHandler). As in finishClose, the scope is reaped before
+      // the collect: an attach loop that outlived the kill would retry into a box being removed.
+      if (retired.box) await reapWorkspaceScope(this.deps, retired.scope);
+      void finishClose(this.deps, id, { scope: retired.box ? null : retired.scope });
       const box = retired.box ? await collectClosedBox(this.deps, retired.box) : undefined;
       json(200, { result: 'closed', ...(box ? { box } : {}) });
-      void tail;
     } catch (err) {
       json(500, { error: (err as Error).message });
     }

@@ -125,7 +125,7 @@ export function requireAbsolute(path: string, what: string): string {
 }
 
 /** Strips control characters (terminal escapes) from text that may come from the box. */
-function printable(s: string): string {
+export function printable(s: string): string {
   return s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?').trim().slice(0, 2000);
 }
 

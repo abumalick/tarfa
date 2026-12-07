@@ -54,8 +54,11 @@ character into `_` and draws lines with the ACS charset.
 Details and wordings in `docs/WORKSPACES.md`; the rules:
 
 - **Close** kills the session, reaps its scope, then collects: `pnpm box fetch`'s path brings
-  the box's new commits into `box/<id>` in the project and removes the box. The box is kept
-  when the fetch or `git status` fails, or when it has no new commits but uncommitted changes.
+  the box's new commits into `box/<id>` in the project and removes the box. Before any removal
+  the box is checked: it is kept, with whatever was fetched, when its work tree has changes
+  (untracked files included) or when it holds commits HEAD does not reach (a stash, another
+  branch), and when that check or the fetch fails. Text from the box (its errors) is stripped of
+  control characters before it reaches the log, `tarfa close` or the phone.
   `tarfa close` waits for the collect and prints its result; the phone's close does not.
 - **Park** is refused (`park-boxed`): the box would run on unseen.
 - **Lost with the tmux server**, a boxed workspace is parked with `command: 'box'`; opening it
@@ -85,11 +88,12 @@ enough for what it covers:
    pty of its own, copies the pane's input to it untouched (raw mode), passes resizes on, exits
    with the attach's code, and copies its output to the pane through `boxOutputFilter`, which
    drops every string sequence: OSC (ended by BEL or ST), DCS (tmux passthrough included), SOS,
-   PM, APC and tmux's `ESC k` rename, and the title push and pop (CSI 22 t, CSI 23 t) that could
-   undo a rename. What is proven, by a property test against a model of the receiving parser
+   PM, APC and tmux's `ESC k` rename, and every window op (a CSI with final `t` and no
+   intermediate): the title push and pop (22 or 23, as any parameter) could undo a rename, and
+   the rest only resize or report. What is proven, by a property test against a model of the receiving parser
    (200k seeded sequences plus every known bypass) and end to end on a sandbox tmux: the host
-   tmux's parser never enters a string state from a box's output, so it never acts on or
-   answers a box's OSC 52, OSC 7501, title or passthrough. The filter follows the terminal's own
+   tmux's parser never enters a string state or dispatches a window op from a box's output, so
+   it never acts on or answers a box's OSC 52, OSC 7501, title, title stack or passthrough. The filter follows the terminal's own
    parser states: an ESC is held across C0 controls and a repeated ESC (a terminal's escape state
    survives both), so it can never pair with a later `]`. This is the only layer that closes the
    host side: with `set-clipboard on`, a pane's OSC 52 writes the host server's paste buffers and an OSC 52
@@ -145,7 +149,7 @@ and again after every base image build. What a working recipe taught:
   only in the working tree, are not in `/work`. Put the recipe's own scripts in the image
   (`COPY` in its Dockerfile) and call them by absolute path from the notes.
 - **Seed extras go to ignored paths.** An extra the project's `.gitignore` does not cover makes
-  `/work` dirty, and a close with no new commits then keeps the box (`uncommitted changes`).
+  `/work` dirty, and a close then keeps the box (`uncommitted changes or other refs`).
 - **An extra is capped at 500 MB.** Trim what the box does not need (translations, docs) in
   the seed rather than raising the cap.
 - **The seed runs with the host user's rights.** It must not execute anything from the checkout
@@ -160,7 +164,16 @@ and again after every base image build. What a working recipe taught:
 - **The VM.** `pnpm box vm up` after a host reboot or a proxies crash (transient units, no
   restart policy); until then a boxed create is refused and a boxed workspace parked by a lost
   server cannot be reopened.
-- **Images.** `pnpm box image build`, then every recipe image, when the base changes.
+- **Images.** `pnpm box image build`, then every recipe image, when the base changes. Images
+  built before the entrypoint waited on the control dir (`/home/agent/.tarfa-box/ready`, written by
+  the push) rather than `/work/.box/ready` start no Claude Code: rebuild the base image and every
+  recipe image.
+- **The attach proxy's install.** A boxed pane runs the agent's own node and the proxy's
+  absolute path (above). If that install or worktree is removed, the pane's attach loop retries
+  every 2 s until the workspace is closed: close it and open it again (the box is kept or
+  collected as on any close).
+- **The phone's box switch.** The agent probes the box VM once, at start, to advertise
+  `boxes`: after `pnpm box vm up`, restart the agent for the create form to offer "Run in a box".
 - **Credentials and reach.** The token files and `allowlist.txt` (README, Setup).
 - **Reviewing the work.** A close leaves `box/<id>` in the project: review, merge or delete it
   by hand. It also leaves the recorded base, `refs/box-base/<id>`: `pnpm box fetch <id> --repo

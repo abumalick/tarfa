@@ -1080,19 +1080,42 @@ describe('TarfaStore', () => {
     });
   }
 
-  it('stops waiting on the first new workspace of the machine, opening it only when it is the folder asked for', () => {
+  // Another workspace (a `tarfa spawn`, another device) can appear on the machine meanwhile.
+  it('keeps waiting through a new workspace in another folder, then opens the one asked for', () => {
     const { store, sockets } = build([mac]);
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
     store.goCreate();
-    store.requestCreate('mac', '/home/u/workspace/demo', 'claude');
+    store.requestCreate('mac', '/home/u/workspace/demo/', 'claude');
     sockets['wss://mac']!.deliver({
       type: 'workspaceUpdated',
       workspace: { machineId: 'mac', id: 'else-1', name: 'else', projectPath: '/home/u/elsewhere', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
     });
-    expect(store.creating).toBe(false);
+    expect(store.creating).toBe(true);
     expect(store.view).toBe('create');
+    expect(store.active).toBeNull();
+    sockets['wss://mac']!.deliver({
+      type: 'workspaceUpdated',
+      workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+    });
+    expect(store.creating).toBe(false);
+    expect(store.active?.id).toBe('demo-1');
+  });
+
+  it('leaves an error off the create form to its own view, as without a pending create', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    store.goCreate();
+    store.requestCreate('mac', '/p', 'claude');
+    store.cancelCreate();
+    expect(store.view).toBe('list');
+    sockets['wss://mac']!.deliver({ type: 'error', code: 'internal', message: 'some other failure' });
+    expect(store.actionError).toBe('some other failure');
+    expect(store.createError).toBeNull();
+    expect(store.creating).toBe(true);
   });
 
   it('gives a create error to the create form even while the folder picker is open', () => {

@@ -150,7 +150,6 @@ describe('spawnWorkspace (real tmux, sandbox socket)', () => {
         spawnDir: join(sandbox, 'spawn'),
         boxes: {
           available: async () => true,
-          recipeFor: () => undefined,
           start: async () => undefined,
           attachArgv: () => [attach, 'a b', "it's"],
           attachProxyArgv: () => boxAttachProxyArgv(),

@@ -1183,9 +1183,10 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
         { name: 'acme-3', fetched: 0, removed: false, error: 'ssh: connect refused' },
         { name: 'acme-4', fetched: 0, removed: false, kept: 'dirty' },
         { name: 'acme-5', fetched: 1, removed: false, error: 'docker rm failed' },
+        { name: 'acme-6', fetched: 3, removed: false, kept: 'dirty' },
       ];
       const fetch = async () => Response.json({ result: 'closed', box: boxes.shift() });
-      const ids = ['perch-a1', 'perch-a2', 'perch-a3', 'perch-a4', 'perch-a5'];
+      const ids = ['perch-a1', 'perch-a2', 'perch-a3', 'perch-a4', 'perch-a5', 'perch-a6'];
       expect(await run(['close', ...ids], env, home, io(fakeTmux().tmux, { fetch }))).toBe(
         [
           'perch-a1: closed',
@@ -1195,9 +1196,11 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
           'perch-a3: closed',
           'box acme-3 kept: ssh: connect refused',
           'perch-a4: closed',
-          'box acme-4 kept: uncommitted changes',
+          'box acme-4 kept: uncommitted changes or other refs',
           'perch-a5: closed',
           'box acme-5: fetched 1 commit(s) into box/acme-5, kept: docker rm failed',
+          'perch-a6: closed',
+          'box acme-6: fetched 3 commit(s) into box/acme-6, kept: uncommitted changes or other refs',
         ].join('\n'),
       );
     });
@@ -1208,8 +1211,8 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       const fetch = async () => {
         throw new TypeError('fetch failed', { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) });
       };
-      expect(await run(['close', 'perch-a1'], env, home, io(fakeTmux().tmux, { fetch }))).toBe(
-        'perch-a1: the agent took the close but has not answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl',
+      await expect(run(['close', 'perch-a1'], env, home, io(fakeTmux().tmux, { fetch }))).rejects.toThrow(
+        new Error('perch-a1: the agent has not answered the close in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl'),
       );
     });
 
@@ -1568,7 +1571,6 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       const started: Array<{ name: string; projectPath: string; launch: BoxLaunch; extras: Extra[] }> = [];
       const boxes: BoxBackend = {
         available: async () => true,
-        recipeFor: () => undefined,
         start: async (name, projectPath, launch, extras) => {
           started.push({ name, projectPath, launch, extras });
         },

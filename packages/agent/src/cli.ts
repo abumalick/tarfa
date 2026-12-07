@@ -550,7 +550,8 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
         } catch (error) {
           // A boxed close may wait that long on its collect, but the close itself is not confirmed.
           if (!(error instanceof AgentSlowError)) throw error;
-          lines.push(`${id}: the agent took the close but has not answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl`);
+          failed = true;
+          lines.push(`${id}: the agent has not answered the close in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl`);
           continue;
         }
         const { status, json } = answer;
@@ -610,8 +611,7 @@ function isClosedBox(value: unknown): value is ClosedBox {
 export function closedBoxLine(box: ClosedBox): string {
   const fetched = box.fetched > 0 ? `fetched ${box.fetched} commit(s) into box/${box.name}` : 'no new commits';
   if (box.removed) return `box ${box.name}: ${fetched}, removed`;
-  if (box.kept === 'dirty') return `box ${box.name} kept: uncommitted changes`;
-  const why = box.error ?? 'not removed';
+  const why = box.kept === 'dirty' ? 'uncommitted changes or other refs' : (box.error ?? 'not removed');
   return box.fetched > 0 ? `box ${box.name}: ${fetched}, kept: ${why}` : `box ${box.name} kept: ${why}`;
 }
 

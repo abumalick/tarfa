@@ -203,12 +203,17 @@ describe('TarfaBoxBackend.start', () => {
 
 describe('TarfaBoxBackend.collect', () => {
   const isBundle = (args: readonly string[]) => guest(args).includes('git bundle create');
-  const isStatus = (args: readonly string[]) => guest(args).includes('git status --porcelain');
+  const isStatus = (args: readonly string[]) => guest(args).includes('status --porcelain');
+  const isStatusCmd = (c: string) => c.includes('status --porcelain');
+  const isRevList = (args: readonly string[]) => guest(args).includes('rev-list --count --all --not HEAD');
   const isRm = (args: readonly string[]) => guest(args).includes("'docker' 'rm'");
+  // A box with nothing beyond HEAD, unless `reply` says otherwise.
+  const inBox = (reply: (args: readonly string[]) => Reply | undefined = () => undefined) => (_cmd: string, args: readonly string[]) =>
+    reply(args) ?? (isRevList(args) ? { stdout: Buffer.from('0\n') } : undefined);
 
   it('fetches the commits, then removes the box', async () => {
     const bundle = await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { stdout: bundle } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: true });
     expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
     expect(git(project, 'log', '-1', '--format=%s', 'box/feat-1').toString().trim()).toBe('from the box');
@@ -216,29 +221,92 @@ describe('TarfaBoxBackend.collect', () => {
 
   it('keeps the count and says why when the fetch worked but removing failed', async () => {
     const bundle = await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { stdout: bundle } : isRm(args) ? { code: 1, stderr: 'daemon gone' } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isRm(args) ? { code: 1, stderr: 'daemon gone' } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: false, error: 'docker rm failed (exit 1): daemon gone' });
+  });
+
+  it('fetches, then keeps a box whose work tree still has changes', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isStatus(args) ? { stdout: Buffer.from('?? notes.txt\n') } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: false, kept: 'dirty' });
+    expect(shell.guestCmds().find(isStatusCmd)).toContain('git -c status.showUntrackedFiles=normal status --porcelain');
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
+  it('fetches, then keeps a box with a stash or a branch HEAD does not reach', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isRevList(args) ? { stdout: Buffer.from('2\n') } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: false, kept: 'dirty' });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
+  it('fetches, checks, then removes a clean box', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: true });
+    const cmds = shell.guestCmds();
+    const at = (match: (c: string) => boolean) => cmds.findIndex(match);
+    expect(at(isStatusCmd)).toBeGreaterThan(at((c) => c.includes('git bundle create')));
+    expect(at((c) => c.includes('rev-list --count --all --not HEAD'))).toBeGreaterThan(at(isStatusCmd));
+    expect(at(isRmCmd)).toBe(cmds.length - 1);
+  });
+
+  it('fetches, then keeps the box when git status fails in it', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isStatus(args) ? { code: 128, stderr: 'fatal: bad index' } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: false, error: 'git status failed in the box (exit 128): fatal: bad index' });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
+  it('keeps the box when counting the other refs fails or answers no number', async () => {
+    await boxCommitBundle();
+    for (const reply of [{ code: 128, stderr: 'fatal: bad object' }, { stdout: Buffer.from('nonsense\n') }]) {
+      const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : isRevList(args) ? reply : undefined)));
+      const result = await backend(shell).collect('feat-1', project);
+      expect(result).toMatchObject({ fetched: 0, removed: false, error: expect.stringMatching(/^git rev-list failed in the box/) });
+      expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+    }
+  });
+
+  // The error reaches the workspace log, `tarfa close` and the phone.
+  it('strips terminal escapes from what the box prints', async () => {
+    await boxCommitBundle();
+    const hostile = 'fatal: \x1b]52;c;cHduZWQ=\x07 oops \x9b31m red\x1b[0m';
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { code: 1, stderr: hostile } : undefined)));
+    const { error } = await backend(shell).collect('feat-1', project);
+    expect(error).toMatch(/^git status failed in the box \(exit 1\): fatal: /);
+    expect(error).not.toMatch(/[\u001b\u0007\u0080-\u009f]/);
+
+    const removing = new FakeShell((_cmd, args) => (isRm(args) ? { code: 1, stderr: hostile } : undefined));
+    const removal = (await backend(removing).remove('feat-1').catch((e: unknown) => e)) as Error;
+    expect(removal.message).toMatch(/^docker rm failed \(exit 1\): fatal: /);
+    expect(removal.message).not.toMatch(/[\u001b\u0007\u0080-\u009f]/);
+
+    const starting = new FakeShell((_cmd, args) => (guest(args).includes("'docker' 'run'") ? { code: 1, stderr: hostile } : undefined));
+    const start = (await backend(starting).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, []).catch((e: unknown) => e)) as Error;
+    expect(start.message).toMatch(/^docker run failed \(exit 1\): fatal: /);
+    expect(start.message).not.toMatch(/[\u001b\u0007\u0080-\u009f]/);
   });
 
   it('removes a box with no new commits and a clean work tree', async () => {
     await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: true });
-    const status = shell.guestCmds().find((c) => c.includes('git status --porcelain'))!;
+    const status = shell.guestCmds().find((c) => c.includes('status --porcelain'))!;
     expect(status).toContain("'bash' '-c'");
     expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
   });
 
   it('keeps a box with no new commits but uncommitted changes', async () => {
     await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { stdout: Buffer.from(' M a.txt\n') } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { stdout: Buffer.from(' M a.txt\n') } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: false, kept: 'dirty' });
     expect(shell.guestCmds().some(isRmCmd)).toBe(false);
   });
 
   it('keeps a box with no new commits when git status fails in it', async () => {
     await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { code: 128, stderr: 'fatal: not a git repository' } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { code: 128, stderr: 'fatal: not a git repository' } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({
       fetched: 0,
       removed: false,
@@ -249,10 +317,10 @@ describe('TarfaBoxBackend.collect', () => {
 
   it('keeps a box with no new commits when git status cannot run', async () => {
     await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => {
+    const shell = new HostShell(inBox((args) => {
       if (isStatus(args)) throw new Error('ssh vanished');
       return isBundle(args) ? { code: 3 } : undefined;
-    });
+    }));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: false, error: 'ssh vanished' });
     expect(shell.guestCmds().some(isRmCmd)).toBe(false);
   });
@@ -260,7 +328,7 @@ describe('TarfaBoxBackend.collect', () => {
   // A wedged VM must not hold a close for guestExec's 10 minutes on a step that takes seconds.
   it('bounds git status and docker rm to the short step timeout, but not the bundle fetch', async () => {
     await boxCommitBundle();
-    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : undefined));
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { code: 3 } : undefined)));
     await backend(shell).collect('feat-1', project);
     const ssh = shell.calls.filter((c) => c.cmd === 'ssh');
     const timeoutOf = (match: (args: readonly string[]) => boolean) => ssh.find((c) => match(c.args))!.timeoutMs;
@@ -348,11 +416,5 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     const shell = new FakeShell();
     await backend(shell).remove('feat-1');
     expect(shell.guestCmds()).toEqual([expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
-  });
-
-  it('finds the recipe of a project', async () => {
-    await writeRecipe({});
-    expect(backend(new FakeShell()).recipeFor(project)?.name).toBe('acme');
-    expect(backend(new FakeShell()).recipeFor(tmp)).toBeUndefined();
   });
 });

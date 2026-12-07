@@ -179,7 +179,6 @@ const LOADED_WAIT = { timeout: 15_000 };
 function fakeBoxes(available: boolean): BoxBackend {
   return {
     available: async () => available,
-    recipeFor: () => undefined,
     start: async () => undefined,
     attachArgv: () => [],
     attachProxyArgv: () => [],
@@ -1413,7 +1412,11 @@ describe('WsServer (E2E, real tmux)', () => {
     };
     const scopes = {
       scopeForPid: async () => 'tmux-spawn-box.scope',
-      stopScope: async (scope: string) => void order.push(`stop ${scope}`),
+      stopScope: async (scope: string) => {
+        order.push(`stop ${scope}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        order.push('stopped');
+      },
     };
     const deps = { ...makeServerDeps(testConfig(home), noClientLog), boxes, scopes, workspaceLog: { append: async (e: WorkspaceLogEntry) => void logged.push(e) } };
     server = new WsServer(deps);
@@ -1427,7 +1430,7 @@ describe('WsServer (E2E, real tmux)', () => {
     expect(boxes.collect).toHaveBeenCalledWith('acme-1', tmpdir());
     expect(sessionAtCollect).toBe(false);
     // The pane's scope is stopped first, so an attach loop that outlived the kill stops retrying.
-    expect(order).toEqual(['stop tmux-spawn-box.scope', 'collect']);
+    expect(order).toEqual(['stop tmux-spawn-box.scope', 'stopped', 'collect']);
     expect(logged).toEqual([
       expect.objectContaining({ id: name, reason: 'closed-by-user', box: { name: 'acme-1', fetched: 2, removed: true } }),
     ]);
