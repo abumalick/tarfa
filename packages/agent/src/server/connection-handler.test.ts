@@ -593,6 +593,87 @@ describe('ConnectionHandler control routing', () => {
     it('does not remember without the flag', async () => expect(await create({ command: 'pi' })).toEqual([]));
   });
 
+  describe('creating a boxed workspace', () => {
+    function boxes(available = true) {
+      return {
+        available: async () => available,
+        recipeFor: () => undefined,
+        start: vi.fn(async () => undefined),
+        attachArgv: (name: string) => ['box-attach', name],
+        attachProxyArgv: () => ['box-attach-proxy'],
+        collect: async () => ({ fetched: 0, removed: false }),
+        list: async () => ['perch-zz'],
+        branches: async () => [],
+        remove: vi.fn(async () => undefined),
+      };
+    }
+    async function create(message: Record<string, unknown>, opts: { boxes?: ReturnType<typeof boxes>; titleLock?: boolean } = {}) {
+      const deps: ConnectionHandlerDeps = { ...baseDeps(), sleep: async () => undefined };
+      if (opts.boxes) deps.boxes = opts.boxes;
+      const ids = vi.fn(async (_path: string, taken?: ReadonlySet<string>) => (taken?.has('perch-zz') ? 'perch-zy' : 'perch-zz'));
+      deps.ids = { next: ids };
+      const createSession = vi.fn(async () => undefined);
+      deps.tmux = { ...deps.tmux, createSession, supportsTitleLock: async () => opts.titleLock ?? true };
+      new ConnectionHandler(f.conn, deps);
+      f.emit({ type: 'auth', token: '' });
+      f.emit({ type: 'create', projectPath: '/home/u/workspace/api', ...message });
+      await vi.waitFor(() => expect(f.sent.some((m) => m.type === 'workspaceUpdated' || m.type === 'error')).toBe(true));
+      return { createSession, ids };
+    }
+
+    it('starts the box with no brief and the picked model, then a session attached to it', async () => {
+      const backend = boxes();
+      const { createSession } = await create({ command: "claude --model 'sonnet[1m]'", box: true }, { boxes: backend });
+      expect(backend.start).toHaveBeenCalledWith('perch-zy', '/home/u/workspace/api', { brief: '', model: 'sonnet[1m]', name: 'perch-zy' }, []);
+      expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ name: 'perch-zy', cwd: '/home/u/workspace/api', storedCommand: 'box', box: 'perch-zy' }));
+      expect(f.sent).toContainEqual({
+        type: 'workspaceUpdated',
+        workspace: expect.objectContaining({ id: 'perch-zy', projectPath: '/home/u/workspace/api', command: 'box', box: 'perch-zy' }),
+      });
+    });
+
+    it('starts a bare claude launcher on the default model', async () => {
+      const backend = boxes();
+      await create({ command: 'claude', box: true }, { boxes: backend });
+      expect(backend.start).toHaveBeenCalledWith('perch-zy', '/home/u/workspace/api', expect.objectContaining({ model: 'opus[1m]' }), []);
+    });
+
+    it('refuses with boxes-unavailable when the box VM is down, starting nothing', async () => {
+      const backend = boxes(false);
+      const { createSession } = await create({ command: 'claude', box: true }, { boxes: backend });
+      expect(f.sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'boxes-unavailable' }));
+      expect(backend.start).not.toHaveBeenCalled();
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses with boxes-unavailable on an agent with no box backend', async () => {
+      const { createSession } = await create({ command: 'claude', box: true });
+      expect(f.sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'boxes-unavailable' }));
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses with boxes-need-title-lock where tmux cannot lock the pane title', async () => {
+      const backend = boxes();
+      await create({ command: 'claude', box: true }, { boxes: backend, titleLock: false });
+      expect(f.sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'boxes-need-title-lock' }));
+      expect(backend.start).not.toHaveBeenCalled();
+    });
+
+    it('refuses a launcher other than plain Claude Code', async () => {
+      const backend = boxes();
+      await create({ command: 'claude --dangerously-skip-permissions', box: true }, { boxes: backend });
+      expect(f.sent).toContainEqual(expect.objectContaining({ type: 'error' }));
+      expect(backend.start).not.toHaveBeenCalled();
+    });
+
+    it('creates a plain workspace when box is false', async () => {
+      const backend = boxes();
+      const { createSession } = await create({ command: 'claude', box: false }, { boxes: backend });
+      expect(backend.start).not.toHaveBeenCalled();
+      expect(createSession).toHaveBeenCalledWith({ name: 'perch-zz', cwd: '/home/u/workspace/api', command: 'claude' });
+    });
+  });
+
   it('answers listKeyterms with the machine dictation vocabulary', async () => {
     const deps = baseDeps();
     deps.keyterms = { list: async () => ['Tarfa', 'Claude Code'] };

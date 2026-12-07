@@ -118,6 +118,12 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
 - **A boxed workspace never starts `claude` on the host** (`tarfa spawn --box`: a session tagged
   `@tarfa_box=<box>` with `@tarfa_command` `box`, whose pane only re-attaches to the box, through
   the filtering attach proxy: docs/BOXES.md).
+  - **From the phone**, the create form's "Run in a box" switch (shown for the Claude launcher on
+    an agent advertising `boxes`) sends `create` with `box: true`, which takes `tarfa spawn
+    --box`'s path (`startBoxedWorkspace`) with an empty brief: Claude Code starts with none. Only
+    the Claude launcher's own command (`claude`, or `claude --model '<model>'`) is accepted; the
+    model is taken from it. Refusals carry codes the phone words (`boxes-unavailable`,
+    `boxes-need-title-lock`).
   - **Close** collects the box after the kill, and after the pane's scope is reaped (an attach
     loop that outlived the kill would retry into a box being removed): `BoxBackend.collect`
     fetches its commits into `box/<box>` and removes it, or keeps it when the fetch fails, when
@@ -145,7 +151,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   - **Lost with the tmux server**, it is parked with `command: 'box'` and its `box`, session id or
     not; opening it re-attaches (`boxAttachLoop`, never `resumeCommand`). With the box VM down, or
     no box backend, the unpark is refused (`boxes-unavailable`) and the record kept; a record with
-    command `box` but no box is refused too (`not-restorable`), never run as a shell command.
+    command `box` but no box is refused too (`box-missing`), never run as a shell command.
   - **At startup**, once the lost ones are parked, each box no live session or parked record names
     is logged `orphan-box <name>` in the agent's log (detached: listing goes over ssh), never removed.
 

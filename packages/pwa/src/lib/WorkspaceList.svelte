@@ -266,6 +266,9 @@
         {#if ws.agentAddress}
           <span class="agent-address" data-testid="agent-address" title={msg().home.agentAddress}>{ws.agentAddress}</span>
         {/if}
+        {#if ws.box}
+          <span class="boxed" data-testid="boxed" title={msg().home.boxedTitle}>{msg().home.boxed}</span>
+        {/if}
         {#if store.stagesView && ws.stage}
           <span class="stage">{ws.stage.name}</span>
         {/if}
@@ -735,6 +738,15 @@
     max-width: 11rem;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .boxed {
+    flex: 0 0 auto;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
     white-space: nowrap;
   }
   /* flex: 0 1 auto — size to the folder text (so the machine pill sits snug right after it)

@@ -20,6 +20,7 @@ function fakeStore(lastMachineId: string | null = null, over: Record<string, unk
     machineLaunchers: {} as Record<string, { detected: string[]; custom: string[] }>,
     lastMachineId,
     requestCreate: vi.fn(),
+    supportsBoxes: (_machineId: string) => false,
     back: vi.fn(),
     ...over,
   };
@@ -35,6 +36,7 @@ function fakeStoreWithDefault(over: Record<string, unknown> = {}) {
     machineLaunchers: {} as Record<string, { detected: string[]; custom: string[] }>,
     lastMachineId: 'box',
     requestCreate: vi.fn(),
+    supportsBoxes: (_machineId: string) => false,
     back: vi.fn(),
     // Folder-picker plumbing, exercised only when the Browse picker is opened.
     openFolderPicker: vi.fn(),
@@ -55,6 +57,7 @@ function fakeStoreNoRoots() {
     machineLaunchers: {} as Record<string, { detected: string[]; custom: string[] }>,
     lastMachineId: 'mac',
     requestCreate: vi.fn(),
+    supportsBoxes: (_machineId: string) => false,
     back: vi.fn(),
     openFolderPicker: vi.fn(),
     closeFolderPicker: vi.fn(),
@@ -73,6 +76,7 @@ function fakeStoreWithDefaultAndRecents() {
     machineLaunchers: {} as Record<string, { detected: string[]; custom: string[] }>,
     lastMachineId: 'box',
     requestCreate: vi.fn(),
+    supportsBoxes: (_machineId: string) => false,
     back: vi.fn(),
   };
 }
@@ -85,7 +89,26 @@ describe('CreateWorkspace', () => {
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.click(screen.getByRole('button', { name: '/home/u/workspace/api' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('mac', '/home/u/workspace/api', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('mac', '/home/u/workspace/api', "claude --model 'opus[1m]'", false, false);
+  });
+
+  it('offers Run in a box for Claude on a machine with boxes, and sends it while shown', async () => {
+    const store = fakeStoreNoRoots();
+    store.supportsBoxes = (id: string) => id === 'mac';
+    render(CreateWorkspace, { props: { store: store as never } });
+    await fireEvent.input(screen.getByTestId('path'), { target: { value: '/p' } });
+    await fireEvent.click(screen.getByRole('switch', { name: 'Run in a box' }));
+    await fireEvent.click(create());
+    expect(store.requestCreate).toHaveBeenLastCalledWith('mac', '/p', "claude --model 'opus[1m]'", false, true);
+    await fireEvent.click(screen.getByRole('radio', { name: 'Bash' }));
+    expect(screen.queryByRole('switch', { name: 'Run in a box' })).toBeNull();
+    await fireEvent.click(create());
+    expect(store.requestCreate).toHaveBeenLastCalledWith('mac', '/p', 'bash', false, false);
+  });
+
+  it('offers no box on a machine without boxes', () => {
+    render(CreateWorkspace, { props: { store: fakeStoreNoRoots() as never } });
+    expect(screen.queryByRole('switch', { name: 'Run in a box' })).toBeNull();
   });
 
   it('shows the create error inline when the agent rejects the path', () => {
@@ -115,7 +138,7 @@ describe('CreateWorkspace', () => {
       '/home/u/projects/web',
     );
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('pc', '/home/u/projects/web', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('pc', '/home/u/projects/web', "claude --model 'opus[1m]'", false, false);
   });
 
   it('defaults to the first machine and its recent path when none was used before', () => {
@@ -203,7 +226,7 @@ describe('CreateWorkspace', () => {
     expect((screen.getByRole('radio', { name: 'PC' }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByTestId('path') as HTMLInputElement).value).toBe('/home/u/projects/web');
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('pc', '/home/u/projects/web', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('pc', '/home/u/projects/web', "claude --model 'opus[1m]'", false, false);
   });
 
   it('keeps the machine the user picked when the last-used one connects later', async () => {
@@ -238,7 +261,7 @@ describe('CreateWorkspace', () => {
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.input(screen.getByTestId('path'), { target: { value: 'tarfa' } });
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/tarfa', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/tarfa', "claude --model 'opus[1m]'", false, false);
   });
 
   it('still accepts an absolute path as an escape hatch when a default is set', async () => {
@@ -246,7 +269,7 @@ describe('CreateWorkspace', () => {
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.input(screen.getByTestId('path'), { target: { value: '/elsewhere/repo' } });
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/elsewhere/repo', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/elsewhere/repo', "claude --model 'opus[1m]'", false, false);
   });
 
   it('previews the resolved absolute path and labels the field relative to the default', async () => {
@@ -261,7 +284,7 @@ describe('CreateWorkspace', () => {
     const store = fakeStoreWithDefault();
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false, false);
   });
 
   it('shows no resolved preview when the machine has no default path', () => {
@@ -281,7 +304,7 @@ describe('CreateWorkspace', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'scratch' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/scratch', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/scratch', "claude --model 'opus[1m]'", false, false);
   });
 
   it('opens the picker and browses the machine single root', async () => {
@@ -302,7 +325,7 @@ describe('CreateWorkspace', () => {
     expect(pathInput.value).toBe('tarfa');
     expect(screen.getByTestId('resolved-preview')).toHaveTextContent('/home/u/workspace/tarfa');
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/tarfa', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace/tarfa', "claude --model 'opus[1m]'", false, false);
   });
 
   it('fills an absolute path when the picked folder is outside the default', async () => {
@@ -347,7 +370,7 @@ describe('CreateWorkspace', () => {
     expect((screen.getByRole('radio', { name: 'Claude' }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('radio', { name: 'Opus' }) as HTMLInputElement).checked).toBe(true);
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false, false);
   });
 
   it('sends the chosen Claude model', async () => {
@@ -355,7 +378,7 @@ describe('CreateWorkspace', () => {
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.click(screen.getByRole('radio', { name: 'Sonnet' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'sonnet[1m]'", false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', "claude --model 'sonnet[1m]'", false, false);
   });
 
   it('runs Codex with its default model, then the chosen one', async () => {
@@ -363,10 +386,10 @@ describe('CreateWorkspace', () => {
     render(CreateWorkspace, { props: { store: store as never } });
     await fireEvent.click(screen.getByRole('radio', { name: 'Codex' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6.1-sol'", false);
+    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6.1-sol'", false, false);
     await fireEvent.click(screen.getByRole('radio', { name: 'gpt-6-astra' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6-astra'", false);
+    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6-astra'", false, false);
   });
 
   it('offers the lighter Codex model', async () => {
@@ -375,7 +398,7 @@ describe('CreateWorkspace', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Codex' }));
     await fireEvent.click(screen.getByRole('radio', { name: 'gpt-6-luna' }));
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6-luna'", false);
+    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "codex --no-daemon --model 'gpt-6-luna'", false, false);
   });
 
   it('runs Bash with no model flag and shows no model options', async () => {
@@ -384,7 +407,7 @@ describe('CreateWorkspace', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Bash' }));
     expect(screen.queryByRole('radio', { name: 'Opus' })).toBeNull();
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'bash', false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'bash', false, false);
   });
 
   it('resets the model back to Opus when switching command away and back', async () => {
@@ -395,7 +418,7 @@ describe('CreateWorkspace', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Claude' }));
     expect((screen.getByRole('radio', { name: 'Opus' }) as HTMLInputElement).checked).toBe(true);
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false);
+    expect(store.requestCreate).toHaveBeenLastCalledWith('box', '/home/u/workspace', "claude --model 'opus[1m]'", false, false);
   });
 
   it('always opens at Claude + Opus, ignoring any remembered command', () => {
@@ -412,7 +435,7 @@ describe('CreateWorkspace', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /custom/i }));
     await fireEvent.input(screen.getByTestId('custom-command'), { target: { value: '  claude --resume  ' } });
     await fireEvent.click(create());
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'claude --resume', true);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'claude --resume', true, false);
   });
 
   it('does not create when Custom is selected but the command is empty', async () => {
@@ -450,7 +473,7 @@ describe('CreateWorkspace launchers', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'pi' }));
     expect(screen.queryByRole('radio', { name: 'Opus' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'pi', false);
+    expect(store.requestCreate).toHaveBeenCalledWith('box', '/home/u/workspace', 'pi', false, false);
   });
 
   it('forgets a remembered command', async () => {

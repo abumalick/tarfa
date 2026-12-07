@@ -50,6 +50,11 @@ describe('clientMessageSchema', () => {
     });
   });
 
+  it('parses create with the box flag, which is optional', () => {
+    expect(parseClientMessage({ type: 'create', projectPath: '/p', command: 'claude', box: true })).toMatchObject({ box: true });
+    expect(parseClientMessage({ type: 'create', projectPath: '/p', command: 'claude' })).not.toHaveProperty('box');
+  });
+
   it('parses listLaunchers and forgetLauncher', () => {
     expect(parseClientMessage({ type: 'listLaunchers' })).toEqual({ type: 'listLaunchers' });
     expect(parseClientMessage({ type: 'forgetLauncher', command: 'pi' })).toEqual({

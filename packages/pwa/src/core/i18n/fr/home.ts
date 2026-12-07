@@ -9,6 +9,8 @@ export const home: Messages['home'] = {
   allProjectsLabel: 'Afficher tous les projets',
   hiddenNeedYou: (n) => plural(n, `${n} espace masqué vous attend`, `${n} espaces masqués vous attendent`),
   agentAddress: 'Adresse par laquelle les autres sessions Claude écrivent à celle-ci',
+  boxed: 'boîte',
+  boxedTitle: 'Claude Code tourne dans une boîte sur cette machine',
   copiedId: (id: string) => `${id} copié`,
   tapToCopyId: (id: string) => `Touchez pour copier ${id}`,
   urgent: 'Urgent',

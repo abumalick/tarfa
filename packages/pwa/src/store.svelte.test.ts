@@ -4,7 +4,7 @@ import { audioMediaType, imageMediaType, pdfMediaType } from '@tarfa/contracts';
 import { projectColor } from './core/project-colors';
 import { describe, it, expect, vi } from 'vitest';
 import { KEY_SAVE_REPLY_MS, TarfaStore, VOICE_REPLY_MS } from './store.svelte';
-import { setLanguage } from './i18n.svelte';
+import { msg, setLanguage } from './i18n.svelte';
 import { ConnectionManager } from './core/connection-manager';
 import { WorkspaceAggregator } from './core/workspace-aggregator';
 import { SettingsStore, type MachineConfig } from './core/settings-store';
@@ -1276,7 +1276,7 @@ describe('TarfaStore file browser', () => {
       code: 'not-restorable',
       message: 'cannot park: no Claude session to resume',
     });
-    expect(store.actionError).toBe('cannot park: no Claude session to resume');
+    expect(store.actionError).toBe(msg().errors.agent['not-restorable']);
   });
 
   it('keeps a notice for each device enrolled on a machine until it is dismissed', () => {
@@ -1376,6 +1376,39 @@ describe('TarfaStore folder picker', () => {
     store.requestCreate('mac', '/p', 'claude');
     const last = sockets['wss://mac']!.sent.map((s) => JSON.parse(s)).at(-1);
     expect(last).toEqual({ type: 'create', projectPath: '/p', command: 'claude' });
+  });
+
+  it('offers boxes only on a machine whose agent advertises them', () => {
+    const { store } = build([mac]);
+    store.setAgent('mac', { features: ['lastReply'] });
+    expect(store.supportsBoxes('mac')).toBe(false);
+    store.setAgent('mac', { features: ['lastReply', 'boxes'] });
+    expect(store.supportsBoxes('mac')).toBe(true);
+  });
+
+  it('sends box only for a boxed create', () => {
+    const { store, sockets } = connected();
+    store.requestCreate('mac', '/p', 'claude', false, true);
+    const last = sockets['wss://mac']!.sent.map((s) => JSON.parse(s)).at(-1);
+    expect(last).toEqual({ type: 'create', projectPath: '/p', command: 'claude', box: true });
+  });
+
+  it('words a boxed refusal on the create form by its code', () => {
+    const { store, sockets } = connected();
+    store.goCreate();
+    store.requestCreate('mac', '/p', 'claude', false, true);
+    sockets['wss://mac']!.deliver({ type: 'error', code: 'boxes-unavailable', message: 'boxed workspaces need the box VM: run pnpm box vm up' });
+    expect(store.createError).toBe(msg().errors.agent['boxes-unavailable']);
+  });
+
+  it('words the box refusals and park refusal by code, and keeps the agent text for other codes', () => {
+    const { store, sockets } = connected();
+    for (const code of ['park-boxed', 'boxes-unavailable', 'not-restorable', 'boxes-need-title-lock', 'box-missing'] as const) {
+      sockets['wss://mac']!.deliver({ type: 'error', code, message: 'agent text' });
+      expect(store.actionError).toBe(msg().errors.agent[code]);
+    }
+    sockets['wss://mac']!.deliver({ type: 'error', code: 'internal', message: 'agent text' });
+    expect(store.actionError).toBe('agent text');
   });
 
   const withKills = (oomKills: number | undefined) => ({

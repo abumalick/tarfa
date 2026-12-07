@@ -17,5 +17,7 @@ export const create = {
   custom: 'Custom…',
   model: 'Model',
   customCommand: 'Custom command',
+  box: 'Run in a box',
+  boxHint: 'Claude Code works on a copy of the project in a box; closing the workspace fetches its commits into box/<id>.',
   create: 'Create',
 };

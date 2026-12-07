@@ -44,6 +44,11 @@
     return selected.models.length > 0 ? `${selected.base} --model '${model}'` : selected.base;
   });
 
+  // A box runs Claude Code only, on a machine whose agent can start boxes. What is sent follows
+  // what is shown, so a tick left on before switching machine or command never goes out.
+  let canBox = $derived(commandId === 'claude' && store.supportsBoxes(machineId));
+  let boxed = $state(false);
+
   function selectCommand(id: string): void {
     commandId = id;
     if (id !== 'custom') model = firstModelOf(launchers, id);
@@ -83,7 +88,7 @@
   function create(event: SubmitEvent): void {
     event.preventDefault();
     if (!machineId || !resolved || !command) return;
-    store.requestCreate(machineId, resolved, command, commandId === 'custom');
+    store.requestCreate(machineId, resolved, command, commandId === 'custom', canBox && boxed);
   }
 
   function openPicker(): void {
@@ -204,6 +209,13 @@
         <input data-testid="custom-command" bind:value={customCommand} placeholder="claude --resume" />
       </label>
     {/if}
+    {#if canBox}
+      <label class="switch">
+        <input type="checkbox" role="switch" data-testid="box-switch" bind:checked={boxed} />
+        {msg().create.box}
+      </label>
+      {#if boxed}<p class="hint">{msg().create.boxHint}</p>{/if}
+    {/if}
     {#if store.createError}<p class="error" role="alert">⚠ {store.createError}</p>{/if}
     <button type="submit" class="create">{msg().create.create}</button>
   </form>
@@ -267,6 +279,9 @@
   /* The chosen recent path is mirrored into the input; mark it so the source is obvious. */
   .recent button.selected { border-color: var(--accent); color: var(--text); }
   .resolved { margin: 0.25rem 0; font-size: 0.8rem; color: var(--text-dim); word-break: break-all; }
+  .switch { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; margin: 0.75rem 0 0; font-size: 0.85rem; cursor: pointer; }
+  .switch input { width: 22px; height: 22px; min-height: 0; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+  .hint { margin: 0.25rem 0; font-size: 0.8rem; color: var(--text-dim); }
   .error { margin: 0.5rem 0; font-size: 0.85rem; color: var(--danger); word-break: break-all; }
   .radios { border: 0; padding: 0; margin: 0.75rem 0 0; }
   .radios legend { padding: 0; margin-bottom: 0.4rem; font-size: 0.8rem; color: var(--text-dim); }

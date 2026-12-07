@@ -79,7 +79,7 @@ export interface FakeAgent {
   port: number;
   url: string;
   // Records each `create` the agent received, so a spec can assert the command that was sent.
-  created: Array<{ projectPath: string; command: string }>;
+  created: Array<{ projectPath: string; command: string; box?: true }>;
   // Every message received on the terminal socket, so specs can assert fire-and-forget
   // client messages that the agent answers with nothing.
   received: Array<Record<string, unknown>>;
@@ -128,6 +128,9 @@ export interface FakeAgent {
   // the authResult names `stages`, every listed workspace carries the list, and `setStage` is
   // honoured; unset plays an agent from before stages.
   stages: ProjectStage[] | undefined;
+  // Whether its authResult names `boxes` (mutable, for sessions opened after; false). A `create`
+  // with `box` then makes a boxed workspace, as the real agent does.
+  boxes: boolean;
   close: () => Promise<void>;
 }
 
@@ -141,6 +144,7 @@ type FakeWorkspace = {
   lastActivityAt: number;
   status: string;
   agentAddress?: string;
+  box?: string;
   urgent?: boolean;
   github?: { owner: string; repo: string; ownerType?: 'user' | 'org' };
   parentId?: string;
@@ -190,6 +194,7 @@ export async function startFakeAgent(
   const dictationKeys: { elevenlabs?: string; openrouter?: string } = {};
   let takesKeys = true;
   let stages: ProjectStage[] | undefined;
+  let boxes = false;
   const sessions = new Set<NoiseClientConnection>();
   {
     const browserReceived: Array<{ session: string; message: Record<string, unknown> }> = [];
@@ -209,7 +214,7 @@ export async function startFakeAgent(
     // Shared workspace state so a setStatus flips the status and the change is broadcast to
     // every connection — faithful to the real agent's synced, last-writer-wins status store.
     const workspaces = workspacesOverride ?? DEFAULT_WORKSPACES.map((w) => ({ ...w }));
-    const created: Array<{ projectPath: string; command: string }> = [];
+    const created: Array<{ projectPath: string; command: string; box?: true }> = [];
     const received: Array<Record<string, unknown>> = [];
     // Mirrors a machine with `claude` installed (not `codex`) that has launched `pi` before.
     let customLaunchers = ['pi'];
@@ -415,13 +420,16 @@ export async function startFakeAgent(
           case 'create': {
             const projectPath = String(msg.projectPath);
             const command = String(msg.command);
-            created.push({ projectPath, command });
+            const boxed = boxes && msg.box === true;
+            created.push({ projectPath, command, ...(msg.box === true ? { box: true as const } : {}) });
+            const id = `perch-created-${created.length}`;
             const ws: FakeWorkspace = {
               machineId: 'agent-machine-id',
-              id: `perch-created-${created.length}`,
+              id,
               name: projectPath.split('/').pop() || 'created',
               projectPath,
-              command,
+              command: boxed ? 'box' : command,
+              ...(boxed ? { box: id } : {}),
               createdAt: 100 + created.length,
               lastActivityAt: 100 + created.length,
               status: 'idle',
@@ -520,7 +528,7 @@ export async function startFakeAgent(
         const features = takesKeys ? (options.features ?? FEATURES) : ['lastReply', 'dictationKeys'];
         const conn = new NoiseClientConnection(socket, staticPrivate, {
           ...options,
-          features: stages ? [...features, AGENT_FEATURES.stages] : features,
+          features: [...features, ...(stages ? [AGENT_FEATURES.stages] : []), ...(boxes ? [AGENT_FEATURES.boxes] : [])],
         });
         sessions.add(conn);
         conn.onClose(() => sessions.delete(conn));
@@ -588,6 +596,12 @@ export async function startFakeAgent(
       },
       set stages(list: ProjectStage[] | undefined) {
         stages = list;
+      },
+      get boxes() {
+        return boxes;
+      },
+      set boxes(on: boolean) {
+        boxes = on;
       },
       created,
       received,

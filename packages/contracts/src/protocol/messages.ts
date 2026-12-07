@@ -140,7 +140,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resize'), workspaceId: z.string(), cols: dim, rows: dim }),
   // `remember` is set only when the command came from the Custom field: the agent then adds it
   // to the machine's launcher list. Additive, so an older agent just ignores it.
-  z.object({ type: z.literal('create'), projectPath: z.string(), command: z.string(), remember: z.boolean().optional() }),
+  // `box`: run Claude Code in a box of the machine's box VM; sent only to an agent whose
+  // authResult names `boxes`.
+  z.object({ type: z.literal('create'), projectPath: z.string(), command: z.string(), remember: z.boolean().optional(), box: z.boolean().optional() }),
   z.object({ type: z.literal('close'), workspaceId: z.string() }),
   z.object({ type: z.literal('setStatus'), workspaceId: z.string(), status: workspaceStatusSchema }),
   // Move a workspace to the named stage of its project's list. Sent only to an agent whose

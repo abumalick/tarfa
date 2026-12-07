@@ -5,6 +5,8 @@ export const home = {
   allProjectsLabel: 'Show all projects',
   hiddenNeedYou: (n: number) => `${n} hidden ${n === 1 ? 'needs' : 'need'} you`,
   agentAddress: 'Address other Claude sessions message this one by',
+  boxed: 'box',
+  boxedTitle: 'Claude Code runs in a box on this machine',
   copiedId: (id: string) => `Copied ${id}`,
   tapToCopyId: (id: string) => `Tap to copy ${id}`,
   urgent: 'Urgent',

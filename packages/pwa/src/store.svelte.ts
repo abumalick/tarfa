@@ -803,10 +803,10 @@ export class TarfaStore {
         // surface it in whichever view is waiting so it doesn't hang or vanish silently.
         if (this.view === 'browser' || this.pickerActive) this.browseError = message.message;
         else if (this.view === 'create' && this.pendingCreate) {
-          this.createError = message.message;
+          this.createError = agentErrorText(message);
           this.pendingCreate = null;
         } else if (this.view === 'viewer') this.viewError = message.message;
-        else this.actionError = message.message;
+        else this.actionError = agentErrorText(message);
         return;
       default:
         return;
@@ -1071,6 +1071,10 @@ export class TarfaStore {
 
   supportsStages(machineId: string): boolean {
     return this.stagesView && (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.stages);
+  }
+
+  supportsBoxes(machineId: string): boolean {
+    return (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.boxes);
   }
 
   setWorkspaceUrgent(urgent: boolean): void {
@@ -1736,7 +1740,7 @@ export class TarfaStore {
     this.deps.applyUpdate?.();
   }
 
-  requestCreate(machineId: string, projectPath: string, command: string, remember = false): void {
+  requestCreate(machineId: string, projectPath: string, command: string, remember = false, box = false): void {
     // Open the keyboard while the create tap's gesture is still live (see keyboardAnchor).
     this.keyboardAnchor?.();
     this.createError = null;
@@ -1747,7 +1751,7 @@ export class TarfaStore {
     this.deps.settings.setLastMachine(machineId);
     this.lastCommand = command;
     this.deps.settings.setLastCommand(command);
-    this.send(machineId, remember ? { type: 'create', projectPath, command, remember } : { type: 'create', projectPath, command });
+    this.send(machineId, { type: 'create', projectPath, command, ...(remember ? { remember } : {}), ...(box ? { box } : {}) });
     // Stay on the create form until the agent confirms the workspace (then we jump into it)
     // or reports an error (surfaced inline). This keeps the form's draft so the user can fix
     // a bad path without retyping.
@@ -1998,4 +2002,10 @@ export class TarfaStore {
   private send(machineId: string, message: ClientMessage): void {
     this.deps.manager.send(machineId, message);
   }
+}
+
+// An agent refusal the phone has its own wording for; any other error shows the agent's text.
+function agentErrorText(error: { code: string; message: string }): string {
+  const worded = msg().errors.agent;
+  return Object.hasOwn(worded, error.code) ? worded[error.code as keyof typeof worded] : error.message;
 }

@@ -34,6 +34,7 @@ import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import { isHiddenPath } from '../application/is-hidden-path';
 import { listWorkspaces } from '../application/list-workspaces';
 import { createWorkspace } from '../application/create-workspace';
+import { BoxRefusedError } from '../application/spawn-workspace';
 import { finishClose, retireWorkspace } from '../application/retire-workspace';
 import { parkWorkspace } from '../application/park-workspace';
 import type { BoxBackend } from '../ports/box-backend-port';
@@ -108,6 +109,8 @@ export interface ConnectionHandlerDeps {
   transcripts?: TranscriptsPort;
   scopes?: ProcessScopePort;
   boxes?: BoxBackend;
+  // A boxed create waits this long before checking its session survived launch; a test passes a fake.
+  sleep?: (ms: number) => Promise<void>;
   // Shared by every connection (one virtual mic per machine); absent where it can't work.
   claudeVoice?: Pick<ClaudeVoice, 'start' | 'available'>;
   // WsServer's record of each workspace's last reply, read aloud on the phone.
@@ -333,10 +336,21 @@ export class ConnectionHandler {
         return;
       }
       case 'create': {
-        const workspace = await createWorkspace(
-          { tmux, recent, resolvePath, isDirectory, clock, ids, machineId: config.machineId },
-          { projectPath: message.projectPath, command: message.command },
-        );
+        let workspace: Workspace;
+        try {
+          workspace = await createWorkspace(
+            {
+              tmux, recent, resolvePath, isDirectory, clock, ids, machineId: config.machineId,
+              ...(this.deps.boxes ? { boxes: this.deps.boxes } : {}),
+              ...(this.deps.sleep ? { sleep: this.deps.sleep } : {}),
+            },
+            { projectPath: message.projectPath, command: message.command, ...(message.box ? { box: true } : {}) },
+          );
+        } catch (err) {
+          if (!(err instanceof BoxRefusedError)) throw err;
+          this.conn.send({ type: 'error', code: err.code, message: err.message });
+          return;
+        }
         this.conn.send({ type: 'workspaceUpdated', workspace });
         const remembered = message.remember ? normalizeCommand(message.command) : null;
         if (remembered) await this.deps.launchers.remember(remembered).catch(() => undefined);
@@ -444,7 +458,7 @@ export class ConnectionHandler {
           return;
         }
         if (result === 'not-restorable') {
-          this.conn.send({ type: 'error', code: 'not-restorable', message: 'this parked workspace names no box to re-attach to' });
+          this.conn.send({ type: 'error', code: 'box-missing', message: 'this parked workspace names no box to re-attach to' });
           return;
         }
         // Enable OSC 8 hyperlink passthrough before the attach client connects — tmux

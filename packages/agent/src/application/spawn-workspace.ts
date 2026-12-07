@@ -67,7 +67,7 @@ export async function spawnWorkspace(deps: SpawnWorkspaceDeps, input: SpawnWorks
 
   if (input.box) {
     if (cli !== 'claude') throw new Error('--box supports --cli claude only');
-    return spawnBoxed(deps, { cwd, brief: input.brief, model: model!, title, parent, extras: input.box.extras });
+    return startBoxedWorkspace(deps, { cwd, brief: input.brief, model: model!, title, parent, extras: input.box.extras });
   }
   if (cli === 'codex') return spawnCodex(deps, { cwd, brief: input.brief, model, title, parent });
 
@@ -150,20 +150,38 @@ async function spawnCodex(
   return finishLaunch(deps, id, title, lockTitle, ` (Codex thread ${thread})`);
 }
 
+// A refusal the phone words by its code; the message is what `tarfa spawn` prints.
+export class BoxRefusedError extends Error {
+  constructor(
+    readonly code: 'boxes-unavailable' | 'boxes-need-title-lock',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface BoxedWorkspaceDeps {
+  tmux: Pick<TmuxPort, 'createSession' | 'hasSession' | 'supportsTitleLock' | 'lockPaneTitle' | 'setPaneTitle'>;
+  ids: IdGenerator;
+  sleep: (ms: number) => Promise<void>;
+  boxes?: BoxBackend;
+}
+
 // The box is named by the workspace id and exists before the session, so the id is picked first
 // (free as a box too) rather than through createWithFreshId: a lost race for the session name
-// cannot retry under a new id. The brief reaches Claude Code through the box's control dir.
-async function spawnBoxed(
-  deps: SpawnWorkspaceDeps,
-  input: { cwd: string; brief: string; model: string; title: string | undefined; parent: { id: string } | undefined; extras: Extra[] },
+// cannot retry under a new id. The brief reaches Claude Code through the box's control dir; an
+// empty one (a workspace created from the phone) starts Claude Code with none.
+export async function startBoxedWorkspace(
+  deps: BoxedWorkspaceDeps,
+  input: { cwd: string; brief: string; model: string; title?: string | undefined; parent?: { id: string } | undefined; extras: Extra[] },
 ): Promise<string> {
   const { cwd, model, title, parent } = input;
   const boxes = deps.boxes;
-  if (!boxes) throw new Error('this agent cannot start boxes');
-  if (!(await boxes.available())) throw new Error('boxed workspaces need the box VM: run pnpm box vm up');
+  if (!boxes) throw new BoxRefusedError('boxes-unavailable', 'this agent cannot start boxes');
+  if (!(await boxes.available())) throw new BoxRefusedError('boxes-unavailable', 'boxed workspaces need the box VM: run pnpm box vm up');
   // The session locks its pane title (createSession), or the box's title escapes would rename it.
   if (!(await deps.tmux.supportsTitleLock?.())) {
-    throw new Error('boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace');
+    throw new BoxRefusedError('boxes-need-title-lock', 'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace');
   }
   // An earlier box/<id> branch, often still unmerged, would make collecting the new box fail.
   const id = await deps.ids.next(cwd, new Set([...(await boxes.list()), ...(await boxes.branches(cwd))]));
@@ -213,9 +231,10 @@ async function titleLock(deps: SpawnWorkspaceDeps, title: string | undefined): P
   return Boolean(title && deps.tmux.lockPaneTitle && (await deps.tmux.supportsTitleLock?.()));
 }
 
-async function finishLaunch(deps: SpawnWorkspaceDeps, id: string, title: string | undefined, lockTitle: boolean, kept: string): Promise<string> {
+// A title is passed only by `tarfa spawn`, whose tmux always sets pane titles (SpawnWorkspaceDeps).
+async function finishLaunch(deps: BoxedWorkspaceDeps, id: string, title: string | undefined, lockTitle: boolean, kept: string): Promise<string> {
   if (lockTitle) await deps.tmux.lockPaneTitle!(id);
-  if (title) await deps.tmux.setPaneTitle(id, `✳ ${title}`);
+  if (title) await deps.tmux.setPaneTitle!(id, `✳ ${title}`);
 
   // A command string the login shell rejects kills the pane at once, and tmux then destroys the
   // session: the workspace would just never appear, with no error.
