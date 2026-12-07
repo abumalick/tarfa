@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { reconcileAtStartup, type StartupReconcileDeps } from './startup-reconcile';
+import { describe, expect, it, vi } from 'vitest';
+import { logOrphanBoxes, reconcileAtStartup, type StartupReconcileDeps } from './startup-reconcile';
 import type { LiveSnapshot } from '../ports/live-snapshot-port';
 import type { ParkedWorkspace } from '../ports/parked-store-port';
 import type { TmuxSessionInfo } from '../ports/tmux-port';
@@ -92,5 +92,45 @@ describe('reconcileAtStartup', () => {
     const h = harness({ retag: false });
     await reconcileAtStartup(h.deps);
     expect(h.statuses).toEqual({});
+  });
+});
+
+describe('logOrphanBoxes', () => {
+  const session = (name: string, box?: string): TmuxSessionInfo => ({ name, startPath: '/w/acme', command: 'box', createdAt: 1, title: '', ...(box ? { box } : {}) });
+  const record = (id: string, box: string): ParkedWorkspace => ({ id, name: id, projectPath: '/w/acme', command: 'box', machineId: 'dev', createdAt: 1, parkedAt: 2, box });
+
+  function harness(names: string[], available = true) {
+    const log: string[] = [];
+    const remove = vi.fn(async () => undefined);
+    const deps = {
+      boxes: { available: async () => available, list: async () => names, remove },
+      tmux: { listSessions: async () => [session('acme-1', 'acme-1'), session('acme-x')] },
+      parked: { list: async () => [record('acme-2', 'acme-2')] },
+      sessionPrefix: 'perch-',
+      log: (line: string) => log.push(line),
+    };
+    return { deps, log, remove };
+  }
+
+  it('logs each box no live or parked workspace runs in, and removes none', async () => {
+    const h = harness(['acme-1', 'acme-2', 'acme-3']);
+    expect(await logOrphanBoxes(h.deps)).toEqual(['acme-3']);
+    expect(h.log).toEqual([expect.stringMatching(/^tarfa agent: orphan-box acme-3: /)]);
+    expect(h.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not ask a VM that is down', async () => {
+    const h = harness(['acme-3'], false);
+    expect(await logOrphanBoxes(h.deps)).toEqual([]);
+    expect(h.log).toEqual([]);
+  });
+
+  it('logs a failing listing instead of throwing', async () => {
+    const h = harness([]);
+    h.deps.boxes.list = async () => {
+      throw new Error('ssh: connect refused');
+    };
+    expect(await logOrphanBoxes(h.deps)).toEqual([]);
+    expect(h.log).toEqual(['tarfa agent: could not check for orphan boxes: ssh: connect refused']);
   });
 });

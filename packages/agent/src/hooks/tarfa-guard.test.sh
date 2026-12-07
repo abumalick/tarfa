@@ -78,6 +78,8 @@ expect deny 'curl --unix-socket ~/.codex/app-server-control/app-server-control.s
 expect deny "sh -c 'printf x | nc -U ~/.tarfa/inbox/perch-a.sock'"
 expect deny 'tmux set-option -t perch-x @tarfa_parent perch-y'
 expect deny 'tmux set -t perch-x @tarfa_codex_thread abc'
+expect deny 'tmux set-option -t perch-x @tarfa_box acme-1'
+expect deny 'tmux set -u -t perch-x "@tarfa_box"'
 expect deny 'tmux set-option -u -t perch-x @tarfa_parent'
 expect deny 'tmux set -q -t perch-x "@tarfa_parent" perch-y'
 expect deny 'tmux ls \; set -t perch-x @tarfa_parent perch-y'

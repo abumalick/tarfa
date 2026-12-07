@@ -1,5 +1,5 @@
 import type { Workspace } from '@tarfa/contracts';
-import type { WorkspaceCloseReason, WorkspaceLogPort } from '../ports/workspace-log-port';
+import type { WorkspaceCloseReason, WorkspaceLogEntry, WorkspaceLogPort } from '../ports/workspace-log-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { Clock } from '../ports/clock';
 
@@ -19,18 +19,26 @@ export async function recordWorkspaceClosed(
   reason: WorkspaceCloseReason,
 ): Promise<void> {
   try {
-    await deps.workspaceLog.append({
-      id: workspace.id,
-      name: workspace.name,
-      projectPath: workspace.projectPath,
-      machineId: workspace.machineId,
-      createdAt: workspace.createdAt,
-      closedAt: deps.clock.now(),
-      reason,
-      lastStatus: deps.status.get(workspace.id),
-      claudeSessionId: deps.status.getClaudeSessionId(workspace.id),
-    });
+    await deps.workspaceLog.append(closedEntry(deps, workspace, reason));
   } catch {
     return;
   }
+}
+
+export function closedEntry(
+  deps: Omit<RecordWorkspaceClosedDeps, 'workspaceLog'>,
+  workspace: Workspace,
+  reason: WorkspaceCloseReason,
+): WorkspaceLogEntry {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    projectPath: workspace.projectPath,
+    machineId: workspace.machineId,
+    createdAt: workspace.createdAt,
+    closedAt: deps.clock.now(),
+    reason,
+    lastStatus: deps.status.get(workspace.id),
+    claudeSessionId: deps.status.getClaudeSessionId(workspace.id),
+  };
 }

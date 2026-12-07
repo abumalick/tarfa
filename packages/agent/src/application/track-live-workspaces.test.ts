@@ -113,6 +113,15 @@ describe('trackLiveWorkspaces', () => {
     expect(h.parked).toEqual([{ ...live('perch-a', { parent: 'perch-p' }), parkedAt: 5000 }]);
   });
 
+  // Its Claude Code runs on in the box, so no host hook ever gave it a session id.
+  it('parks a boxed workspace lost with its server as a re-attach to its box, never as claude', async () => {
+    const { claudeSessionId: _drop, ...boxed } = live('perch-a', { command: '', box: 'acme-1' });
+    const h = harness({ serverId: 'srv-2', snapshot: { serverId: 'srv-1', workspaces: [boxed] } });
+    expect(await trackLiveWorkspaces(h.deps)).toEqual(['perch-a']);
+    expect(h.parked).toEqual([{ ...boxed, command: 'box', parkedAt: 5000 }]);
+    expect(h.statuses['perch-a']).toBe('parked');
+  });
+
   it('keeps an idle Codex task title in the durable snapshot', async () => {
     const h = harness({
       serverId: 'srv-1',

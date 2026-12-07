@@ -222,7 +222,8 @@ sandbox blocks the local socket.
   The sender-side guards refuse only the obvious commands that would do either: `tarfa-guard.sh`
   (Claude Code and Codex) refuses `nc`, `ncat`, `socat` or `curl` naming a message socket
   (`cc-socks/`, `.tarfa/inbox/`, `app-server-control/`) and `tmux set`/`setw` (any form) of
-  `@tarfa_parent` or `@tarfa_codex_thread` on the default server. Beyond that it is up to each
+  `@tarfa_parent` or `@tarfa_codex_thread` on the default server (and `@tarfa_box`, which would
+  point a close at another workspace's box: docs/WORKSPACES.md). Beyond that it is up to each
   CLI's own configuration, which Tarfa does not ship: Claude Code's auto-mode rules and Pi's
   reviewer can hold these commands and judge a `tarfa send` body as an instruction given on the
   owner's behalf; Codex's `[auto_review]` reviewer takes no extra rules from `config.toml`

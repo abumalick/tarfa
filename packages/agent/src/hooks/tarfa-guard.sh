@@ -49,7 +49,7 @@ has_socket_flag() { [[ $1 =~ (^|[[:space:]])-[A-Za-z]*[SL]([[:space:]]|[^[:space
 inbox_re='(cc-socks/|\.(tarfa|perch)/inbox/|app-server-control/)'
 # tmux takes `set`, `setw` and any prefix of `set-option` or `set-window-option`; a window option
 # answers `#{@tarfa_parent}` as well as a session option does.
-reparent_re='[[:space:]](set|setw|set-o[a-z]*|set-w[a-z-]*)[[:space:]].*@(tarfa|perch)_(parent|codex_thread)([^[:alnum:]_]|$)'
+reparent_re='[[:space:]](set|setw|set-o[a-z]*|set-w[a-z-]*)[[:space:]].*@(tarfa|perch)_(parent|codex_thread|box)([^[:alnum:]_]|$)'
 
 # A pid list computed from a name is a kill by name.
 pgrep_kill_re='(^|[^[:alnum:]_-])kill[[:space:]][^;&|]*(\$\(|`)[[:space:]]*(pgrep|pidof)([[:space:]]|$)'
@@ -137,7 +137,7 @@ while IFS= read -r seg; do
       ;;
     tmux)
       has_socket_flag "$s" && continue
-      [[ $s =~ $reparent_re ]] && refuse 'Setting @tarfa_parent or @tarfa_codex_thread by hand changes which workspace the agent treats as an orchestrator or a Codex thread, so messages would carry authority nobody granted.'
+      [[ $s =~ $reparent_re ]] && refuse 'Setting @tarfa_parent, @tarfa_codex_thread or @tarfa_box by hand changes which workspace the agent treats as an orchestrator, a Codex thread or the owner of a box, so messages would carry authority nobody granted and a close would fetch or remove a box it does not own.'
       [[ $s =~ $kill_server_re ]] && deny 'tmux kill-server without -S/-L ends the shared tmux server every workspace runs in.'
       [[ $s =~ $kill_others_re ]] && deny 'tmux kill-session -a kills every other workspace; kill one by its exact name with -t '\''=<name>'\''.'
       ;;

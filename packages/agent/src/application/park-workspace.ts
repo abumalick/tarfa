@@ -14,7 +14,9 @@ export interface ParkWorkspaceDeps {
 // 'already-parked': a record already existed, nothing changed.
 // 'not-restorable': neither a command nor a session id is known, so parking was refused
 // and the session was left alive — see parkWorkspace below.
-export type ParkResult = 'parked' | 'already-parked' | 'not-restorable';
+// 'boxed': a boxed workspace's Claude Code runs on in its box, so parking would free nothing;
+// it is closed instead.
+export type ParkResult = 'parked' | 'already-parked' | 'not-restorable' | 'boxed';
 
 // Frees a workspace's resources (the claude process, its tmux session, its pty) while
 // keeping it listed and revivable.
@@ -51,6 +53,9 @@ export async function parkWorkspace(
   if (await deps.parked.get(workspace.id)) {
     return 'already-parked';
   }
+  if (workspace.box) {
+    return 'boxed';
+  }
   const claudeSessionId = deps.status.getClaudeSessionId(workspace.id);
   if (!claudeSessionId) {
     return 'not-restorable';
@@ -67,7 +72,6 @@ export async function parkWorkspace(
     parkedAt: deps.clock.now(),
     claudeSessionId,
     ...(workspace.parentId ? { parent: workspace.parentId } : {}),
-    ...(workspace.box ? { box: workspace.box } : {}),
   });
   await deps.tmux.killSession(workspace.id);
   deps.status.set(workspace.id, 'parked');

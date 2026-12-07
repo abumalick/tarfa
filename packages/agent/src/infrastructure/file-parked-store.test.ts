@@ -90,4 +90,9 @@ describe('FileParkedStore', () => {
     writeFileSync(file, JSON.stringify([{ ...entry('perch-b'), parent: 7 }, { ...entry('perch-c'), parent: '' }]), 'utf8');
     expect(await new FileParkedStore(file).list()).toEqual([entry('perch-b'), entry('perch-c')]);
   });
+
+  it('keeps the box a workspace runs in across a reload', async () => {
+    await new FileParkedStore(file).add({ ...entry('perch-a'), command: 'box', box: 'acme-1' });
+    expect((await new FileParkedStore(file).get('perch-a'))?.box).toBe('acme-1');
+  });
 });

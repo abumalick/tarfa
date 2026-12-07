@@ -115,6 +115,25 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   the entry at once (`forgetWorkspace`). Accepted edge: on a machine whose tmux server exits
   with its last session, that last workspace exiting on its own comes back parked; close it.
   Nothing reopens on its own: starting every lost `claude` at once is a real memory cost.
+- **A boxed workspace never starts `claude` on the host** (`tarfa spawn --box`: a session tagged
+  `@tarfa_box=<box>` with `@tarfa_command` `box`, whose pane only re-attaches to the box).
+  - **Close** collects the box after the kill: `BoxBackend.collect` fetches its commits into
+    `box/<box>` and removes it, or keeps it when the fetch fails or a box with no new commits has
+    uncommitted changes. The closed entry waits for the collect and carries its result
+    (`box: {name, fetched, removed, kept?, error?}`). The phone's close stays detached
+    (`finishClose`); `POST /close` waits for the collect, and answers with `box`, so `tarfa close`
+    prints `box <box>: fetched <n> commit(s) into box/<box>, removed`, `… no new commits, removed`,
+    `box <box> kept: <error>` or `box <box> kept: uncommitted changes`. The box a close acts on is
+    the session's `@tarfa_box`, which `tarfa-guard.sh` refuses to set by hand.
+  - **Park** is refused (`ParkResult` `boxed`, error code `park-boxed`): the box runs on, so parking
+    would free nothing.
+  - **A session gone without a close** (`exited`) leaves its box alone: it is logged, never collected.
+  - **Lost with the tmux server**, it is parked with `command: 'box'` and its `box`, session id or
+    not; opening it re-attaches (`boxAttachLoop`, never `resumeCommand`). With the box VM down, or
+    no box backend, the unpark is refused (`boxes-unavailable`) and the record kept; a record with
+    command `box` but no box is refused too (`not-restorable`), never run as a shell command.
+  - **At startup**, once the lost ones are parked, each box no live session or parked record names
+    is logged `orphan-box <name>` in the agent's log (detached: listing goes over ssh), never removed.
 
 - **Workspace ids are `<folder>-<n>`, the smallest free n** (`short-workspace-ids.ts`), so one
   is easy to say aloud; older workspaces keep their `perch-<6 hex>`. Three things follow, don't

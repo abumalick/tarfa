@@ -16,6 +16,16 @@ export interface WorkspaceLogEntry {
   // ever carried one. Lets `claude --resume <id>` (run from `projectPath`) pick the exact
   // conversation back up.
   claudeSessionId: string | undefined;
+  // A boxed workspace's close: what collecting its box did (see BoxBackend.collect).
+  box?: ClosedBox;
+}
+
+export interface ClosedBox {
+  name: string;
+  fetched: number;
+  removed: boolean;
+  error?: string;
+  kept?: 'dirty';
 }
 
 export interface WorkspaceLogPort {

@@ -1,5 +1,7 @@
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
+import type { BoxBackend } from '../ports/box-backend-port';
+import type { ParkedStorePort } from '../ports/parked-store-port';
 import { trackLiveWorkspaces, type TrackLiveWorkspacesDeps } from './track-live-workspaces';
 import { reconcileParked } from './reconcile-parked';
 
@@ -36,4 +38,31 @@ export async function reconcileAtStartup(deps: StartupReconcileDeps): Promise<vo
   const sessions = await deps.tmux.listSessions(deps.sessionPrefix);
   const parkedIds = (await deps.parked.list()).map((p) => p.id);
   deps.status.prune([...sessions.map((s) => s.name), ...parkedIds]);
+}
+
+export interface OrphanBoxesDeps {
+  boxes: Pick<BoxBackend, 'available' | 'list'>;
+  tmux: Pick<TmuxPort, 'listSessions'>;
+  parked: Pick<ParkedStorePort, 'list'>;
+  sessionPrefix: string;
+  log: (line: string) => void;
+}
+
+// Names, once per agent start, each box that no workspace runs in: neither a live session nor a
+// parked record carries it. Run after reconcileAtStartup, which parks the boxed workspaces lost
+// with the tmux server. Never removes one: whatever work it holds is not collected yet.
+export async function logOrphanBoxes(deps: OrphanBoxesDeps): Promise<string[]> {
+  try {
+    if (!(await deps.boxes.available())) return [];
+    const names = await deps.boxes.list();
+    const sessions = await deps.tmux.listSessions(deps.sessionPrefix);
+    const parked = await deps.parked.list();
+    const owned = new Set([...sessions.map((s) => s.box), ...parked.map((p) => p.box)]);
+    const orphans = names.filter((name) => !owned.has(name));
+    for (const name of orphans) deps.log(`tarfa agent: orphan-box ${name}: no workspace runs in it; fetch its work with pnpm box fetch, or remove it with pnpm box rm`);
+    return orphans;
+  } catch (err) {
+    deps.log(`tarfa agent: could not check for orphan boxes: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
 }

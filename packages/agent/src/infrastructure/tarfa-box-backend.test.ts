@@ -228,6 +228,27 @@ describe('TarfaBoxBackend.collect', () => {
     expect(shell.guestCmds().some(isRmCmd)).toBe(false);
   });
 
+  it('keeps a box with no new commits when git status fails in it', async () => {
+    await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { code: 128, stderr: 'fatal: not a git repository' } : undefined));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({
+      fetched: 0,
+      removed: false,
+      error: 'git status failed in the box (exit 128): fatal: not a git repository',
+    });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
+  it('keeps a box with no new commits when git status cannot run', async () => {
+    await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => {
+      if (isStatus(args)) throw new Error('ssh vanished');
+      return isBundle(args) ? { code: 3 } : undefined;
+    });
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: false, error: 'ssh vanished' });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
   it('keeps the box and says why when the fetch fails', async () => {
     const shell = new FakeShell((cmd) => (cmd === 'git' ? { code: 1 } : undefined));
     const result = await backend(shell).collect('feat-1', project);

@@ -1175,6 +1175,33 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       expect(calls[0]).toEqual({ url: 'http://127.0.0.1:9911/close', auth: 'Bearer hook-secret', body: '{"id":"perch-aaaaaa"}' });
     });
 
+    it('says what became of a boxed workspace\'s box', async () => {
+      const { home, env } = await closing();
+      const boxes = [
+        { name: 'acme-1', fetched: 2, removed: true },
+        { name: 'acme-2', fetched: 0, removed: true },
+        { name: 'acme-3', fetched: 0, removed: false, error: 'ssh: connect refused' },
+        { name: 'acme-4', fetched: 0, removed: false, kept: 'dirty' },
+        { name: 'acme-5', fetched: 1, removed: false, error: 'docker rm failed' },
+      ];
+      const fetch = async () => Response.json({ result: 'closed', box: boxes.shift() });
+      const ids = ['perch-a1', 'perch-a2', 'perch-a3', 'perch-a4', 'perch-a5'];
+      expect(await run(['close', ...ids], env, home, io(fakeTmux().tmux, { fetch }))).toBe(
+        [
+          'perch-a1: closed',
+          'box acme-1: fetched 2 commit(s) into box/acme-1, removed',
+          'perch-a2: closed',
+          'box acme-2: no new commits, removed',
+          'perch-a3: closed',
+          'box acme-3 kept: ssh: connect refused',
+          'perch-a4: closed',
+          'box acme-4 kept: uncommitted changes',
+          'perch-a5: closed',
+          'box acme-5: fetched 1 commit(s) into box/acme-5, kept: docker rm failed',
+        ].join('\n'),
+      );
+    });
+
     it('tries every id and fails if any does not exist', async () => {
       const { home, env, calls, fetch } = await closing({ 'perch-nope': 'no-such-workspace' });
       await expect(run(['close', 'perch-nope', 'perch-aaaaaa'], env, home, io(fakeTmux().tmux, { fetch }))).rejects.toThrow(

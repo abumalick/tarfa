@@ -142,7 +142,8 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   another session's authority (docs/MESSAGING.md): a raw socket client (`nc`, `ncat`, `socat`,
   `curl`) whose command names a message socket (`cc-socks/`, `.tarfa/inbox/`,
   `app-server-control/`; a client on any other socket passes), and `tmux set`/`set-option`/
-  `setw`/`set-window-option` of `@tarfa_parent` or `@tarfa_codex_thread` on the default server;
+  `setw`/`set-window-option` of `@tarfa_parent`, `@tarfa_codex_thread` or `@tarfa_box` (the box
+  a close collects, docs/WORKSPACES.md) on the default server;
   it points at `tarfa send` and `tarfa spawn --child`. It parses the JSON without `jq`, like
   `tarfa-hook.sh`. Table-tested in `tarfa-guard.test.sh`; re-run `install-hooks` per machine,
   and re-trust the Codex hooks in `/hooks`.

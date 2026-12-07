@@ -122,4 +122,51 @@ describe('unparkWorkspace', () => {
     expect(deps.tmux.setPaneTitle).not.toHaveBeenCalled();
     expect(removed).toEqual([]);
   });
+
+  describe('a boxed record', () => {
+    const { claudeSessionId: _drop, ...noSession } = record;
+    const boxed: ParkedWorkspace = { ...noSession, command: 'box', box: 'acme-1', parent: 'perch-p' };
+    const boxes = (available = true) => ({
+      available: vi.fn(async () => available),
+      attachArgv: (name: string) => ['ssh', '-t', `box-${name}`],
+    });
+
+    it('re-attaches to the box, never starting claude on the host', async () => {
+      const { deps, removed } = makeDeps(boxed);
+      expect(await unparkWorkspace({ ...deps, boxes: boxes() }, 'perch-a')).toBe('unparked');
+      expect(deps.tmux.createSession).toHaveBeenCalledWith({
+        name: 'perch-a',
+        cwd: '/home/u/workspace/foo',
+        command: "while :; do 'ssh' '-t' 'box-acme-1'; sleep 2; done",
+        storedCommand: 'box',
+        box: 'acme-1',
+        parent: 'perch-p',
+      });
+      const command = deps.tmux.createSession.mock.calls[0]![0] as unknown as { command: string };
+      expect(command.command).not.toMatch(/claude|--resume/);
+      expect(removed).toEqual(['perch-a']);
+    });
+
+    it('keeps the record when the agent has no boxes', async () => {
+      const { deps, removed } = makeDeps(boxed);
+      expect(await unparkWorkspace(deps, 'perch-a')).toBe('boxes-unavailable');
+      expect(deps.tmux.createSession).not.toHaveBeenCalled();
+      expect(removed).toEqual([]);
+    });
+
+    it('keeps the record when the box VM is down', async () => {
+      const { deps, removed } = makeDeps(boxed);
+      expect(await unparkWorkspace({ ...deps, boxes: boxes(false) }, 'perch-a')).toBe('boxes-unavailable');
+      expect(deps.tmux.createSession).not.toHaveBeenCalled();
+      expect(removed).toEqual([]);
+    });
+
+    it('never runs a box record without its box as a shell command', async () => {
+      const { box: _box, ...broken } = boxed;
+      const { deps, removed } = makeDeps(broken);
+      expect(await unparkWorkspace({ ...deps, boxes: boxes() }, 'perch-a')).toBe('not-restorable');
+      expect(deps.tmux.createSession).not.toHaveBeenCalled();
+      expect(removed).toEqual([]);
+    });
+  });
 });

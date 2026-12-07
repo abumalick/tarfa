@@ -62,10 +62,12 @@ describe('parkWorkspace', () => {
     ]);
   });
 
-  it('keeps the box on the parked record', async () => {
+  it('refuses a boxed workspace, killing nothing', async () => {
     const { added, deps } = makeDeps();
-    await parkWorkspace(deps, { ...workspace, box: 'acme-1' });
-    expect(added[0]?.box).toBe('acme-1');
+    expect(await parkWorkspace(deps, { ...workspace, box: 'acme-1' })).toBe('boxed');
+    expect(added).toEqual([]);
+    expect(deps.tmux.killSession).not.toHaveBeenCalled();
+    expect(deps.status.set).not.toHaveBeenCalled();
   });
 
   it('keeps the parent link on the parked record', async () => {

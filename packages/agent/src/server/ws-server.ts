@@ -31,7 +31,7 @@ import type { ClientLogPort } from '../ports/client-log-port';
 import type { WorkspaceLogPort } from '../ports/workspace-log-port';
 import type { ParkedStorePort } from '../ports/parked-store-port';
 import { unparkWorkspace } from '../application/unpark-workspace';
-import { finishClose, retireWorkspace } from '../application/retire-workspace';
+import { collectClosedBox, finishClose, retireWorkspace } from '../application/retire-workspace';
 import type { LiveSnapshotPort } from '../ports/live-snapshot-port';
 import type { ProcessScopePort } from '../ports/process-scope-port';
 import type { SystemStatsPort } from '../ports/system-stats-port';
@@ -501,8 +501,8 @@ export class WsServer {
       return;
     }
     try {
-      const { parked, tmux, isDirectory, status } = this.deps;
-      const result = await unparkWorkspace({ parked, tmux, isDirectory, status }, id);
+      const { parked, tmux, isDirectory, status, boxes } = this.deps;
+      const result = await unparkWorkspace({ parked, tmux, isDirectory, status, ...(boxes ? { boxes } : {}) }, id);
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result }));
     } catch (err) {
       res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: (err as Error).message }));
@@ -530,7 +530,7 @@ export class WsServer {
         json(200, { result: 'no-such-workspace' });
         return;
       }
-      const scope = await retireWorkspace(
+      const retired = await retireWorkspace(
         {
           ...this.deps,
           forgetWorkspace: (workspace, closing) => this.forgetWorkspace(workspace, closing),
@@ -549,8 +549,11 @@ export class WsServer {
         id,
       );
       this.broadcastClosed(id);
-      json(200, { result: 'closed' });
-      void finishClose(this.deps, id, scope);
+      // `tarfa close` prints what became of the box, so this answer waits for the collect; the
+      // phone's close does not (ConnectionHandler), and the rest of the tail stays detached here.
+      const box = retired.box ? await collectClosedBox(this.deps, retired.box) : undefined;
+      json(200, { result: 'closed', ...(box ? { box } : {}) });
+      void finishClose(this.deps, id, { scope: retired.scope });
     } catch (err) {
       json(500, { error: (err as Error).message });
     }

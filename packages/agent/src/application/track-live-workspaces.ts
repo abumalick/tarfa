@@ -57,13 +57,19 @@ export async function trackLiveWorkspaces(deps: TrackLiveWorkspacesDeps): Promis
       } catch {
         // Best-effort, like every workspace-log write.
       }
-      if (!claudeSessionId) continue;
-      await deps.parked.add({
-        ...entry,
-        command: entry.command.trim().length > 0 ? entry.command : 'claude',
-        claudeSessionId,
-        parkedAt: now,
-      });
+      if (entry.box) {
+        // Its Claude Code runs on in the box: unparking re-attaches to it.
+        await deps.parked.add({ ...entry, command: 'box', parkedAt: now });
+      } else if (claudeSessionId) {
+        await deps.parked.add({
+          ...entry,
+          command: entry.command.trim().length > 0 ? entry.command : 'claude',
+          claudeSessionId,
+          parkedAt: now,
+        });
+      } else {
+        continue;
+      }
       parkedIds.add(entry.id);
       parkedNow.push(entry.id);
       deps.status.set(entry.id, 'parked');

@@ -29,7 +29,7 @@ import { CodexAppServer } from './infrastructure/codex-app-server';
 import { CodexDelivery } from './infrastructure/codex-delivery';
 import { FileWorkspaceLogStore } from './infrastructure/file-workspace-log-store';
 import { FileParkedStore } from './infrastructure/file-parked-store';
-import { reconcileAtStartup } from './application/startup-reconcile';
+import { logOrphanBoxes, reconcileAtStartup } from './application/startup-reconcile';
 import { FileLiveSnapshotStore } from './infrastructure/file-live-snapshot-store';
 import { FsProjectLister } from './infrastructure/fs-project-lister';
 import { FsFileReader } from './infrastructure/fs-file-reader';
@@ -115,6 +115,10 @@ export async function main(): Promise<void> {
     process.stderr.write(`tarfa agent: no boxes: ${(err as Error).message}\n`);
     return undefined;
   });
+  // Detached: listing the boxes goes over ssh to the VM, which must not hold the agent's start.
+  if (boxes) {
+    void logOrphanBoxes({ boxes, tmux, parked, sessionPrefix: config.sessionPrefix, log: (line) => process.stdout.write(`${line}\n`) });
+  }
   const server = new WsServer({
     config,
     hookToken,

@@ -17,7 +17,8 @@ export interface ParkedWorkspace {
   claudeSessionId?: string;
   // The orchestrator workspace this one was spawned for, restored as `@tarfa_parent` on unpark.
   parent?: string;
-  // The box the workspace ran in, restored as `@tarfa_box` on unpark.
+  // The box the workspace runs in, set only by the lost-server recovery (a boxed workspace is
+  // never parked by hand): unpark re-attaches to it and restores `@tarfa_box`.
   box?: string;
 }
 

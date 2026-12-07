@@ -227,10 +227,13 @@ function makeHandler(
     command?: string;
     claudeSessionId?: string;
     forgetWorkspace?: ConnectionHandlerDeps['forgetWorkspace'];
+    box?: string;
+    boxes?: ConnectionHandlerDeps['boxes'];
   } = {},
 ) {
   const deps = baseDeps();
   if (overrides.forgetWorkspace) deps.forgetWorkspace = overrides.forgetWorkspace;
+  if (overrides.boxes) (deps as ConnectionHandlerDeps).boxes = overrides.boxes;
   const parkedStore = fakeParkedStore();
   deps.parked = parkedStore;
   // Parking requires a known Claude session id, so default to one and let a test opt out by
@@ -254,6 +257,7 @@ function makeHandler(
         command: overrides.command ?? 'claude',
         createdAt: 1,
         title: 'Parked',
+        ...(overrides.box ? { box: overrides.box } : {}),
       },
     ],
     createSession: vi.fn(async () => undefined),
@@ -976,6 +980,55 @@ describe('ConnectionHandler park/unpark', () => {
     expect(await parkedStore.get('perch-1')).toBeUndefined();
     expect(tmux.killSession).not.toHaveBeenCalled();
     expect(sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'not-restorable' }));
+  });
+
+  it('refuses to park a boxed workspace, leaving its session alive', async () => {
+    const { handler, send, tmux, parkedStore, sent } = makeHandler({ command: 'box', box: 'acme-1' });
+    await authenticate(handler, send);
+    await send({ type: 'setStatus', workspaceId: 'perch-1', status: 'parked' });
+    expect(await parkedStore.get('perch-1')).toBeUndefined();
+    expect(tmux.killSession).not.toHaveBeenCalled();
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'park-boxed' }));
+  });
+
+  it('collects a boxed workspace\'s box after the phone\'s close, once the session is killed', async () => {
+    const order: string[] = [];
+    const boxes = {
+      available: async () => true,
+      recipeFor: () => undefined,
+      start: async () => undefined,
+      attachArgv: () => [],
+      collect: vi.fn(async () => {
+        order.push('collect');
+        return { fetched: 0, removed: false, error: 'ssh: connect refused' };
+      }),
+      list: async () => [],
+      branches: async () => [],
+      remove: vi.fn(async () => undefined),
+    };
+    const { handler, send, tmux, sent, workspaceLog } = makeHandler({ command: 'box', box: 'acme-1', boxes });
+    vi.mocked(tmux.killSession).mockImplementation(async () => void order.push('kill'));
+    await authenticate(handler, send);
+    await send({ type: 'close', workspaceId: 'perch-1' });
+    expect(sent).toContainEqual({ type: 'closed', workspaceId: 'perch-1' });
+    await vi.waitFor(() => expect(boxes.collect).toHaveBeenCalledWith('acme-1', '/projects/app'));
+    expect(order).toEqual(['kill', 'collect']);
+    expect(boxes.remove).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(workspaceLog.entries).toEqual([
+        expect.objectContaining({ id: 'perch-1', reason: 'closed-by-user', box: { name: 'acme-1', fetched: 0, removed: false, error: 'ssh: connect refused' } }),
+      ]),
+    );
+  });
+
+  it('refuses to attach a parked boxed workspace whose box cannot be reached, keeping the record', async () => {
+    const { handler, send, tmux, parkedStore, sent } = makeHandler();
+    await parkedStore.add({ id: 'perch-1', name: 'Boxed', projectPath: '/projects/app', command: 'box', machineId: 'dev', createdAt: 1, parkedAt: 2, box: 'acme-1' });
+    await authenticate(handler, send);
+    await send({ type: 'attach', workspaceId: 'perch-1', cols: 80, rows: 24 });
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'boxes-unavailable' }));
+    expect(tmux.createSession).not.toHaveBeenCalled();
+    expect(await parkedStore.get('perch-1')).toBeDefined();
   });
 
   it('unparks before attaching to a parked workspace', async () => {

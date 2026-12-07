@@ -1389,6 +1389,100 @@ describe('WsServer (E2E, real tmux)', () => {
     expect(logged).toEqual([expect.objectContaining({ id: name, reason: 'closed-by-user' })]);
   });
 
+  // `tarfa close` prints what became of the box, so the answer waits for the collect, which runs
+  // only once the session is gone.
+  it('collects a boxed workspace\'s box over POST /close and answers with the result', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'tarfa-close-'));
+    dirs.push(home);
+    const name = `perch-closeb${process.pid}`;
+    sessions.push(name);
+    await exec('tmux', ['new-session', '-d', '-s', name, '-c', tmpdir(), 'sleep 30']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'box']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_box', 'acme-1']);
+    const logged: WorkspaceLogEntry[] = [];
+    let sessionAtCollect: boolean | undefined;
+    const boxes = {
+      ...fakeBoxes(true),
+      collect: vi.fn(async () => {
+        sessionAtCollect = await exec('tmux', ['has-session', '-t', `=${name}:`]).then(() => true, () => false);
+        return { fetched: 2, removed: true };
+      }),
+    };
+    const deps = { ...makeServerDeps(testConfig(home), noClientLog), boxes, workspaceLog: { append: async (e: WorkspaceLogEntry) => void logged.push(e) } };
+    server = new WsServer(deps);
+    await server.start();
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${HOOK_TOKEN}` },
+      body: JSON.stringify({ id: name }),
+    });
+    expect(await res.json()).toEqual({ result: 'closed', box: { name: 'acme-1', fetched: 2, removed: true } });
+    expect(boxes.collect).toHaveBeenCalledWith('acme-1', tmpdir());
+    expect(sessionAtCollect).toBe(false);
+    expect(logged).toEqual([
+      expect.objectContaining({ id: name, reason: 'closed-by-user', box: { name: 'acme-1', fetched: 2, removed: true } }),
+    ]);
+  });
+
+  // A boxed workspace lost with its tmux server is a parked record; its box still runs.
+  it('collects the box of a parked boxed workspace over POST /close', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'tarfa-close-'));
+    dirs.push(home);
+    const boxes = { ...fakeBoxes(true), collect: vi.fn(async () => ({ fetched: 0, removed: false, kept: 'dirty' as const })) };
+    const deps = { ...makeServerDeps(testConfig(home), noClientLog), boxes };
+    const name = `perch-closepb${process.pid}`;
+    await deps.parked.add({ id: name, name: 'parked', projectPath: tmpdir(), command: 'box', machineId: 'test', createdAt: 1, parkedAt: 2, box: 'acme-2' });
+    server = new WsServer(deps);
+    await server.start();
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${HOOK_TOKEN}` },
+      body: JSON.stringify({ id: name }),
+    });
+    expect(await res.json()).toEqual({ result: 'closed', box: { name: 'acme-2', fetched: 0, removed: false, kept: 'dirty' } });
+    expect(boxes.collect).toHaveBeenCalledWith('acme-2', tmpdir());
+    expect(await deps.parked.get(name)).toBeUndefined();
+  });
+
+  // Only an explicit close collects: a session gone on its own may come back (the box still runs).
+  it('logs a boxed session that disappears as exited, leaving its box alone', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'tarfa-gone-box-'));
+    dirs.push(home);
+    const logged: WorkspaceLogEntry[] = [];
+    const polls = pollTicks();
+    const boxes = { ...fakeBoxes(true), collect: vi.fn(fakeBoxes(true).collect), remove: vi.fn(fakeBoxes(true).remove) };
+    server = new WsServer({
+      ...makeServerDeps(testConfig(home), noClientLog),
+      boxes,
+      workspaceLog: { append: async (e) => void logged.push(e) },
+      titlePollMs: 50,
+      onPollTick: polls.onPollTick,
+    });
+    await server.start();
+    const name = `perch-${Date.now()}-gonebox`;
+    sessions.push(name);
+    await exec('tmux', ['new-session', '-d', '-s', name, '-c', tmpdir(), 'sleep 30']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'box']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_box', 'acme-3']);
+    const socket = new WebSocket(await clientUrl());
+    await new Promise((r) => socket.once('open', r));
+    socket.send(JSON.stringify({ type: 'auth', token: '' }));
+    await nextMessage(socket); // authResult
+    await polls.after(2);
+    await exec('tmux', ['kill-session', '-t', `=${name}:`]);
+    await vi.waitFor(() => {
+      expect(logged).toEqual([expect.objectContaining({ id: name, reason: 'exited' })]);
+    }, LOADED_WAIT);
+    await polls.after(2);
+    expect(logged[0]!.box).toBeUndefined();
+    expect(boxes.collect).not.toHaveBeenCalled();
+    expect(boxes.remove).not.toHaveBeenCalled();
+    await new Promise<void>((resolve) => {
+      socket.on('close', () => resolve());
+      socket.close();
+    });
+  });
+
   it('rejects a /hooks POST without the bearer token', async () => {
     const home = await mkdtemp(join(tmpdir(), 'perch-hook401-'));
     dirs.push(home);

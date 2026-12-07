@@ -42,6 +42,7 @@ import { answersUpgrade } from './infrastructure/listener-check';
 import type { ServiceInstallPort } from './ports/service-install-port';
 import type { TailscalePort } from './ports/tailscale-port';
 import type { AgentServicePort } from './ports/agent-service-port';
+import type { ClosedBox } from './ports/workspace-log-port';
 import { loadOrCreateAgentKeys, readAgentPublicKey } from './infrastructure/agent-key-file';
 import { FileDeviceStore } from './infrastructure/file-device-store';
 import { FileDictationKeysStore } from './infrastructure/file-dictation-keys-store';
@@ -550,6 +551,7 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
         }
         failed ||= json.result !== 'closed';
         lines.push(`${id}: ${json.result === 'closed' ? 'closed' : 'no such workspace (see tarfa ls)'}`);
+        if (isClosedBox(json.box)) lines.push(closedBoxLine(json.box));
       }
       if (failed) throw new Error(lines.join('\n'));
       return lines.join('\n');
@@ -585,7 +587,23 @@ const UNPARK_WORDS: Record<string, string> = {
   unparked: 'opened',
   'not-parked': 'not parked',
   'missing-directory': 'its project directory no longer exists',
+  'boxes-unavailable': 'its box cannot be reached (is the box VM up? `pnpm box vm up`)',
+  'not-restorable': 'its parked record names no box to re-attach to',
 };
+
+function isClosedBox(value: unknown): value is ClosedBox {
+  const box = value as Partial<ClosedBox> | undefined;
+  return typeof box?.name === 'string' && typeof box.fetched === 'number' && typeof box.removed === 'boolean';
+}
+
+// What `tarfa close` says about a boxed workspace's box: where its commits went, and whether it is gone.
+export function closedBoxLine(box: ClosedBox): string {
+  const fetched = box.fetched > 0 ? `fetched ${box.fetched} commit(s) into box/${box.name}` : 'no new commits';
+  if (box.removed) return `box ${box.name}: ${fetched}, removed`;
+  if (box.kept === 'dirty') return `box ${box.name} kept: uncommitted changes`;
+  const why = box.error ?? 'not removed';
+  return box.fetched > 0 ? `box ${box.name}: ${fetched}, kept: ${why}` : `box ${box.name} kept: ${why}`;
+}
 
 // `unpark`, `close` and `send` go through the running agent, the one process that writes status.json (it
 // holds it in memory, so a write from here would be overwritten) and parked.json, and the one

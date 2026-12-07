@@ -319,7 +319,8 @@ It also registers a second `PreToolUse` hook on `Bash`, `~/.tarfa/tarfa-guard.sh
 `tmux kill-server`/`kill-session -a` run from inside a workspace. The tmux server, the agent and
 every session run as one user, so one pattern kill ends them all. It also refuses a raw socket client
 (`nc -U`, `socat`, `curl --unix-socket`) aimed at another session's message socket, and setting
-`@tarfa_parent` or `@tarfa_codex_thread` by hand (docs/MESSAGING.md).
+`@tarfa_parent` or `@tarfa_codex_thread` by hand (docs/MESSAGING.md), or `@tarfa_box`, which names
+the box a close fetches from and removes (docs/WORKSPACES.md).
 
 Where Codex is installed (its home exists: `$CODEX_HOME`, else `~/.codex`), the same command also
 merges UserPromptSubmit/PreToolUse/PostToolUse/PermissionRequest/Stop hooks into its `hooks.json`.

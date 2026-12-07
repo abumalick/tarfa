@@ -2,15 +2,20 @@ import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { ParkedStorePort } from '../ports/parked-store-port';
 import type { DirectoryChecker } from '../ports/directory-checker';
+import type { BoxBackend } from '../ports/box-backend-port';
+import { boxAttachLoop } from './box-attach-loop';
 import { resumeCommand } from './resume-command';
 
-export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory';
+// 'boxes-unavailable': the record's box cannot be reached (no box backend, or its VM is down).
+// 'not-restorable': a record whose command is `box` but names no box, which only a hand edit makes.
+export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory' | 'boxes-unavailable' | 'not-restorable';
 
 export interface UnparkWorkspaceDeps {
   parked: Pick<ParkedStorePort, 'get' | 'remove'>;
   tmux: Pick<TmuxPort, 'createSession' | 'supportsTitleLock' | 'lockPaneTitle' | 'setPaneTitle'>;
   isDirectory: DirectoryChecker;
   status: Pick<StatusStorePort, 'set'>;
+  boxes?: Pick<BoxBackend, 'available' | 'attachArgv'>;
 }
 
 // Brings a parked workspace back: recreates its tmux session with the Claude conversation
@@ -29,6 +34,10 @@ export async function unparkWorkspace(
   if (!record) {
     return 'not-parked';
   }
+  // `box` run as a shell command would start whatever a `box` on the PATH is.
+  if (record.command === 'box' && !record.box) {
+    return 'not-restorable';
+  }
   // `tmux new-session -c` silently runs the command in $HOME when the cwd is missing, and
   // Claude scopes session-id lookup to the project directory — so a deleted project would
   // both resume in the wrong place and fail to find the conversation. Keep the record so
@@ -36,15 +45,28 @@ export async function unparkWorkspace(
   if (!(await deps.isDirectory(record.projectPath))) {
     return 'missing-directory';
   }
-  await deps.tmux.createSession({
-    name: record.id,
-    cwd: record.projectPath,
-    command: resumeCommand(record.command, record.claudeSessionId),
-    // Recorded bare, so parking this workspace again resumes it instead of re-wrapping the
-    // `|| exec` fallback, whose first arm would then start a fresh session.
-    storedCommand: record.command,
-    ...(record.parent ? { parent: record.parent } : {}),
-  });
+  if (record.box) {
+    // Its Claude Code runs on in the box: the session only attaches to it again.
+    if (!deps.boxes || !(await deps.boxes.available())) return 'boxes-unavailable';
+    await deps.tmux.createSession({
+      name: record.id,
+      cwd: record.projectPath,
+      command: boxAttachLoop(deps.boxes.attachArgv(record.box)),
+      storedCommand: 'box',
+      box: record.box,
+      ...(record.parent ? { parent: record.parent } : {}),
+    });
+  } else {
+    await deps.tmux.createSession({
+      name: record.id,
+      cwd: record.projectPath,
+      command: resumeCommand(record.command, record.claudeSessionId),
+      // Recorded bare, so parking this workspace again resumes it instead of re-wrapping the
+      // `|| exec` fallback, whose first arm would then start a fresh session.
+      storedCommand: record.command,
+      ...(record.parent ? { parent: record.parent } : {}),
+    });
+  }
   // The workspace's name is its pane title, and the resumed Claude would write a new one: the
   // bare id for a `--name perch-…` spawn, a fresh summary otherwise. So the parked name is put
   // back, glyph-prefixed because deriveWorkspaceName trusts only such a title, and locked on

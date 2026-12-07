@@ -81,4 +81,10 @@ describe('FileLiveSnapshotStore', () => {
     );
     expect((await store.read())?.workspaces).toEqual([snapshot.workspaces[0], snapshot.workspaces[0]]);
   });
+
+  it('keeps the box a workspace runs in across a reload', async () => {
+    const withBox = { ...snapshot, workspaces: [{ ...snapshot.workspaces[0]!, box: 'acme-1' }] };
+    await new FileLiveSnapshotStore(file).write(withBox);
+    expect(await new FileLiveSnapshotStore(file).read()).toEqual(withBox);
+  });
 });

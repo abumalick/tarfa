@@ -36,6 +36,7 @@ import { listWorkspaces } from '../application/list-workspaces';
 import { createWorkspace } from '../application/create-workspace';
 import { finishClose, retireWorkspace } from '../application/retire-workspace';
 import { parkWorkspace } from '../application/park-workspace';
+import type { BoxBackend } from '../ports/box-backend-port';
 import { unparkWorkspace } from '../application/unpark-workspace';
 import { getRecentPaths } from '../application/get-recent-paths';
 import { browseDir } from '../application/browse-dir';
@@ -105,6 +106,7 @@ export interface ConnectionHandlerDeps {
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
   scopes?: ProcessScopePort;
+  boxes?: BoxBackend;
   // Shared by every connection (one virtual mic per machine); absent where it can't work.
   claudeVoice?: Pick<ClaudeVoice, 'start' | 'available'>;
   // WsServer's record of each workspace's last reply, read aloud on the phone.
@@ -340,18 +342,18 @@ export class ConnectionHandler {
         return;
       }
       case 'close': {
-        const scope = await retireWorkspace(
+        const retired = await retireWorkspace(
           { ...this.deps, tmux, snapshot: (id) => this.snapshotWorkspace(id) },
           message.workspaceId,
         );
         // The tmux session is gone, so the workspace is closed as far as any device is
         // concerned — say so now. What remains (tearing down agent-browser sessions, which
         // waits on a Chrome shutdown, and stopping the pane's scope, which waits on
-        // systemd) only touches this machine, and made the phone's close button feel like
-        // it had hung.
+        // systemd, and collecting a boxed workspace's box, which waits on a git fetch) only
+        // touches this machine, and made the phone's close button feel like it had hung.
         this.conn.send({ type: 'closed', workspaceId: message.workspaceId });
         this.deps.broadcastClosed(message.workspaceId);
-        void finishClose(this.deps, message.workspaceId, scope);
+        void finishClose(this.deps, message.workspaceId, retired);
         return;
       }
       case 'setStatus': {
@@ -376,6 +378,13 @@ export class ConnectionHandler {
               },
               workspace,
             );
+            if (result === 'boxed') {
+              this.conn.send({
+                type: 'error',
+                code: 'park-boxed',
+                message: 'A boxed workspace keeps running in its box; close it instead.',
+              });
+            }
             if (result === 'not-restorable') {
               this.conn.send({
                 type: 'error',
@@ -413,6 +422,7 @@ export class ConnectionHandler {
             tmux: this.deps.tmux,
             isDirectory: this.deps.isDirectory,
             status: this.deps.status,
+            ...(this.deps.boxes ? { boxes: this.deps.boxes } : {}),
           },
           message.workspaceId,
         );
@@ -422,6 +432,14 @@ export class ConnectionHandler {
             code: 'missing-directory',
             message: 'the project directory no longer exists',
           });
+          return;
+        }
+        if (result === 'boxes-unavailable') {
+          this.conn.send({ type: 'error', code: 'boxes-unavailable', message: "the workspace's box cannot be reached: is the box VM up?" });
+          return;
+        }
+        if (result === 'not-restorable') {
+          this.conn.send({ type: 'error', code: 'not-restorable', message: 'this parked workspace names no box to re-attach to' });
           return;
         }
         // Enable OSC 8 hyperlink passthrough before the attach client connects — tmux
