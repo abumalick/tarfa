@@ -57,13 +57,13 @@ host side of `--extra` must be absolute paths; relative ones are refused.
 | `pnpm box vm up` | Starts the VM and the proxies; installs Sysbox on first use. |
 | `pnpm box vm down` | Stops the VM and the proxies. |
 | `pnpm box vm status` | `active` with the VM's RSS on the host, or `inactive`. |
-| `pnpm box image build` | Builds the box image in the VM, through the egress proxy. |
-| `pnpm box create <name> [--mem 2g] [--cpus 2]` | Starts a box (default 2048 MiB, 2 CPUs, 4096 pids, Sysbox). |
+| `pnpm box image build [--recipe <recipe>]` | Builds the box image in the VM, through the egress proxy; with `--recipe`, the recipe's project image. |
+| `pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]` | Starts a box (default 2048 MiB, 2 CPUs, 4096 pids, Sysbox); with `--recipe`, on its image and with its caps. |
 | `pnpm box ls` | Lists boxes with their state and memory cap. |
 | `pnpm box rm <name>` | Removes a box and its nested Docker data. |
 | `pnpm box exec <name> -- <command…>` | Runs a command as `agent` in `/work`; stdin is passed on. Output past 16 MiB stops the command with an error. |
 | `pnpm box attach <name>` | Attaches to the box's tmux session, where Claude Code runs. |
-| `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]` | Copies a commit into `/work` as a bundle, plus extra files, then marks the box ready, which starts Claude Code. |
+| `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]` | Copies a commit into `/work` as a bundle, plus extra files and the recipe's seed extras, then writes the launch data, which starts Claude Code. |
 | `pnpm box fetch <name> --repo <path> [--force]` | Fetches the box's new commits into `box/<name>` and prints a diffstat (at most 200 files listed). |
 | `pnpm box fetch <name> --repo <path> --forget` | Drops the recorded base after `pnpm box rm`. |
 | `pnpm box proxies` | Runs both proxies in the foreground (what the unit runs). |
@@ -78,6 +78,40 @@ box's Claude Code opens no direct connection in the live tests. `claude.ai` and
 `downloads.claude.ai` stay on the allowlist because the image build installs Claude Code from
 them, so a box can still reach them at runtime.
 
+## Recipes
+
+A recipe is a project's box setup, kept outside every repository in
+`~/.config/tarfa-box/projects/<recipe>/` (the name follows the box-name rule). Its `recipe.json`:
+
+```json
+{ "project": "/abs/path/to/acme", "dockerfile": "Dockerfile", "seed": "seed.sh", "notes": "BOX.md", "mem": "2560m", "cpus": 2 }
+```
+
+Only `project` is required, and it must be absolute. `dockerfile`, `seed` and `notes` name files
+in the recipe dir; an absolute path or a `..` is refused.
+
+- **`dockerfile`** builds `tarfa-box-recipe-<recipe>` from a tar of the recipe dir (`pnpm box image
+  build --recipe <recipe>`), FROM whatever it names, usually `tarfa-box-agent`. Everything in the
+  recipe dir goes into the build context, so keep no secret there. Without it, the recipe's boxes
+  run `tarfa-box-agent`.
+- **`seed`** (executable) runs on the host when a box is pushed from the project or one of its git
+  worktrees, in that checkout, for up to 30 minutes, without the pusher's `TARFA_*` variables. Each
+  line it prints is an extra, `host:box` with an absolute host path, copied in like `--extra`. The
+  secret-path refusal applies, so it cannot hand in files kept in the recipe dir: point it at the
+  project's own files.
+- **`notes`** reach Claude Code as `--append-system-prompt`.
+- **`mem`** and **`cpus`** are the caps of `pnpm box create --recipe`; `--mem` and `--cpus` win.
+
+## The control dir
+
+`pushIn` writes the launch data to `/home/agent/.tarfa-box/` in the box, out of `/work`, so the
+agent's repository never sees it: `brief.md`, `model`, `name`, `notes.md`, then `ready` last. The
+box's tmux session waits for `ready`, then runs
+`claude --dangerously-skip-permissions [--model <model>] [--name <name>] [--append-system-prompt <notes>] [<brief>]`,
+each file's content as one argument. A part whose file is absent or empty is left out; with no
+brief, claude starts with no prompt. Each push clears the dir first. The session is started once
+per container start: a box restart runs claude again from the same files.
+
 ## Live tests
 
 The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm up`, then
@@ -87,7 +121,8 @@ The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm
   proxies and their refusals.
 - `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run boxes.live` — two boxes run
   Postgres and nginx on the same ports, a memory bomb dies at its own box's cap, Sysbox refuses a
-  `core_pattern` write, and Claude Code reaches its prompt in the tmux session.
+  `core_pattern` write, and Claude Code reaches its prompt in the tmux session with the flags
+  the control dir gives.
   `TARFA_BOX_RUNTIME=privileged` runs it on the privileged runtime instead.
 - `TARFA_BOX_LIVE=1 heavy pnpm --filter @tarfa/box exec vitest run e2e.live` — Claude Code
   (`claude -p`, Sonnet, at most 30 turns) adds a column and a test to a small Node + Postgres

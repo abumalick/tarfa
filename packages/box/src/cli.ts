@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,16 +10,17 @@ import { parseBoxName } from './box/name';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
 import { startEgressProxy } from './egress/proxy';
-import { fetchOut, forgetBase, pushIn, type Extra } from './git/transfer';
+import { fetchOut, forgetBase, parseExtra, pushIn, requireAbsolute, type Extra } from './git/transfer';
 import { NodeShell } from './infrastructure/node-shell';
 import { startModelProxy } from './model/proxy';
 import { readKeyFile } from './model/key-file';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
+import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build\n       pnpm box create <name> [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build [--recipe <recipe>]\n       pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(CONFIG_DIR, 'anthropic-key');
 const SUBSCRIPTION_TOKEN_PATH = join(CONFIG_DIR, 'claude-oauth-token');
 const UPSTREAM = new URL('https://api.anthropic.com');
@@ -95,9 +97,24 @@ async function guestTarget(): Promise<GuestTarget> {
   return { paths: boxPaths(), sshPort: (await loadConfig()).sshPort };
 }
 
-async function runImage(action: string | undefined): Promise<void> {
-  if (action !== 'build') throw new Error(USAGE);
+function recipeNamed(name: string): Recipe {
+  const recipe = loadRecipes().find((r) => r.name === name);
+  if (recipe === undefined) throw new Error(`no recipe ${JSON.stringify(name)} under ~/.config/tarfa-box/projects`);
+  return recipe;
+}
+
+async function runImage(args: string[]): Promise<void> {
+  const recipeName = option(args, '--recipe');
+  const [action, ...rest] = args;
+  if (action !== 'build' || rest.length > 0) throw new Error(USAGE);
   const shell = new NodeShell();
+  if (recipeName !== undefined) {
+    const recipe = recipeNamed(recipeName);
+    const started = Date.now();
+    await buildRecipeImage(shell, await guestTarget(), recipe);
+    console.log(`image ${recipeImage(recipe)} built in ${Math.round((Date.now() - started) / 1000)} s`);
+    return;
+  }
   const context = fileURLToPath(new URL('../image', import.meta.url));
   const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh', 'claude.json']);
   if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr.trim()}`);
@@ -121,23 +138,35 @@ function flag(args: string[], name: string): boolean {
   return i >= 0;
 }
 
-function parseExtra(spec: string): Extra {
-  const i = spec.indexOf(':');
-  if (i <= 0) throw new Error(`--extra needs host:box, got ${JSON.stringify(spec)}`);
-  return { hostPath: spec.slice(0, i), boxPath: spec.slice(i + 1) };
+/** The CLI's environment for a seed: tarfa settings stay out of it. */
+function seedEnv(): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('TARFA_')));
 }
 
 async function runPush(args: string[]): Promise<void> {
   const repo = option(args, '--repo');
   const ref = option(args, '--ref') ?? 'HEAD';
   const force = flag(args, '--force');
+  const briefFile = option(args, '--brief-file');
+  const model = option(args, '--model');
+  const session = option(args, '--name');
   const extras: Extra[] = [];
   for (let spec = option(args, '--extra'); spec !== undefined; spec = option(args, '--extra')) extras.push(parseExtra(spec));
   const [name, ...rest] = args;
   if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
+  requireAbsolute(repo, 'repo');
+  if (briefFile !== undefined) requireAbsolute(briefFile, 'brief file');
   const shell = new NodeShell();
-  await pushIn(shell, boxExecFor(shell, await guestTarget(), parseBoxName(name)), repo, name, ref, extras, { force });
-  console.log(`pushed ${ref} into box ${name}`);
+  const recipe = recipeFor(repo, loadRecipes());
+  if (recipe) extras.push(...(await runSeed(shell, recipe, repo, seedEnv())));
+  const launch = {
+    brief: briefFile === undefined ? '' : await readFile(briefFile, 'utf8'),
+    model,
+    name: session,
+    notes: recipe?.notes === undefined ? undefined : await readFile(recipe.notes, 'utf8'),
+  };
+  await pushIn(shell, boxExecFor(shell, await guestTarget(), parseBoxName(name)), repo, name, ref, extras, { force, launch });
+  console.log(`pushed ${ref} into box ${name}${recipe ? ` (recipe ${recipe.name})` : ''}`);
 }
 
 async function runFetch(args: string[]): Promise<void> {
@@ -159,12 +188,15 @@ async function runFetch(args: string[]): Promise<void> {
 async function runCreate(args: string[]): Promise<void> {
   const mem = option(args, '--mem');
   const cpus = option(args, '--cpus');
+  const recipeName = option(args, '--recipe');
   const [name, ...rest] = args;
   if (name === undefined || rest.length > 0) throw new Error(USAGE);
+  const recipe = recipeName === undefined ? undefined : recipeNamed(recipeName);
   await createBox(new NodeShell(), await guestTarget(), {
     name: parseBoxName(name),
-    memMiB: mem === undefined ? undefined : parseMemMiB(mem),
-    cpus: cpus === undefined ? undefined : parseCpus(cpus),
+    memMiB: mem === undefined ? recipe?.memMiB : parseMemMiB(mem),
+    cpus: cpus === undefined ? recipe?.cpus : parseCpus(cpus),
+    image: recipe && recipeImage(recipe),
   });
   console.log(`box ${name} created`);
 }
@@ -190,7 +222,7 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       await runVm(action);
       return 0;
     case 'image':
-      await runImage(action);
+      await runImage(argv.slice(1));
       return 0;
     case 'create':
       await runCreate(argv.slice(1));

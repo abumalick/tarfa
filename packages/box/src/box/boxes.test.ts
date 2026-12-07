@@ -54,6 +54,13 @@ describe('createBox', () => {
     expect(argv).toContain('box-feat-1');
     expect(argv[argv.indexOf('--runtime') + 1]).toBe('sysbox-runc');
     expect(argv).not.toContain('--privileged');
+    expect(argv.at(-1)).toBe('tarfa-box-agent');
+  });
+
+  it('runs the image it is given', async () => {
+    const shell = new FakeShell();
+    await createBox(shell, target, { name: 'feat-1', image: 'tarfa-box-recipe-acme' });
+    expect(guestArgv(shell.guestCmds().at(-1)!).at(-1)).toBe('tarfa-box-recipe-acme');
   });
 
   it('fails when docker cannot be asked, rather than taking the box as absent', async () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -81,6 +82,10 @@ describe('containerArgs', () => {
     expect(privileged).not.toContain('--runtime');
   });
 
+  it('runs the image it is given', () => {
+    expect(containerArgs({ ...spec, image: 'tarfa-box-recipe-acme' }).at(-1)).toBe('tarfa-box-recipe-acme');
+  });
+
   it('never pulls the image', () => {
     expect(flag(containerArgs(spec), '--pull')).toBe('never');
   });
@@ -122,9 +127,14 @@ describe('entrypoint.sh', () => {
   const entrypoint = readFileSync(fileURLToPath(new URL('../../image/entrypoint.sh', import.meta.url)), 'utf8');
 
   it('keeps the session after claude exits', () => {
-    expect(entrypoint).toContain('bash -lc "claude --dangerously-skip-permissions"; exec bash -l');
+    expect(entrypoint).toContain("'box-entrypoint launch; exec bash -l'");
     expect(entrypoint).not.toMatch(/exec claude/);
   });
+
+  it('launches claude with the argv the control dir gives (entrypoint.test.sh)', () => {
+    const test = fileURLToPath(new URL('../../image/entrypoint.test.sh', import.meta.url));
+    expect(execFileSync('bash', [test], { encoding: 'utf8' })).toContain('entrypoint.test.sh: ok');
+  }, 60_000);
 
   it("leaves the nested dockerd the box's own proxy environment, with no address of its own", () => {
     expect(entrypoint).not.toMatch(/10\.0\.2\.|NO_PROXY=|no_proxy=/);

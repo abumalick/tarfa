@@ -21,6 +21,7 @@ export interface CreateBoxOptions {
   cpus?: number;
   pids?: number;
   runtime?: 'privileged' | 'sysbox';
+  image?: string;
 }
 
 /** Quotes one word for the guest's shell. */
@@ -45,12 +46,20 @@ async function mustGuest(
   return result;
 }
 
-export async function buildImage(shell: Shell, target: GuestTarget, contextTar: Buffer): Promise<void> {
+/** `dockerfile` is a path inside the context; the default is its `Dockerfile`. */
+export async function buildImage(
+  shell: Shell,
+  target: GuestTarget,
+  contextTar: Buffer,
+  opts: { tag?: string; dockerfile?: string } = {},
+): Promise<void> {
   // Predefined proxy build args reach RUN steps without being kept in the image.
   const proxyArgs = Object.entries({ HTTP_PROXY: BOX_PROXY, HTTPS_PROXY: BOX_PROXY, NO_PROXY: BOX_NO_PROXY }).flatMap(
     ([key, value]) => ['--build-arg', `${key}=${value}`, '--build-arg', `${key.toLowerCase()}=${value}`],
   );
-  await mustGuest(shell, target, 'docker build', sudo(['docker', 'build', '-t', BOX_IMAGE, ...proxyArgs, '-']), contextTar, BUILD_TIMEOUT_MS);
+  const file = opts.dockerfile === undefined ? [] : ['-f', opts.dockerfile];
+  const argv = ['docker', 'build', '-t', opts.tag ?? BOX_IMAGE, ...file, ...proxyArgs, '-'];
+  await mustGuest(shell, target, 'docker build', sudo(argv), contextTar, BUILD_TIMEOUT_MS);
 }
 
 export async function createBox(shell: Shell, target: GuestTarget, opts: CreateBoxOptions): Promise<void> {
@@ -59,7 +68,7 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
     memMiB: opts.memMiB ?? BOX_DEFAULTS.memMiB,
     cpus: opts.cpus ?? BOX_DEFAULTS.cpus,
     pids: opts.pids ?? BOX_DEFAULTS.pids,
-    image: BOX_IMAGE,
+    image: opts.image ?? BOX_IMAGE,
     runtime: opts.runtime ?? BOX_DEFAULTS.runtime,
   });
   const names = (await mustGuest(shell, target, 'docker ps', sudo(['docker', 'ps', '-a', '--format', '{{.Names}}']))).stdout.toString().split('\n');

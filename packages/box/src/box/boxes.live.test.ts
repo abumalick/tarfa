@@ -134,7 +134,7 @@ describe.skipIf(!live)('boxes (live)', () => {
   }, 15 * 60_000);
 
   it("starts claude in the tmux session, which outlives it", async () => {
-    const ready = await inBox('lt-a', 'mkdir -p /work/.box && touch /work/.box/ready');
+    const ready = await inBox('lt-a', 'c=~/.tarfa-box; mkdir -p $c && printf sonnet >$c/model && printf live-a >$c/name && printf "Be brief." >$c/notes.md && touch $c/ready');
     expect(ready.code, ready.out).toBe(0);
     // Long enough for the pane to start claude, and to show it if claude failed.
     await new Promise((resolve) => setTimeout(resolve, 20_000));
@@ -142,5 +142,8 @@ describe.skipIf(!live)('boxes (live)', () => {
     expect(session.code, session.out).toBe(0);
     console.log(`lt-a pane after ready:\n${session.out}`);
     expect(session.out, 'claude starts without calling Anthropic directly').not.toContain('Unable to connect');
+    expect(session.out, 'claude takes every flag the control dir gives').not.toMatch(/unknown option|error: /i);
+    const argv = await inBox('lt-a', `for p in $(pgrep -x claude); do tr '\\0' ' ' </proc/$p/cmdline; echo; done`);
+    expect(argv.out).toContain('--model sonnet --name live-a --append-system-prompt Be brief.');
   }, 120_000);
 });

@@ -11,6 +11,7 @@ export interface ShellOptions {
   maxStdoutBytes?: number;
   /** The whole environment of the command, replacing the caller's. */
   env?: Readonly<Record<string, string | undefined>>;
+  cwd?: string;
 }
 
 export interface Shell {

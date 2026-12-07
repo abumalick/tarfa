@@ -1,6 +1,20 @@
 #!/bin/bash
 # PID 1 of a box: the nested dockerd, then the agent's tmux session. Runs again on every restart.
+# `box-entrypoint launch` is what that session runs: claude, once pushIn has written the control dir.
 set -euo pipefail
+
+if [ "${1:-}" = launch ]; then
+  control=${BOX_CONTROL_DIR:-/home/agent/.tarfa-box}
+  while [ ! -e "$control/ready" ]; do sleep 1; done
+  args=(--dangerously-skip-permissions)
+  # Each file is one argument as it stands, never parsed by a shell.
+  [ -s "$control/model" ] && args+=(--model "$(cat "$control/model")")
+  [ -s "$control/name" ] && args+=(--name "$(cat "$control/name")")
+  [ -s "$control/notes.md" ] && args+=(--append-system-prompt "$(cat "$control/notes.md")")
+  [ -s "$control/brief.md" ] && args+=("$(cat "$control/brief.md")")
+  # A login shell puts claude, installed under ~/.local/bin, on PATH.
+  exec bash -lc 'claude "$@"' claude "${args[@]}"
+fi
 
 # cgroup v2 allows no process in a cgroup that delegates controllers: move ours to a leaf first.
 if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
@@ -27,7 +41,7 @@ done
 # The pane outlives claude: a failed start stays visible on attach, and the session is not lost.
 if ! runuser -u agent -- tmux -L box has-session -t main 2>/dev/null; then
   runuser -u agent -- tmux -L box new-session -d -s main -c /work \
-    'while [ ! -e /work/.box/ready ]; do sleep 1; done; bash -lc "claude --dangerously-skip-permissions"; exec bash -l'
+    'box-entrypoint launch; exec bash -l'
 fi
 
 set +e

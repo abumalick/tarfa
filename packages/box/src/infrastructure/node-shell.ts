@@ -6,7 +6,7 @@ const MAX_STDERR_BYTES = 64 * 1024;
 export class NodeShell implements Shell {
   run(cmd: string, args: readonly string[], opts: ShellOptions = {}): Promise<ShellResult> {
     return new Promise((resolve, reject) => {
-      const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], timeout: opts.timeoutMs, env: opts.env });
+      const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], timeout: opts.timeoutMs, env: opts.env, cwd: opts.cwd });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       let outBytes = 0;

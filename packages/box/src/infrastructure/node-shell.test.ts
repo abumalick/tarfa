@@ -47,6 +47,11 @@ describe('NodeShell', () => {
     expect(result.stdout.toString()).toBe('x|unset\n');
   });
 
+  it('runs the command in the given directory', async () => {
+    const result = await shell.run('pwd', [], { cwd: '/' });
+    expect(result.stdout.toString()).toBe('/\n');
+  });
+
   it('rejects when the command does not exist', async () => {
     await expect(shell.run('tarfa-box-no-such-command', [])).rejects.toThrow(/ENOENT/);
   });

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shq, type BoxExec } from '../box/boxes';
 import { NodeShell } from '../infrastructure/node-shell';
 import { OutputLimitError, type Shell } from '../ports/shell';
-import { fetchOut, forgetBase, pushIn } from './transfer';
+import { BOX_CONTROL, fetchOut, forgetBase, parseExtra, pushIn } from './transfer';
 
 const hostShell = new NodeShell();
 
@@ -25,19 +25,26 @@ function gitBytes(dir: string, ...args: string[]): Buffer {
   return execFileSync('git', ['-C', dir, ...args], { env: cleanEnv, maxBuffer: 64 * 1024 * 1024 });
 }
 
-/** Stands in for a box: runs each command in `work`, the box's /work, through the real NodeShell. */
-function localBox(work: string): BoxExec & { cmds: string[]; logins: (boolean | undefined)[] } {
+/**
+ * Stands in for a box: runs each command in `work`, the box's /work, through the real NodeShell, with
+ * the box's control dir moved to `<work>/../control`. `cmds` records the commands as the box gets them.
+ */
+function localBox(work: string): BoxExec & { cmds: string[]; logins: (boolean | undefined)[]; inputs: (string | undefined)[] } {
   const cmds: string[] = [];
   const logins: (boolean | undefined)[] = [];
+  const inputs: (string | undefined)[] = [];
   const shell = new NodeShell();
+  const control = join(work, '..', 'control');
   const prelude = `unset $(compgen -e | grep '^GIT_'); export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null; cd ${shq(work)} || exit 1\n`;
   return {
     cmds,
     logins,
+    inputs,
     run: (cmd, input, opts) => {
       cmds.push(cmd);
       logins.push(opts?.login);
-      return shell.run('bash', ['-c', prelude + cmd], { input, maxStdoutBytes: opts?.maxStdoutBytes });
+      inputs.push(input?.toString('utf8'));
+      return shell.run('bash', ['-c', prelude + cmd.replaceAll(BOX_CONTROL, control)], { input, maxStdoutBytes: opts?.maxStdoutBytes });
     },
   };
 }
@@ -89,7 +96,7 @@ function attackerRepo(): string {
 }
 
 describe('pushIn', () => {
-  it('clones the base commit into the box with no remotes, a neutral identity and a ready marker', async () => {
+  it('clones the base commit into the box with no remotes and a neutral identity', async () => {
     const box = localBox(work);
     await pushIn(hostShell, box, host, 'feat-1', 'HEAD', []);
     expect(git(work, 'rev-parse', 'HEAD')).toBe(base);
@@ -97,9 +104,43 @@ describe('pushIn', () => {
     expect(readFileSync(join(work, 'a.txt'), 'utf8')).toBe('base\n');
     expect(git(work, 'config', '--local', 'user.name')).toBe('agent');
     expect(git(work, 'config', '--local', 'user.email')).toBe('agent@box.invalid');
-    expect(existsSync(join(work, '.box', 'ready'))).toBe(true);
     expect(git(work, 'status', '--porcelain')).toBe('');
     expect(git(host, 'rev-parse', 'refs/box-base/feat-1')).toBe(base);
+  });
+
+  it('writes no ready marker without launch data', async () => {
+    await pushIn(hostShell, localBox(work), host, 'feat-1', 'HEAD', []);
+    expect(existsSync(join(root, 'control', 'ready'))).toBe(false);
+  });
+
+  it('writes the launch data to the control dir out of /work, ready last', async () => {
+    const box = localBox(work);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], {
+      launch: { brief: 'Fix the bug.\n', model: 'sonnet', name: 'fix-bug', notes: 'Run npm test.' },
+    });
+    expect(BOX_CONTROL).toBe('/home/agent/.tarfa-box');
+    const control = join(root, 'control');
+    expect(readdirSync(control).sort()).toEqual(['brief.md', 'model', 'name', 'notes.md', 'ready']);
+    expect(readFileSync(join(control, 'brief.md'), 'utf8')).toBe('Fix the bug.\n');
+    expect(readFileSync(join(control, 'model'), 'utf8')).toBe('sonnet');
+    expect(readFileSync(join(control, 'name'), 'utf8')).toBe('fix-bug');
+    expect(readFileSync(join(control, 'notes.md'), 'utf8')).toBe('Run npm test.');
+
+    const writes = box.cmds.flatMap((cmd) => [...cmd.matchAll(/\/home\/agent\/\.tarfa-box\/([a-z.]+)/g)].map((m) => m[1]));
+    expect(writes.at(-1)).toBe('ready');
+    expect(new Set(writes.slice(0, -1))).toEqual(new Set(['brief.md', 'model', 'name', 'notes.md']));
+    // The content goes on stdin, never into a command.
+    expect(box.cmds.some((cmd) => cmd.includes('Fix the bug') || cmd.includes('Run npm test'))).toBe(false);
+    expect(box.cmds.some((cmd) => cmd.includes('.box') && !cmd.includes('.tarfa-box'))).toBe(false);
+    expect(box.cmds.some((cmd) => cmd.includes('info/exclude'))).toBe(false);
+    expect(existsSync(join(work, '.box'))).toBe(false);
+  });
+
+  it('writes no file for an empty brief or an absent part, and clears what an earlier push left', async () => {
+    const box = localBox(work);
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { launch: { brief: 'old', model: 'opus', notes: 'old notes' } });
+    await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { force: true, launch: { brief: '', name: 'n' } });
+    expect(readdirSync(join(root, 'control')).sort()).toEqual(['name', 'ready']);
   });
 
   it('refuses a box whose /work is already a repository, unless forced', async () => {
@@ -204,6 +245,16 @@ describe('pushIn', () => {
     await expect(pushIn(hostShell, box, host, 'feat-1', 'HEAD', [{ hostPath: join(root, 'nope'), boxPath: '/work/x' }])).rejects.toThrow('nope');
     await expect(pushIn(hostShell, box, host, '../x', 'HEAD', [])).rejects.toThrow('invalid box name');
     expect(box.cmds).toEqual([]);
+  });
+});
+
+describe('parseExtra', () => {
+  it('splits host:box at the first colon', () => {
+    expect(parseExtra('/a/b:/work/c:d')).toEqual({ hostPath: '/a/b', boxPath: '/work/c:d' });
+  });
+
+  it.each(['/a/b', ':/work/c'])('refuses %j', (spec) => {
+    expect(() => parseExtra(spec)).toThrow('host:box');
   });
 });
 

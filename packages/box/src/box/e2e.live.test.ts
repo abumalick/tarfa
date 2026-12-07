@@ -156,7 +156,10 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
       up = await inBox('docker info >/dev/null', 30_000);
     }
     expect(up.code, `nested dockerd: ${up.out}`).toBe(0);
-    await pushIn(shell, boxExecFor(shell, target, NAME), repo, NAME, 'HEAD', []);
+    // No brief: the interactive claude starts idle, so it does not work the task beside `claude -p`.
+    await pushIn(shell, boxExecFor(shell, target, NAME), repo, NAME, 'HEAD', [], {
+      launch: { brief: '', model: 'sonnet', name: 'e2e-live', notes: 'Commit your work with git.' },
+    });
 
     // Done before claude runs, so its turns go to the task and not to downloads.
     const prepared = await inBox('npm install --no-audit --no-fund && docker compose up -d --wait --quiet-pull && npm test', 20 * 60_000);
@@ -221,7 +224,10 @@ describe.skipIf(!live)('Claude Code in a box (live)', () => {
     expect(init.out, 'positive control: PID 1 has the placeholder token').toMatch(/\bplaceholder=1\b/);
     expect(/\bprefix=0\b/.test(init.out), 'no sk-ant- in PID 1 environment').toBe(true);
 
-    // The interactive claude that pushIn's ready marker started in the tmux session.
+    // The interactive claude that pushIn's launch data started in the tmux session, with its flags.
+    const argv = await inBox(`for p in $(pgrep -x claude); do tr '\\0' ' ' </proc/$p/cmdline; echo; done`, 30_000, 'root');
+    expect(argv.out).toContain('--model sonnet --name e2e-live --append-system-prompt Commit your work with git.');
+    expect(await inBox('test ! -e /work/.box && test -e /home/agent/.tarfa-box/ready', 30_000), 'launch data out of /work').toEqual({ code: 0, out: '' });
     const procs = await inBox(
       `n=0; for p in $(pgrep -x claude); do n=$((n+1)); if tr '\\0' '\\n' </proc/$p/environ | grep -q sk-ant-; then echo "key in $p"; fi; done; echo "inspected=$n"`,
       30_000,

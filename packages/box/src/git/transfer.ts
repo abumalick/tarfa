@@ -37,6 +37,8 @@ const SECRET_PATHS = [
   '.config/gcloud',
 ];
 const BOX_WORK = '/work';
+/** Launch data for the box's entrypoint, out of /work so the agent's repository never sees it. */
+export const BOX_CONTROL = '/home/agent/.tarfa-box';
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Every host git call runs with these: box data must never run a hook, a monitor or a transport.
@@ -56,6 +58,14 @@ const SAFE_CONFIG = [
 export interface Extra {
   hostPath: string;
   boxPath: string;
+}
+
+/** What claude starts with in the box. Empty or absent parts are left out of its argv. */
+export interface Launch {
+  brief: string;
+  model?: string;
+  name?: string;
+  notes?: string;
 }
 
 export interface FetchResult {
@@ -91,6 +101,13 @@ function exec(host: Shell, cmd: string, args: readonly string[], opts: ExecOptio
 
 function git(host: Shell, repo: string, args: readonly string[], opts?: ExecOptions): Promise<ShellResult> {
   return exec(host, 'git', ['-C', repo, ...SAFE_CONFIG, ...args], opts);
+}
+
+/** Parses `host:box`, split at the first colon. */
+export function parseExtra(spec: string): Extra {
+  const i = spec.indexOf(':');
+  if (i <= 0) throw new Error(`--extra needs host:box, got ${JSON.stringify(spec)}`);
+  return { hostPath: spec.slice(0, i), boxPath: spec.slice(i + 1) };
 }
 
 /** `pnpm box` runs in packages/box, so a relative path would silently name the wrong place. */
@@ -191,7 +208,7 @@ export async function pushIn(
   name: string,
   baseRef: string,
   extras: readonly Extra[],
-  opts: { force?: boolean; home?: string } = {},
+  opts: { force?: boolean; home?: string; launch?: Launch } = {},
 ): Promise<void> {
   parseBoxName(name);
   requireAbsolute(repo, 'repo');
@@ -227,8 +244,7 @@ git init -q -b main .
 git fetch -q --no-tags --update-head-ok "$b" ${shq(`${recorded}:refs/heads/main`)}
 git reset -q --hard main
 git config user.name agent
-git config user.email agent@box.invalid
-printf '/.box/\\n' >> .git/info/exclude`,
+git config user.email agent@box.invalid`,
     bundle,
   );
 
@@ -245,7 +261,19 @@ printf '/.box/\\n' >> .git/info/exclude`,
       await mustBox(box, `copying ${target.hostPath}`, `set -euo pipefail; mkdir -p "$(dirname ${rel})" && cat > ${rel}`, await readFile(target.hostPath));
     }
   }
-  await mustBox(box, 'marking the box ready', 'mkdir -p .box && touch .box/ready');
+  if (opts.launch) await writeLaunch(box, opts.launch);
+}
+
+/** Replaces the control dir's files, writing `ready` last: the entrypoint starts claude on it. */
+async function writeLaunch(box: BoxExec, launch: Launch): Promise<void> {
+  const control = shq(BOX_CONTROL);
+  await mustBox(box, 'clearing the control dir', `rm -rf ${control} && mkdir -m 700 ${control}`);
+  const files = { 'brief.md': launch.brief, model: launch.model, name: launch.name, 'notes.md': launch.notes };
+  for (const [file, text] of Object.entries(files)) {
+    if (!text) continue;
+    await mustBox(box, `writing ${file}`, `cat > ${shq(`${BOX_CONTROL}/${file}`)}`, Buffer.from(text, 'utf8'));
+  }
+  await mustBox(box, 'marking the box ready', `touch ${shq(`${BOX_CONTROL}/ready`)}`);
 }
 
 /** Checks the pack's trailing checksum: `git bundle verify` reads only the header. */
