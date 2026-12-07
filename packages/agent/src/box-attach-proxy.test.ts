@@ -67,13 +67,17 @@ describe('box-attach-proxy', () => {
   // A box that writes the clipboard and then asks for it back: through the proxy, the host's
   // paste buffers stay as they were and no reply reaches the box; a plain pane gets both.
   it('keeps a box from writing or reading the host paste buffer, unlike a plain pane', async () => {
-    const asker = (out: string) =>
+    // printf formats: a plain write and query, then the shapes that once slipped past the filter
+    // (an ESC held over a CR, a doubled ESC).
+    const plain = ['\\033]52;c;Ym94\\007', '\\033]52;c;?\\007'] as const;
+    const bypass = ['\\033\\r]52;c;Ym94\\007', '\\033\\033]x\\007]52;c;?\\007'] as const;
+    const asker = (out: string, [write, query]: readonly [string, string] = plain) =>
       script(`ask-${out}`, [
         `out='${join(sandbox, out)}'`,
-        "printf '\\033]52;c;Ym94\\007'",
+        `printf '${write}'`,
         'sleep 0.3',
         'stty raw -echo',
-        "printf '\\033]52;c;?\\007'",
+        `printf '${query}'`,
         "IFS= read -r -t 2 -d $'\\a' reply",
         'stty sane',
         'printf \'%s\' "$reply" > "$out.reply"',
@@ -86,6 +90,11 @@ describe('box-attach-proxy', () => {
     await adapter.createSession({ name: 'perch-boxed', cwd: sandbox, command: boxAttachLoop(boxAttachProxyArgv(), [await asker('boxed')]), storedCommand: 'box', box: 'acme-1' });
     await until(async () => (await read(join(sandbox, 'boxed.reply'))) !== undefined);
     expect(await read(join(sandbox, 'boxed.reply'))).toBe('');
+    expect(await t(['list-buffers', '-F', '#{buffer_name}=#{buffer_sample}'])).toBe(before);
+
+    await adapter.createSession({ name: 'perch-bypass', cwd: sandbox, command: boxAttachLoop(boxAttachProxyArgv(), [await asker('bypass', bypass)]), storedCommand: 'box', box: 'acme-3' });
+    await until(async () => (await read(join(sandbox, 'bypass.reply'))) !== undefined);
+    expect(await read(join(sandbox, 'bypass.reply'))).toBe('');
     expect(await t(['list-buffers', '-F', '#{buffer_name}=#{buffer_sample}'])).toBe(before);
 
     await adapter.createSession({ name: 'perch-control', cwd: sandbox, command: await asker('control') });

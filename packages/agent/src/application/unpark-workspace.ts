@@ -7,8 +7,9 @@ import { boxAttachLoop } from './box-attach-loop';
 import { resumeCommand } from './resume-command';
 
 // 'boxes-unavailable': the record's box cannot be reached (no box backend, or its VM is down).
+// 'boxes-need-title-lock': tmux is older than 3.5 and could not stop the box renaming the workspace.
 // 'not-restorable': a record whose command is `box` but names no box, which only a hand edit makes.
-export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory' | 'boxes-unavailable' | 'not-restorable';
+export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory' | 'boxes-unavailable' | 'boxes-need-title-lock' | 'not-restorable';
 
 export interface UnparkWorkspaceDeps {
   parked: Pick<ParkedStorePort, 'get' | 'remove'>;
@@ -48,6 +49,7 @@ export async function unparkWorkspace(
   if (record.box) {
     // Its Claude Code runs on in the box: the session only attaches to it again.
     if (!deps.boxes || !(await deps.boxes.available())) return 'boxes-unavailable';
+    if (!(await deps.tmux.supportsTitleLock?.())) return 'boxes-need-title-lock';
     await deps.tmux.createSession({
       name: record.id,
       cwd: record.projectPath,

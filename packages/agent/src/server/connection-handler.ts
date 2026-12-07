@@ -439,6 +439,10 @@ export class ConnectionHandler {
           this.conn.send({ type: 'error', code: 'boxes-unavailable', message: "the workspace's box cannot be reached: is the box VM up?" });
           return;
         }
+        if (result === 'boxes-need-title-lock') {
+          this.conn.send({ type: 'error', code: 'boxes-need-title-lock', message: 'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace' });
+          return;
+        }
         if (result === 'not-restorable') {
           this.conn.send({ type: 'error', code: 'not-restorable', message: 'this parked workspace names no box to re-attach to' });
           return;

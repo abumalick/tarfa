@@ -11,6 +11,25 @@ function run(chunks: string[]): string {
 }
 
 describe('boxOutputFilter', () => {
+  // A terminal's escape state survives C0 controls and a repeated ESC, so a pending ESC must not
+  // leave before the character that decides what it starts.
+  it('holds an ESC across C0 controls and a repeated ESC, so it never pairs with a later introducer', () => {
+    expect(run([`a${ESC}\r]52;c;Y3I=${BEL}b`])).toBe('a\rb');
+    expect(run([`a${ESC}${BEL}]52;c;Y3I=${BEL}b`])).toBe(`a${BEL}b`);
+    expect(run([`a${ESC}${ESC}]x${BEL}]52;c;?${BEL}b`])).toBe(`a]52;c;?${BEL}b`);
+    expect(run([`a${ESC}\x9dx\x9c]52;c;?${BEL}b`])).toBe(`a]52;c;?${BEL}b`);
+    // An ESC that ends a string is pending the same way.
+    expect(run([`a${ESC}]x${ESC}\r]52;c;?${BEL}b`])).toBe('a\rb');
+    expect(run([`a${ESC}]x${ESC}`, `\x7f]52;c;?${BEL}b`])).toBe('a\x7fb');
+    expect(run([`a${ESC}Px${ESC}${ESC}\n]52;c;?${BEL}b`])).toBe('a\nb');
+  });
+
+  it('drops a title push or pop (CSI 22 t, CSI 23 t), which could undo a rename, and keeps other window ops', () => {
+    expect(run([`a${ESC}[22;0tb${ESC}[23;0tc${ESC}[23tdx${ESC}[22`, ';2te'])).toBe('abcdxe');
+    expect(run([`${ESC}[18t${ESC}[8;24;80t`])).toBe(`${ESC}[18t${ESC}[8;24;80t`);
+  });
+
+
   it('drops an OSC 52 clipboard write, ended by BEL or ST', () => {
     expect(run([`a${ESC}]52;c;aGVsbG8=${BEL}b`])).toBe('ab');
     expect(run([`a${ESC}]52;c;aGVsbG8=${ST}b`])).toBe('ab');
@@ -37,7 +56,8 @@ describe('boxOutputFilter', () => {
     const csi = `${ESC}[?1049h${ESC}[1;1H${ESC}(B${ESC}[38;2;13;13;13mhi`;
     expect(run([csi])).toBe(csi);
     expect(run([`x${ESC}`, '[0m'])).toBe(`x${ESC}[0m`);
-    expect(run([`${ESC}${ESC}[0m`])).toBe(`${ESC}${ESC}[0m`);
+    // A second ESC cancels the first: one is enough.
+    expect(run([`${ESC}${ESC}[0m`])).toBe(`${ESC}[0m`);
   });
 
   it('ends an OSC where a terminal does: CAN, SUB, or an ESC that starts another sequence', () => {
@@ -48,9 +68,8 @@ describe('boxOutputFilter', () => {
   });
 
   it('drops every other string sequence: DCS (passthrough included), SOS, PM, APC and a screen title', () => {
-    // The doubled ESC ends the DCS where a terminal would and the OSC after it goes too; the
-    // bare ESC and ST left over start nothing.
-    expect(run([`a${ESC}Ptmux;${ESC}${ESC}]52;c;cHQ=${BEL}${ST}b`])).toBe(`a${ESC}${ST}b`);
+    // The doubled ESC ends the DCS where a terminal would; the OSC after it goes too.
+    expect(run([`a${ESC}Ptmux;${ESC}${ESC}]52;c;cHQ=${BEL}${ST}b`])).toBe('ab');
     expect(run([`a${ESC}P+q544e${ST}b`])).toBe('ab');
     expect(run([`a${ESC}Xsos${ST}b${ESC}^pm${ST}c${ESC}_apc${ST}d${ESC}kname${ST}e`])).toBe('abcde');
     // BEL ends only an OSC: inside a DCS it is data, and dropping on is the safe side.

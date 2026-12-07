@@ -162,6 +162,13 @@ describe('unparkWorkspace', () => {
       expect(removed).toEqual([]);
     });
 
+    it('keeps the record on a tmux that cannot lock a pane title, which the box would rename', async () => {
+      const { deps, removed } = makeDeps(boxed, true, false);
+      expect(await unparkWorkspace({ ...deps, boxes: boxes() }, 'perch-a')).toBe('boxes-need-title-lock');
+      expect(deps.tmux.createSession).not.toHaveBeenCalled();
+      expect(removed).toEqual([]);
+    });
+
     it('never runs a box record without its box as a shell command', async () => {
       const { box: _box, ...broken } = boxed;
       const { deps, removed } = makeDeps(broken);
