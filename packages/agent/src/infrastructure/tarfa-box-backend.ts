@@ -37,7 +37,7 @@ function message(error: unknown): string {
 function clean(error: unknown): Error {
   const text = message(error);
   const safe = printable(text);
-  return error instanceof Error && safe === text ? error : new Error(safe, { cause: error });
+  return error instanceof Error && safe === text ? error : new Error(safe);
 }
 
 export interface TarfaBoxBackendOptions {

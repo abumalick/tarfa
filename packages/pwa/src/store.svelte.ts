@@ -553,6 +553,8 @@ export class TarfaStore {
       }
       // A reading already under way needs no connection; only a request waiting on this one is lost.
       if (this.pendingReply?.machineId === machineId) this.cancelPendingReply();
+      // The drop may have taken the create's answer with it: Create stops waiting for good.
+      if (this.pendingCreate?.machineId === machineId) this.pendingCreate = null;
     } else if (status === 'online') {
       this.reachedOnce[machineId] = true;
       this.deps.connectionLog?.push(machineId, 'online');

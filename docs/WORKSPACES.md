@@ -324,6 +324,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   (`finishClose` — the scope stop, then the agent-browser cascade, which waits on a Chrome
   shutdown). Don't move either back in front of the acknowledgement: everything after the kill
   only touches the local machine, and waiting on it is what made the phone's close button feel
-  hung. Reaping is best-effort at every layer — a workspace must still close on a machine where
+  hung. The one exception is a boxed `tarfa close` (`POST /close`): it reports the collect, so it
+  awaits the scope stop and the collect before answering; the phone's close never waits.
+  Reaping is best-effort at every layer — a workspace must still close on a machine where
   none of this works. There is no exclusion list, so a shared daemon started from a workspace
   (the `adb` fork-server is the one that bites) dies with it; re-running `adb connect` is the cost.

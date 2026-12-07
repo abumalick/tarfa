@@ -1468,6 +1468,8 @@ describe('TarfaStore folder picker', () => {
     store.requestCreate('mac', '/p', 'claude', false, true);
     store.setStatus('mac', 'offline');
     expect(store.creating).toBe(false);
+    store.setStatus('mac', 'online');
+    expect(store.creating).toBe(false);
   });
 
   it('is no longer creating once the created workspace arrives', () => {
