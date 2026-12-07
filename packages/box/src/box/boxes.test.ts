@@ -163,13 +163,13 @@ describe('boxExecFor', () => {
 });
 
 describe('attachCommand', () => {
-  it('is an ssh with a tty into the box tmux session', () => {
+  it('is an ssh with a tty into the box tmux session, as a UTF-8 client', () => {
     const argv = attachCommand(target, 'feat-1');
     expect(argv[0]).toBe('ssh');
     expect(argv).toContain('-t');
     expect(argv).toContain('boxadmin@127.0.0.1');
     expect(argv.indexOf('-t')).toBeLessThan(argv.indexOf('boxadmin@127.0.0.1'));
-    expect(guestArgv(argv.at(-1)!)).toEqual(['docker', 'exec', '-it', '-u', 'agent', 'box-feat-1', 'tmux', '-L', 'box', 'attach', '-t', 'main']);
+    expect(guestArgv(argv.at(-1)!)).toEqual(['docker', 'exec', '-it', '-u', 'agent', 'box-feat-1', 'tmux', '-u', '-L', 'box', 'attach', '-t', 'main']);
   });
 
   it('validates the name', () => {

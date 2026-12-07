@@ -111,5 +111,7 @@ export function boxExecFor(shell: Shell, target: GuestTarget, name: string): Box
 
 export function attachCommand(target: GuestTarget, name: string): string[] {
   const container = `box-${parseBoxName(name)}`;
-  return ['ssh', '-t', ...sshArgs(target, 5), '--', sudo(['docker', 'exec', '-it', '-u', 'agent', container, 'tmux', '-L', 'box', 'attach', '-t', 'main'])];
+  // docker exec sets no locale, so without -u the client is not UTF-8: tmux turns every
+  // non-ASCII character into `_` and draws lines with the ACS charset.
+  return ['ssh', '-t', ...sshArgs(target, 5), '--', sudo(['docker', 'exec', '-it', '-u', 'agent', container, 'tmux', '-u', '-L', 'box', 'attach', '-t', 'main'])];
 }
