@@ -121,6 +121,9 @@ automatically: open the matching one before changing that area.
 - `docs/WORKSPACES.md` — hidden folders, launchers, the create form's `--model` quoting,
   lifecycle log, parking, lost-server recovery, workspace ids, the `tarfa` CLI
   (`spawn`/`ls`/`wait`/`close`/`rename`), workspace links, scope reaping on close.
+- `docs/BOXES.md` — boxed workspaces (`tarfa spawn --box`): how one is built, the re-attach loop,
+  the lifecycle rules, the box output filter (attach proxy, pane locks, the agent's reads),
+  recipes, and what stays manual.
 - `docs/MESSAGING.md` — `tarfa send` and cross-agent authority.
 - `docs/ATTENTION-STATUS.md` — `tarfa-hook.sh` and hooks → status (`attention-decision.ts`), OSC 7501, the hook
   event log, background-task deferral, the kill guard, Codex hooks.
