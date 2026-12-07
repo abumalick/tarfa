@@ -17,6 +17,8 @@ export interface ParkedWorkspace {
   claudeSessionId?: string;
   // The orchestrator workspace this one was spawned for, restored as `@tarfa_parent` on unpark.
   parent?: string;
+  // The box the workspace ran in, restored as `@tarfa_box` on unpark.
+  box?: string;
 }
 
 export interface ParkedStorePort {

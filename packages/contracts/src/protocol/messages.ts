@@ -31,6 +31,7 @@ export const workspaceSchema = z.object({
   // simply shows no badge. It must be declared here or zod strips it off the wire.
   agentAddress: z.string().optional(),
   parentId: z.string().optional(),
+  box: z.string().optional().catch(undefined),
   waitingOn: z.literal('parent').optional(),
   asking: z.boolean().optional(),
   // Lenient: a malformed value is dropped, never failing the whole workspace list.

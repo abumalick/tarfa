@@ -31,6 +31,7 @@ const FORMAT = [
   '#{@tarfa_parent}',
   '#{@tarfa_codex_thread}',
   ...OPTIONS.map((option) => `#{@perch_${option}}`),
+  '#{@tarfa_box}',
   '#{pane_program_state}',
   '#{pane_program_time}',
   '#{pane_title}',
@@ -68,18 +69,19 @@ export function isMissingSession(err: unknown): boolean {
 function parseLine(line: string): TmuxSessionInfo | null {
   const parts = line.split(SEP);
   if (parts.length < 3) return null;
-  const [name, startPath, created, host, hostShort, tarfaCommand, tarfaParent, tarfaThread, perchCommand, perchParent, perchThread, programState, programTime] = parts;
+  const [name, startPath, created, host, hostShort, tarfaCommand, tarfaParent, tarfaThread, perchCommand, perchParent, perchThread, box, programState, programTime] = parts;
   if (!name || !startPath || !created) return null;
   const command = tarfaCommand || perchCommand;
   const parent = tarfaParent || perchParent;
   const codexThread = tarfaThread || perchThread;
-  const title = parts.slice(13).join(SEP);
+  const title = parts.slice(14).join(SEP);
   return {
     name,
     startPath,
     command: command ?? '',
     createdAt: Number(created) * 1000,
     ...(parent ? { parent } : {}),
+    ...(box ? { box } : {}),
     ...(codexThread ? { codexThread } : {}),
     ...(programState ? { program: { state: programState, changedAt: Number(programTime) * 1000 } } : {}),
     // A pane's title is the host name until its program sets one: that is tmux's, not a name.
@@ -178,7 +180,7 @@ export class TmuxAdapter implements TmuxPort {
     return set;
   }
 
-  async createSession(input: { name: string; cwd: string; command: string; parent?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }): Promise<void> {
+  async createSession(input: { name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }): Promise<void> {
     const env = Object.entries({ ...this.sessionEnv, ...input.env }).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
     try {
       await this.tmux(['new-session', '-d', '-s', input.name, '-c', input.cwd, ...env, input.command]);
@@ -193,6 +195,8 @@ export class TmuxAdapter implements TmuxPort {
     };
     await set('command', input.storedCommand ?? input.command);
     if (input.parent) await set('parent', input.parent);
+    // No @perch_ twin: no Perch-era agent reads a box.
+    if (input.box) await this.tmux(['set-option', '-t', exactTarget(input.name), '@tarfa_box', input.box]);
     if (input.codexThread) await set('codex_thread', input.codexThread);
   }
 

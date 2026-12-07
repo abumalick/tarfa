@@ -33,6 +33,8 @@ export interface Workspace {
   // --child`), on the same machine. Absent for an ordinary workspace. Stable: a workspace id
   // never changes, unlike the Claude session name other sessions message it by.
   parentId?: string;
+  // The box (container) the workspace's Claude Code runs in; absent for a plain workspace.
+  box?: string;
   // Set when this child's turn ended right after it messaged its orchestrator: the PWA labels
   // it "Needs orchestrator" while its status stays `working`. Derived from the durable
   // `messagedLast` mark in status.json, and only while the status is `working`.

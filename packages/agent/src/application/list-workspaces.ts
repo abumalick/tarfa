@@ -78,6 +78,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
           ...(github ? { github } : {}),
           ...(agentAddress ? { agentAddress } : {}),
           ...(s.parent ? { parentId: s.parent } : {}),
+          ...(s.box ? { box: s.box } : {}),
           ...(waitingOnParent ? { waitingOn: 'parent' as const } : {}),
           ...(s.program?.state === 'blocked' ? { asking: true } : {}),
           ...(stage ? { stage } : {}),
@@ -138,5 +139,6 @@ function toWorkspace(parked: ParkedWorkspace, machineId: string): Workspace {
     status: 'parked',
     urgent: false,
     ...(parked.parent ? { parentId: parked.parent } : {}),
+    ...(parked.box ? { box: parked.box } : {}),
   };
 }

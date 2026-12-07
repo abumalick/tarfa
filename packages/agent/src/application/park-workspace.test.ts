@@ -62,6 +62,12 @@ describe('parkWorkspace', () => {
     ]);
   });
 
+  it('keeps the box on the parked record', async () => {
+    const { added, deps } = makeDeps();
+    await parkWorkspace(deps, { ...workspace, box: 'acme-1' });
+    expect(added[0]?.box).toBe('acme-1');
+  });
+
   it('keeps the parent link on the parked record', async () => {
     const { added, deps } = makeDeps();
     await parkWorkspace(deps, { ...workspace, parentId: 'perch-p' });

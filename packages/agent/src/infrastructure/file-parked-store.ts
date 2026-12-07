@@ -66,6 +66,7 @@ function parseEntry(value: unknown): ParkedWorkspace | undefined {
   }
   const claudeSessionId = str('claudeSessionId');
   const parent = str('parent');
+  const box = str('box');
   return {
     id,
     name,
@@ -76,5 +77,6 @@ function parseEntry(value: unknown): ParkedWorkspace | undefined {
     parkedAt,
     ...(claudeSessionId ? { claudeSessionId } : {}),
     ...(parent ? { parent } : {}),
+    ...(box ? { box } : {}),
   };
 }

@@ -67,6 +67,7 @@ export async function parkWorkspace(
     parkedAt: deps.clock.now(),
     claudeSessionId,
     ...(workspace.parentId ? { parent: workspace.parentId } : {}),
+    ...(workspace.box ? { box: workspace.box } : {}),
   });
   await deps.tmux.killSession(workspace.id);
   deps.status.set(workspace.id, 'parked');

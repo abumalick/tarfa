@@ -1009,9 +1009,9 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     );
     const out = await run(['ls'], env, home, io(fakeTmux().tmux));
     const lines = out.split('\n');
-    expect(lines[0]).toMatch(/^ID +NAME +STATUS +AGE +ROLE +PARENT +TITLE +FOLDER$/);
-    expect(out).toMatch(/perch-aaaaaa +- +idle +1h +orchestrator +- +Fix login +\/w\/foo/);
-    expect(out).toMatch(/perch-bbbbbb +- +needs-feedback \(urgent\) +2m +child +perch-aaaaaa +Child/);
+    expect(lines[0]).toMatch(/^ID +NAME +STATUS +AGE +ROLE +PARENT +BOX +TITLE +FOLDER$/);
+    expect(out).toMatch(/perch-aaaaaa +- +idle +1h +orchestrator +- +- +Fix login +\/w\/foo/);
+    expect(out).toMatch(/perch-bbbbbb +- +needs-feedback \(urgent\) +2m +child +perch-aaaaaa +- +Child/);
     expect(out).toMatch(/perch-pppppp +- +parked +1d +normal /);
     expect(out).not.toContain('perch-hhhhhh');
     const json = JSON.parse(await run(['ls', '--json'], env, home, io(fakeTmux().tmux))) as Workspace[];

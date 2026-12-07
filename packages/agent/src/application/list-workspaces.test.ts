@@ -341,6 +341,25 @@ describe('listWorkspaces agent address', () => {
   });
 });
 
+describe('listWorkspaces box', () => {
+  it('stamps box on a live and a parked workspace, and on nothing else', async () => {
+    const result = await listWorkspaces({
+      ...baseDeps,
+      tmux: {
+        ...baseTmux,
+        listSessions: async () => [
+          { name: 'perch-boxed', startPath: '/w/foo', command: 'claude', createdAt: 1, box: 'acme-1', title: '' },
+          { name: 'perch-solo', startPath: '/w/foo', command: 'claude', createdAt: 1, title: '' },
+        ],
+      },
+      parked: { list: async () => [{ id: 'perch-parked', name: 'p', projectPath: '/w/foo', command: 'claude', machineId: 'mini', createdAt: 1, parkedAt: 500, box: 'acme-1' }] },
+    });
+    expect(result.find((w) => w.id === 'perch-boxed')?.box).toBe('acme-1');
+    expect(result.find((w) => w.id === 'perch-parked')?.box).toBe('acme-1');
+    expect(result.find((w) => w.id === 'perch-solo')).not.toHaveProperty('box');
+  });
+});
+
 describe('listWorkspaces parent link', () => {
   const tmux: TmuxPort = {
     ...baseTmux,

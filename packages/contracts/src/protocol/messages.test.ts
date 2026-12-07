@@ -466,6 +466,13 @@ describe('workspaceSchema', () => {
     expect(workspaceSchema.parse(sampleWorkspace).agentAddress).toBeUndefined();
   });
 
+  it('parses a workspace with a box, and drops a malformed one without failing the workspace', () => {
+    expect(workspaceSchema.parse({ ...sampleWorkspace, box: 'acme-1' }).box).toBe('acme-1');
+    const bad = workspaceSchema.parse({ ...sampleWorkspace, box: 42 });
+    expect(bad.box).toBeUndefined();
+    expect(bad.id).toBe(sampleWorkspace.id);
+  });
+
   it('rejects a non-string agent address', () => {
     expect(() => workspaceSchema.parse({ ...sampleWorkspace, agentAddress: 42 })).toThrow();
   });

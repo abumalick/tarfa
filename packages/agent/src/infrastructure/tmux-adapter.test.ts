@@ -100,6 +100,17 @@ describe('TmuxAdapter (real tmux)', () => {
     expect(out).toContain('[/home/u/.tarfa/tarfa-open.sh|/mine]');
   });
 
+  it('lists a session created with a box under that box', async () => {
+    const name = `tarfa-box-${process.pid}`;
+    const adapter = new TmuxAdapter();
+    await adapter.createSession({ name, cwd: tmpdir(), command: 'sleep 30', box: 'acme-1' });
+    try {
+      expect((await adapter.listSessions('perch-')).find((s) => s.name === name)?.box).toBe('acme-1');
+    } finally {
+      await adapter.killSession(name);
+    }
+  });
+
   // On its own server: a re-tag acts on every session the server holds.
   it('lists a session an older agent tagged @perch_*, and re-tags it @tarfa_* once', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'tarfa-retag-'));

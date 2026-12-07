@@ -94,6 +94,16 @@ describe('trackLiveWorkspaces', () => {
     expect(h.snapshot()?.workspaces).toEqual([live('perch-a', { parent: 'perch-p' })]);
   });
 
+  it('records the box of a workspace', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      sessions: [{ ...session('perch-a'), box: 'acme-1' }],
+      sessionIds: { 'perch-a': 'sess-perch-a' },
+    });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.snapshot()?.workspaces).toEqual([live('perch-a', { box: 'acme-1' })]);
+  });
+
   it('keeps the parent link when a workspace lost with its server is parked', async () => {
     const h = harness({
       serverId: 'srv-2',

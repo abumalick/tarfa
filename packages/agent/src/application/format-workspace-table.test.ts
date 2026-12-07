@@ -31,15 +31,15 @@ describe('formatWorkspaceTable', () => {
   it('prints a header and one aligned row per workspace', () => {
     const out = formatWorkspaceTable(
       [
-        ws({ agentAddress: 'foo-ab', parentId: 'perch-pppppp', role: 'child' }),
+        ws({ agentAddress: 'foo-ab', parentId: 'perch-pppppp', box: 'acme-1', role: 'child' }),
         ws({ id: 'perch-bbbbbb', name: 'Other', status: 'needs-feedback', urgent: true, projectPath: '/srv/x', lastActivityAt: NOW - 2 * 86_400_000 }),
       ],
       { now: NOW, home: '/home/u' },
     );
     expect(out.split('\n')).toEqual([
-      'ID            NAME    STATUS                   AGE  ROLE    PARENT        TITLE      FOLDER',
-      'perch-aaaaaa  foo-ab  working                  5m   child   perch-pppppp  Fix login  ~/workspace/foo',
-      'perch-bbbbbb  -       needs-feedback (urgent)  2d   normal  -             Other      /srv/x',
+      'ID            NAME    STATUS                   AGE  ROLE    PARENT        BOX     TITLE      FOLDER',
+      'perch-aaaaaa  foo-ab  working                  5m   child   perch-pppppp  acme-1  Fix login  ~/workspace/foo',
+      'perch-bbbbbb  -       needs-feedback (urgent)  2d   normal  -             -       Other      /srv/x',
     ]);
   });
 

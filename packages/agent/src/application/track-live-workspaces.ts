@@ -84,6 +84,7 @@ export async function trackLiveWorkspaces(deps: TrackLiveWorkspacesDeps): Promis
           createdAt: s.createdAt,
           ...(claudeSessionId ? { claudeSessionId } : {}),
           ...(s.parent ? { parent: s.parent } : {}),
+          ...(s.box ? { box: s.box } : {}),
         };
       }),
   });

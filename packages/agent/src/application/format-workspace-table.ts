@@ -37,7 +37,7 @@ function statusCell(w: Workspace): string {
 export function formatWorkspaceTable(workspaces: Array<Workspace & { role: WorkspaceRole }>, opts: { now: number; home: string }): string {
   if (workspaces.length === 0) return 'no workspaces';
   const rows = [
-    ['ID', 'NAME', 'STATUS', 'AGE', 'ROLE', 'PARENT', 'TITLE', 'FOLDER'],
+    ['ID', 'NAME', 'STATUS', 'AGE', 'ROLE', 'PARENT', 'BOX', 'TITLE', 'FOLDER'],
     ...workspaces.map((w) => [
       w.id,
       w.agentAddress ?? '-',
@@ -45,6 +45,7 @@ export function formatWorkspaceTable(workspaces: Array<Workspace & { role: Works
       formatAge(opts.now - w.lastActivityAt),
       w.role,
       w.parentId ?? '-',
+      w.box ?? '-',
       shorten(w.name),
       tildePath(w.projectPath, opts.home),
     ]),

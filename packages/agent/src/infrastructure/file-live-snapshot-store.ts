@@ -56,6 +56,7 @@ function parseEntry(value: unknown): LiveWorkspace | undefined {
   }
   const claudeSessionId = str('claudeSessionId');
   const parent = str('parent');
+  const box = str('box');
   return {
     id,
     name,
@@ -65,5 +66,6 @@ function parseEntry(value: unknown): LiveWorkspace | undefined {
     createdAt,
     ...(claudeSessionId ? { claudeSessionId } : {}),
     ...(parent ? { parent } : {}),
+    ...(box ? { box } : {}),
   };
 }

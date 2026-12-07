@@ -5,6 +5,8 @@ export interface TmuxSessionInfo {
   createdAt: number;
   // The orchestrator workspace this one was spawned for (`@tarfa_parent`); absent when none.
   parent?: string;
+  // The box (container) the workspace's Claude Code runs in (`@tarfa_box`); absent when none.
+  box?: string;
   // The Codex app-server thread the pane's `codex resume` is bound to (`@tarfa_codex_thread`).
   codexThread?: string;
   // The pane's OSC 7501 status (Program Status Protocol) and when tmux saw it change. Only a
@@ -28,7 +30,7 @@ export interface TmuxPort {
   // (a spawn launches with its brief, but unpark must resume without it). `codexThread` is
   // recorded as `@tarfa_codex_thread`.
   // `env` is set in the session's own environment, which its first pane starts with.
-  createSession(input: { name: string; cwd: string; command: string; parent?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }): Promise<void>;
+  createSession(input: { name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }): Promise<void>;
   killSession(name: string): Promise<void>;
   hasSession(name: string): Promise<boolean>;
   // The pid of the session's first pane, or null when the session is gone. Optional for the
