@@ -47,6 +47,17 @@ describe('boxOutputFilter', () => {
     expect(run([`${ESC}]52;c;x${ESC}]8;;https://example.com${ST}after`])).toBe('after');
   });
 
+  it('drops every other string sequence: DCS (passthrough included), SOS, PM, APC and a screen title', () => {
+    // The doubled ESC ends the DCS where a terminal would and the OSC after it goes too; the
+    // bare ESC and ST left over start nothing.
+    expect(run([`a${ESC}Ptmux;${ESC}${ESC}]52;c;cHQ=${BEL}${ST}b`])).toBe(`a${ESC}${ST}b`);
+    expect(run([`a${ESC}P+q544e${ST}b`])).toBe('ab');
+    expect(run([`a${ESC}Xsos${ST}b${ESC}^pm${ST}c${ESC}_apc${ST}d${ESC}kname${ST}e`])).toBe('abcde');
+    // BEL ends only an OSC: inside a DCS it is data, and dropping on is the safe side.
+    expect(run([`a${ESC}Pq${BEL}hidden${ST}b`])).toBe('ab');
+    expect(run(['a\x90dcs\x9cb\x98sos\x9cc\x9epm\x9cd\x9fapc\x9ce'])).toBe('abcde');
+  });
+
   it('drops a C1 OSC (U+009D … U+009C) too', () => {
     expect(run(['a\x9d52;c;eA==\x9cb'])).toBe('ab');
   });

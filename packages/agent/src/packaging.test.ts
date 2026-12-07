@@ -89,6 +89,7 @@ describe.skipIf(!ENABLED)('the packed @tarfa/cli', () => {
       for (const wanted of [
         'dist/cli.js',
         'dist/serve.js',
+        'dist/box-attach-proxy.js',
         'templates/tarfa-agent.service',
         'templates/app.tarfa.agent.plist',
         'templates/tarfa-cli-wrapper.sh',

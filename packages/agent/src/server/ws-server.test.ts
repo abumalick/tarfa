@@ -182,6 +182,7 @@ function fakeBoxes(available: boolean): BoxBackend {
     recipeFor: () => undefined,
     start: async () => undefined,
     attachArgv: () => [],
+    attachProxyArgv: () => [],
     collect: async () => ({ fetched: 0, removed: false }),
     list: async () => [],
     branches: async () => [],

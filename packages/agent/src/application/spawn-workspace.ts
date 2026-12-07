@@ -180,7 +180,7 @@ async function spawnBoxed(
     await deps.tmux.createSession({
       name: id,
       cwd,
-      command: boxAttachLoop(boxes.attachArgv(id)),
+      command: boxAttachLoop(boxes.attachProxyArgv(), boxes.attachArgv(id)),
       storedCommand: 'box',
       box: id,
       ...(parent ? { parent: parent.id } : {}),

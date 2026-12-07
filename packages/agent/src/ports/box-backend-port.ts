@@ -26,6 +26,8 @@ export interface BoxBackend {
   /** Checks the image, creates the box and pushes the project's HEAD with `launch`; removes the box on any failure after creating it. */
   start(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void>;
   attachArgv(name: string): string[];
+  /** The filtering pty proxy every attach runs under (`box-attach-proxy`, docs/BOXES.md). */
+  attachProxyArgv(): string[];
   /**
    * Fetches the box's commits into `box/<name>`, then removes the box; keeps it when the fetch fails.
    * A box with no new commits is removed when its work tree is clean, else kept (`kept: 'dirty'`).

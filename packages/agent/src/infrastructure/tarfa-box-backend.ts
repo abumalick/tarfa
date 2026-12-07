@@ -10,6 +10,7 @@ import { fetchOut, hostEnv, NoNewCommitsError, pushIn, SAFE_CONFIG, type Extra }
 import { boxPaths, guestExec, vmStatus, type GuestTarget } from '@tarfa/box/vm';
 import type { BoxBackend, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
 import { childEnv } from './child-env';
+import { boxAttachProxyArgv } from './box-attach-proxy-argv';
 
 const SSH_FAILED = 255;
 // Asked at agent startup: a wedged systemctl must not hold the agent up.
@@ -100,6 +101,10 @@ export class TarfaBoxBackend implements BoxBackend {
 
   attachArgv(name: string): string[] {
     return attachCommand(this.target, name);
+  }
+
+  attachProxyArgv(): string[] {
+    return boxAttachProxyArgv();
   }
 
   async collect(name: string, projectPath: string): Promise<BoxCollectResult> {

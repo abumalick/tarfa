@@ -9,6 +9,7 @@ import { FsFileWriter } from '../infrastructure/fs-file-writer';
 import { fsResolveDirectory } from '../infrastructure/fs-directory-checker';
 import { RandomIdGenerator } from '../infrastructure/system';
 import { spawnWorkspace } from './spawn-workspace';
+import { boxAttachProxyArgv } from '../infrastructure/box-attach-proxy-argv';
 
 // ISOLATION: every tmux call here, the test's own and the adapter's, carries `-S <sandbox
 // socket>`. -S beats $TMUX, which inside a Tarfa pane names the real server holding the user's
@@ -152,6 +153,7 @@ describe('spawnWorkspace (real tmux, sandbox socket)', () => {
           recipeFor: () => undefined,
           start: async () => undefined,
           attachArgv: () => [attach, 'a b', "it's"],
+          attachProxyArgv: () => boxAttachProxyArgv(),
           collect: async () => ({ fetched: 0, removed: false }),
           list: async () => [],
           branches: async () => [],

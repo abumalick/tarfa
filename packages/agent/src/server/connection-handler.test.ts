@@ -998,6 +998,7 @@ describe('ConnectionHandler park/unpark', () => {
       recipeFor: () => undefined,
       start: async () => undefined,
       attachArgv: () => [],
+      attachProxyArgv: () => [],
       collect: vi.fn(async () => {
         order.push('collect');
         return { fetched: 0, removed: false, error: 'ssh: connect refused' };

@@ -24,7 +24,7 @@
     "templates"
   ],
   "scripts": {
-    "build": "esbuild src/cli.ts src/serve.ts --bundle --splitting --format=esm --platform=node --target=node24 --outdir=dist --external:node-pty --external:ws --external:qr --external:zod --banner:js='#!/usr/bin/env node' --legal-comments=none",
+    "build": "esbuild src/cli.ts src/serve.ts src/box-attach-proxy.ts --bundle --splitting --format=esm --platform=node --target=node24 --outdir=dist --external:node-pty --external:ws --external:qr --external:zod --banner:js='#!/usr/bin/env node' --legal-comments=none",
     "prepack": "cp ../../LICENSE LICENSE && pnpm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

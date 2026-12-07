@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TmuxAdapter } from './tmux-adapter';
 import { unparkWorkspace } from '../application/unpark-workspace';
+import { applyProgramStatus } from '../application/apply-program-status';
+import type { WorkspaceStatus } from '@tarfa/contracts';
 
 // Runs only against a tmux built with the OSC 7501 patch (deploy/tmux-osc7501): set
 // TARFA_TMUX_OSC to its binary. A stock tmux keeps no program status, so without it this skips.
@@ -54,10 +56,31 @@ describe.skipIf(!BINARY)('TmuxAdapter against a tmux patched for OSC 7501', () =
     expect(session?.title).not.toBe('');
   });
 
-  it("reads no program status from a boxed pane, while tmux keeps the box's record", async () => {
+  it("moves a plain workspace's status on OSC 7501 and never a boxed one's, while tmux keeps the box's record", async () => {
     await adapter.createSession({ name: 'perch-osc4', cwd: sandbox, command: 'sh', storedCommand: 'box', box: 'acme-1' });
-    await t(['send-keys', '-t', 'perch-osc4', "printf '\\033]7501;state=blocked:app=claude-code\\033\\\\'", 'Enter']);
-    await until(async () => (await t(['display-message', '-p', '-t', '=perch-osc4:', '#{pane_program_state}'])) === 'blocked');
+    await adapter.createSession({ name: 'perch-osc5', cwd: sandbox, command: 'sh' });
+    const statuses = new Map<string, WorkspaceStatus>([['perch-osc4', 'idle'], ['perch-osc5', 'idle']]);
+    const deps = {
+      store: { get: (id: string) => statuses.get(id), set: (id: string, s: WorkspaceStatus) => void statuses.set(id, s) },
+      deferred: new Set<string>(),
+      messagedLast: new Set<string>(),
+      stagedLast: new Set<string>(),
+      questionPending: new Set<string>(),
+      seen: new Map<string, string>(),
+      oscTurnEnded: new Set<string>(),
+    };
+    const report = async (state: string) => {
+      for (const name of ['perch-osc4', 'perch-osc5']) {
+        await t(['send-keys', '-t', name, `printf '\\033]7501;state=${state}:app=claude-code\\033\\\\'`, 'Enter']);
+        await until(async () => (await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_program_state}'])) === state);
+      }
+      applyProgramStatus(deps, await adapter.listSessions('perch-'));
+    };
+    // The first sighting only records; the change after it applies.
+    await report('working');
+    await report('blocked');
+    expect(statuses.get('perch-osc5')).toBe('needs-feedback');
+    expect(statuses.get('perch-osc4')).toBe('idle');
     expect(await named('perch-osc4')).not.toHaveProperty('program');
   });
 

@@ -116,7 +116,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   with its last session, that last workspace exiting on its own comes back parked; close it.
   Nothing reopens on its own: starting every lost `claude` at once is a real memory cost.
 - **A boxed workspace never starts `claude` on the host** (`tarfa spawn --box`: a session tagged
-  `@tarfa_box=<box>` with `@tarfa_command` `box`, whose pane only re-attaches to the box).
+  `@tarfa_box=<box>` with `@tarfa_command` `box`, whose pane only re-attaches to the box, through
+  the filtering attach proxy: docs/BOXES.md).
   - **Close** collects the box after the kill, and after the pane's scope is reaped (an attach
     loop that outlived the kill would retry into a box being removed): `BoxBackend.collect`
     fetches its commits into `box/<box>` and removes it, or keeps it when the fetch fails, when

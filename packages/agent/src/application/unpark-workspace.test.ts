@@ -129,6 +129,7 @@ describe('unparkWorkspace', () => {
     const boxes = (available = true) => ({
       available: vi.fn(async () => available),
       attachArgv: (name: string) => ['ssh', '-t', `box-${name}`],
+      attachProxyArgv: () => ['/bin/node', '/agent/proxy.js'],
     });
 
     it('re-attaches to the box, never starting claude on the host', async () => {
@@ -137,7 +138,7 @@ describe('unparkWorkspace', () => {
       expect(deps.tmux.createSession).toHaveBeenCalledWith({
         name: 'perch-a',
         cwd: '/home/u/workspace/foo',
-        command: "while :; do 'ssh' '-t' 'box-acme-1'; sleep 2; done",
+        command: "while :; do '/bin/node' '/agent/proxy.js' 'ssh' '-t' 'box-acme-1'; sleep 2; done",
         storedCommand: 'box',
         box: 'acme-1',
         parent: 'perch-p',

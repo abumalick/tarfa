@@ -15,7 +15,7 @@ export interface UnparkWorkspaceDeps {
   tmux: Pick<TmuxPort, 'createSession' | 'supportsTitleLock' | 'lockPaneTitle' | 'setPaneTitle'>;
   isDirectory: DirectoryChecker;
   status: Pick<StatusStorePort, 'set'>;
-  boxes?: Pick<BoxBackend, 'available' | 'attachArgv'>;
+  boxes?: Pick<BoxBackend, 'available' | 'attachArgv' | 'attachProxyArgv'>;
 }
 
 // Brings a parked workspace back: recreates its tmux session with the Claude conversation
@@ -51,7 +51,7 @@ export async function unparkWorkspace(
     await deps.tmux.createSession({
       name: record.id,
       cwd: record.projectPath,
-      command: boxAttachLoop(deps.boxes.attachArgv(record.box)),
+      command: boxAttachLoop(deps.boxes.attachProxyArgv(), deps.boxes.attachArgv(record.box)),
       storedCommand: 'box',
       box: record.box,
       ...(record.parent ? { parent: record.parent } : {}),

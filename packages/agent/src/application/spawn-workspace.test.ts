@@ -24,6 +24,7 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     recipeFor: vi.fn(() => undefined),
     start: vi.fn(async (_name: string, _projectPath: string, _launch: BoxLaunch, _extras: Extra[]) => {}),
     attachArgv: vi.fn((name: string) => ['ssh', '-t', `attach ${name}`]),
+    attachProxyArgv: vi.fn(() => ['/bin/node', '/agent/proxy.js']),
     collect: vi.fn(async () => ({ fetched: 0, removed: true })),
     list: vi.fn(async () => [] as string[]),
     branches: vi.fn(async (_projectPath: string) => [] as string[]),
@@ -350,7 +351,7 @@ describe('spawnWorkspace', () => {
       expect(created(tmux)).toEqual({
         name: id,
         cwd: '/w/proj',
-        command: boxAttachLoop(['ssh', '-t', `attach ${id}`]),
+        command: boxAttachLoop(['/bin/node', '/agent/proxy.js'], ['ssh', '-t', `attach ${id}`]),
         storedCommand: 'box',
         box: id,
       });
@@ -500,9 +501,9 @@ describe('spawnWorkspace', () => {
 });
 
 describe('boxAttachLoop', () => {
-  it('re-runs the quoted attach command forever, so a dropped ssh never ends the pane', () => {
-    expect(boxAttachLoop(['ssh', '-t', "sudo 'docker' exec", "it's"])).toBe(
-      String.raw`while :; do 'ssh' '-t' 'sudo '\''docker'\'' exec' 'it'\''s'; sleep 2; done`,
+  it('re-runs the quoted attach command under the proxy forever, so a dropped ssh never ends the pane', () => {
+    expect(boxAttachLoop(['/n de/node', '/p.js'], ['ssh', '-t', "sudo 'docker' exec", "it's"])).toBe(
+      String.raw`while :; do '/n de/node' '/p.js' 'ssh' '-t' 'sudo '\''docker'\'' exec' 'it'\''s'; sleep 2; done`,
     );
   });
 });

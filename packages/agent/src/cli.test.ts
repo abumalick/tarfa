@@ -1573,6 +1573,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
           started.push({ name, projectPath, launch, extras });
         },
         attachArgv: (name) => ['ssh', `box-${name}`],
+        attachProxyArgv: () => [],
         collect: async () => ({ fetched: 0, removed: true }),
         list: async () => [],
         branches: async () => [],
