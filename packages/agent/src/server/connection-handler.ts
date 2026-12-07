@@ -51,6 +51,7 @@ import type { ClientLogPort } from '../ports/client-log-port';
 import type { ConnectUpstream } from '../ports/browser-stream-port';
 import { readServableFile } from '../application/read-servable-file';
 import { MediaSender } from '../application/media-sender';
+import { boxOutputFilter } from '../application/box-output-filter';
 import { BrowserStreamHandler } from './browser-stream-handler';
 import { SessionBrowserStreams } from './session-browser-streams';
 
@@ -445,7 +446,9 @@ export class ConnectionHandler {
         // Enable OSC 8 hyperlink passthrough before the attach client connects — tmux
         // reads terminal-features at attach time and otherwise strips Claude Code's links.
         await tmux.ensureHyperlinks?.();
-        this.attach(message.workspaceId, message.cols, message.rows);
+        // Read from tmux's own @tarfa_box, never from the phone: a box's output is untrusted.
+        const boxed = (await tmux.listSessions(this.deps.config.sessionPrefix)).some((s) => s.name === message.workspaceId && s.box);
+        this.attach(message.workspaceId, message.cols, message.rows, boxed);
         return;
       }
       case 'detach': {
@@ -681,7 +684,7 @@ export class ConnectionHandler {
     return (await this.snapshotWorkspace(workspaceId))?.projectPath;
   }
 
-  private attach(workspaceId: string, cols: number, rows: number): void {
+  private attach(workspaceId: string, cols: number, rows: number, boxed: boolean): void {
     if (this.attachment) {
       this.teardownAttachment('closed');
     }
@@ -705,11 +708,14 @@ export class ConnectionHandler {
     this.attachment = att;
     this.deps.registry.acquire(workspaceId, viewer);
 
+    const filter = boxed ? boxOutputFilter() : (data: string) => data;
     session.onData((data) => {
+      const text = filter(data);
+      if (!text) return;
       this.conn.send({
         type: 'output',
         workspaceId,
-        data: Buffer.from(data, 'utf8').toString('base64'),
+        data: Buffer.from(text, 'utf8').toString('base64'),
       });
     });
     session.onExit(() => {

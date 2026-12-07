@@ -1505,6 +1505,44 @@ describe('ConnectionHandler attach lifecycle', () => {
     expect(s.resizes).toEqual([{ cols: 100, rows: 30 }]);
   });
 
+  describe('a boxed workspace', () => {
+    const osc52 = '\x1b]52;c;aGVsbG8=\x07';
+    const osc8 = '\x1b]8;id=tmux1;https://example.com/x\x1b\\LABEL\x1b]8;;\x1b\\';
+    const decoded = (sent: unknown[]) =>
+      sent
+        .filter((m): m is { type: 'output'; data: string } => (m as { type: string }).type === 'output')
+        .map((m) => Buffer.from(m.data, 'base64').toString('utf8'))
+        .join('');
+
+    async function attachTo(box: string | undefined) {
+      const fp = fakePty();
+      const f2 = fakeConn();
+      const deps = { ...baseDeps(), pty: fp.pty };
+      const [only] = await deps.tmux.listSessions('perch-');
+      deps.tmux = { ...deps.tmux, listSessions: async () => [{ ...only!, ...(box ? { command: 'box', box } : {}) }] };
+      new ConnectionHandler(f2.conn, deps);
+      f2.emit({ type: 'auth', token: '' });
+      f2.emit({ type: 'attach', workspaceId: 'perch-aa', cols: 80, rows: 24 });
+      await new Promise((r) => setTimeout(r, 0));
+      const emit = (d: string) => fp.sessions[0]!.dataListeners.forEach((l) => l(d));
+      return { f2, emit };
+    }
+
+    it('streams no clipboard write and no hyperlink to the phone', async () => {
+      const { f2, emit } = await attachTo('acme-1');
+      emit(`a${osc52}${osc8}`);
+      emit('\x1b]52;c;');
+      emit('Zm9v\x07b');
+      expect(decoded(f2.sent)).toBe('aLABELb');
+    });
+
+    it('streams them unchanged for a workspace with no box', async () => {
+      const { f2, emit } = await attachTo(undefined);
+      emit(`a${osc52}${osc8}`);
+      expect(decoded(f2.sent)).toBe(`a${osc52}${osc8}`);
+    });
+  });
+
   it('enables tmux hyperlink passthrough before attaching the pty', async () => {
     // Without this, tmux strips OSC 8 links and they reach the PWA as dead plain text.
     // It must run before the attach client connects (tmux reads features at attach time).

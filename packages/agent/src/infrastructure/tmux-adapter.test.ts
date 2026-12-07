@@ -300,3 +300,35 @@ describe('TmuxAdapter.setPaneTitle against a real tmux', () => {
     }
   });
 });
+
+// ISOLATION: its own server on a sandbox socket (`-S`, which beats $TMUX), with no config.
+describe('a boxed session against a real tmux', () => {
+  it("keeps its name and passes no raw bytes, whatever the box prints; a plain session's program still names it", async () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '.tmp');
+    await mkdir(root, { recursive: true });
+    const sandbox = await mkdtemp(join(root, 'boxed-'));
+    const socket = join(sandbox, 's');
+    const adapter = new TmuxAdapter({ socket, config: '/dev/null' });
+    const t = (args: string[]) => exec('tmux', ['-S', socket, ...args]).then((r) => r.stdout.replace(/\n$/, ''));
+    const titleOf = async (name: string) => (await adapter.listSessions('perch-')).find((s) => s.name === name)?.title;
+    try {
+      await adapter.createSession({ name: 'perch-boxed', cwd: sandbox, command: 'sh', storedCommand: 'box', box: 'acme-1' });
+      await adapter.createSession({ name: 'perch-plain', cwd: sandbox, command: 'sh' });
+      // Each pane's program retitles it.
+      for (const name of ['perch-boxed', 'perch-plain']) {
+        await t(['send-keys', '-t', `=${name}:`, "printf '\\033]2;✳ spoof\\007\\033]0;✳ spoof\\007'", 'Enter']);
+      }
+      for (let i = 0; i < 100 && (await titleOf('perch-plain')) !== '✳ spoof'; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(await titleOf('perch-plain')).toBe('✳ spoof');
+      expect(await titleOf('perch-boxed')).toBe('');
+      expect(await t(['show-options', '-pv', '-t', '=perch-boxed:', 'allow-set-title'])).toBe('off');
+      expect(await t(['show-options', '-pv', '-t', '=perch-boxed:', 'allow-passthrough'])).toBe('off');
+      // The agent's own rename still applies under the lock.
+      await adapter.setPaneTitle('perch-boxed', '✳ ours');
+      expect(await titleOf('perch-boxed')).toBe('✳ ours');
+    } finally {
+      await exec('tmux', ['-S', socket, 'kill-server']).catch(() => undefined);
+      await rm(sandbox, { recursive: true, force: true });
+    }
+  });
+});

@@ -83,7 +83,8 @@ function parseLine(line: string): TmuxSessionInfo | null {
     ...(parent ? { parent } : {}),
     ...(box ? { box } : {}),
     ...(codexThread ? { codexThread } : {}),
-    ...(programState ? { program: { state: programState, changedAt: Number(programTime) * 1000 } } : {}),
+    // A boxed pane's OSC 7501 record is the box's word about itself (docs/BOXES.md).
+    ...(programState && !box ? { program: { state: programState, changedAt: Number(programTime) * 1000 } } : {}),
     // A pane's title is the host name until its program sets one: that is tmux's, not a name.
     title: title === host || title === hostShort ? '' : title,
   };
@@ -182,8 +183,19 @@ export class TmuxAdapter implements TmuxPort {
 
   async createSession(input: { name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }): Promise<void> {
     const env = Object.entries({ ...this.sessionEnv, ...input.env }).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
+    const target = exactTarget(input.name);
+    // A box's bytes must not name the workspace or pass raw to the phone (docs/BOXES.md). Chained
+    // into the same tmux command, so the pane is locked before it prints anything. The tag has no
+    // @perch_ twin: no Perch-era agent reads a box.
+    const boxed = input.box
+      ? [
+          ';', 'set-option', '-t', target, '@tarfa_box', input.box,
+          ';', 'set-option', '-p', '-t', target, 'allow-passthrough', 'off',
+          ';', 'set-option', '-p', '-t', target, 'allow-set-title', 'off',
+        ]
+      : [];
     try {
-      await this.tmux(['new-session', '-d', '-s', input.name, '-c', input.cwd, ...env, input.command]);
+      await this.tmux(['new-session', '-d', '-s', input.name, '-c', input.cwd, ...env, input.command, ...boxed]);
     } catch (err) {
       if (((err as { stderr?: string }).stderr ?? '').includes('duplicate session')) throw new DuplicateSessionError(input.name);
       throw err;
@@ -191,12 +203,10 @@ export class TmuxAdapter implements TmuxPort {
     // Under the old @perch_ names too, for one release: an agent from before the rename, still
     // running until its restart or brought back by a rollback, finds its sessions by them.
     const set = async (option: (typeof OPTIONS)[number], value: string) => {
-      for (const prefix of ['tarfa', 'perch']) await this.tmux(['set-option', '-t', exactTarget(input.name), `@${prefix}_${option}`, value]);
+      for (const prefix of ['tarfa', 'perch']) await this.tmux(['set-option', '-t', target, `@${prefix}_${option}`, value]);
     };
     await set('command', input.storedCommand ?? input.command);
     if (input.parent) await set('parent', input.parent);
-    // No @perch_ twin: no Perch-era agent reads a box.
-    if (input.box) await this.tmux(['set-option', '-t', exactTarget(input.name), '@tarfa_box', input.box]);
     if (input.codexThread) await set('codex_thread', input.codexThread);
   }
 

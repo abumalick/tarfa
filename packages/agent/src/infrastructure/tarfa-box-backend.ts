@@ -15,7 +15,8 @@ const SSH_FAILED = 255;
 // Asked at agent startup: a wedged systemctl must not hold the agent up.
 const PROBE_TIMEOUT_MS = 5000;
 // The quick ssh steps (git status, docker rm, image inspect, ls), so a wedged VM cannot hold a
-// close or a spawn for guestExec's 10 minutes. Never the bundle fetch, which takes as long as it takes.
+// close or a spawn for guestExec's 10 minutes. Never the bundle fetch, which a large history can
+// make slow: it keeps only guestExec's 10-minute bound.
 const SHORT_STEP_TIMEOUT_MS = 60_000;
 
 /** Gives every command @tarfa/box runs the agent's child environment, whatever env it asked for. */

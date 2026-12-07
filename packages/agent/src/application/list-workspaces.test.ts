@@ -360,6 +360,27 @@ describe('listWorkspaces box', () => {
   });
 });
 
+describe('listWorkspaces boxed name', () => {
+  // The pane title of a boxed session is locked (createSession): only the agent's own `✳ <title>`
+  // (spawn --title, rename, unpark) reaches it. With none, the id names it, never the folder.
+  it('names a boxed workspace by its title, else by its id', async () => {
+    const result = await listWorkspaces({
+      ...baseDeps,
+      tmux: {
+        ...baseTmux,
+        listSessions: async () => [
+          { name: 'perch-titled', startPath: '/w/foo', command: 'box', createdAt: 1, box: 'perch-titled', title: '✳ fix login' },
+          { name: 'perch-bare', startPath: '/w/foo', command: 'box', createdAt: 1, box: 'perch-bare', title: '' },
+          { name: 'perch-solo', startPath: '/w/foo', command: 'claude', createdAt: 1, title: '' },
+        ],
+      },
+    });
+    expect(result.find((w) => w.id === 'perch-titled')?.name).toBe('fix login');
+    expect(result.find((w) => w.id === 'perch-bare')?.name).toBe('perch-bare');
+    expect(result.find((w) => w.id === 'perch-solo')?.name).toBe('foo');
+  });
+});
+
 describe('listWorkspaces parent link', () => {
   const tmux: TmuxPort = {
     ...baseTmux,

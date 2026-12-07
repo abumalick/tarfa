@@ -47,6 +47,28 @@ describe('TmuxAdapter (arguments)', () => {
     expect(b).not.toHaveProperty('box');
   });
 
+  // A box's program status is its own word about itself: it must not move the workspace.
+  it('reads no program status for a boxed session, and keeps it for any other', async () => {
+    stdout = [
+      'perch-a|:|/w|:|10|:|dev.example.com|:|dev|:|box|:||:||:||:||:||:|acme-1|:|blocked|:|20|:|x',
+      'perch-b|:|/w|:|10|:|dev.example.com|:|dev|:|claude|:||:||:||:||:||:||:|blocked|:|20|:|y',
+    ].join('\n');
+    const [a, b] = await new TmuxAdapter().listSessions('perch-');
+    expect(a).not.toHaveProperty('program');
+    expect(b).toMatchObject({ program: { state: 'blocked', changedAt: 20_000 } });
+  });
+
+  // In one tmux command, so the box's first byte meets the locked title and the tag.
+  it('creates a boxed session with its tag, no passthrough and a locked title, in the same command', async () => {
+    await new TmuxAdapter().createSession({ name: 'perch-c', cwd: '/w', command: 'loop', storedCommand: 'box', box: 'acme-1' });
+    expect(calls[0]).toEqual([
+      'new-session', '-d', '-s', 'perch-c', '-c', '/w', 'loop',
+      ';', 'set-option', '-t', '=perch-c:', '@tarfa_box', 'acme-1',
+      ';', 'set-option', '-p', '-t', '=perch-c:', 'allow-passthrough', 'off',
+      ';', 'set-option', '-p', '-t', '=perch-c:', 'allow-set-title', 'off',
+    ]);
+  });
+
   it('parses a Codex thread, and omits an empty one', async () => {
     stdout = [
       'perch-a|:|/w|:|10|:|dev.example.com|:|dev|:|codex resume t1|:||:|t1|:||:||:||:||:||:||:|x',

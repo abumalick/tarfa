@@ -122,7 +122,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
     fetches its commits into `box/<box>` and removes it, or keeps it when the fetch fails, when
     `git status` fails in it, or when a box with no new commits has uncommitted changes. The
     quick ssh steps (`git status`, `docker rm`, the image check, the box list) time out after
-    60 s; the bundle fetch does not. The closed entry waits for the collect and carries its result
+    60 s; the bundle fetch has only the guest exec's 10-minute bound. The closed entry waits for the collect and carries its result
     (`box: {name, fetched, removed, kept?, error?}`). The phone's close stays detached
     (`finishClose`); `POST /close` waits for the collect, and answers with `box`, so `tarfa close`
     prints one of:
@@ -132,9 +132,11 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
     - `box <box> kept: <error>`
     - `box <box> kept: uncommitted changes`
 
-    It exits 0 when the box is kept: the workspace did close. A collect longer than fetch's 300 s
-    header timeout prints `<id>: closed; its box is still being collected (see
-    ~/.tarfa/workspace-log.jsonl)`, where the agent writes the result when it is done. The box a
+    It exits 0 when the box is kept: the workspace did close. When the agent has not answered
+    within fetch's 300 s header timeout, it prints `<id>: the agent took the close but has not
+    answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and
+    ~/.tarfa/workspace-log.jsonl`: the close itself is unconfirmed, and the agent writes the
+    collect's result to the log when it is done. The box a
     close acts on is the session's `@tarfa_box`, which `tarfa-guard.sh` refuses to set by hand.
   - **Park** is refused (`ParkResult` `boxed`, error code `park-boxed`): the box runs on, so parking
     would free nothing.

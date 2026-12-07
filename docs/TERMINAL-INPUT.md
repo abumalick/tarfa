@@ -129,7 +129,9 @@ Android input, the keyboard bar, select mode, the clipboard, links, media previe
   UTF-8 and **ignores a `?` read request**: answering it would let any workspace program read
   the phone's clipboard. WebKit refuses `writeText` without a user tap, so a refused write shows
   `CopyOffer` (tap Copy, or dismiss); only the latest copy is kept, and an older refused write
-  that settles late cannot replace a newer one (`copySeq`). No agent or protocol change.
+  that settles late cannot replace a newer one (`copySeq`). No agent or protocol change. A
+  boxed workspace's stream carries no OSC 52 or OSC 8 at all: the agent drops every OSC from it
+  (docs/BOXES.md).
 - **An installed Android PWA cannot hand a tapped link to another browser app; the share sheet
   can.** A link picker set as the default browser (LinkSheet) never sees a terminal link: Firefox's
   web-app mode drops any link bound for an installed browser, and Chrome keeps http(s) in-app

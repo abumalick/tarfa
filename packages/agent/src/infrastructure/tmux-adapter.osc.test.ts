@@ -54,6 +54,13 @@ describe.skipIf(!BINARY)('TmuxAdapter against a tmux patched for OSC 7501', () =
     expect(session?.title).not.toBe('');
   });
 
+  it("reads no program status from a boxed pane, while tmux keeps the box's record", async () => {
+    await adapter.createSession({ name: 'perch-osc4', cwd: sandbox, command: 'sh', storedCommand: 'box', box: 'acme-1' });
+    await t(['send-keys', '-t', 'perch-osc4', "printf '\\033]7501;state=blocked:app=claude-code\\033\\\\'", 'Enter']);
+    await until(async () => (await t(['display-message', '-p', '-t', '=perch-osc4:', '#{pane_program_state}'])) === 'blocked');
+    expect(await named('perch-osc4')).not.toHaveProperty('program');
+  });
+
   it('locks a pane title against the program but not against select-pane', async () => {
     expect(await adapter.supportsTitleLock()).toBe(true);
     await adapter.createSession({ name: 'perch-osc2', cwd: sandbox, command: 'sh' });

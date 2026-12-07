@@ -548,9 +548,9 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
         try {
           answer = await post('/close', { id });
         } catch (error) {
-          // Only a boxed close waits that long: the session is gone, the collect goes on.
+          // A boxed close may wait that long on its collect, but the close itself is not confirmed.
           if (!(error instanceof AgentSlowError)) throw error;
-          lines.push(`${id}: closed; its box is still being collected (see ~/.tarfa/workspace-log.jsonl)`);
+          lines.push(`${id}: the agent took the close but has not answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl`);
           continue;
         }
         const { status, json } = answer;

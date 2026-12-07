@@ -161,6 +161,10 @@ async function spawnBoxed(
   const boxes = deps.boxes;
   if (!boxes) throw new Error('this agent cannot start boxes');
   if (!(await boxes.available())) throw new Error('boxed workspaces need the box VM: run pnpm box vm up');
+  // The session locks its pane title (createSession), or the box's title escapes would rename it.
+  if (!(await deps.tmux.supportsTitleLock?.())) {
+    throw new Error('boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace');
+  }
   // An earlier box/<id> branch, often still unmerged, would make collecting the new box fail.
   const id = await deps.ids.next(cwd, new Set([...(await boxes.list()), ...(await boxes.branches(cwd))]));
   try {
@@ -170,7 +174,6 @@ async function spawnBoxed(
   }
   // A boxed child gets no deny-hook settings file: it would name a host path the box cannot read.
   const brief = input.brief.replace(/\n+$/, '') + (parent ? boxedChildFooter(parent.id) : '');
-  const lockTitle = await titleLock(deps, title);
   await boxes.start(id, cwd, { brief, model, name: id }, input.extras);
 
   try {
@@ -186,7 +189,7 @@ async function spawnBoxed(
     throw await removeBox(boxes, id, error);
   }
   try {
-    return await finishLaunch(deps, id, title, lockTitle, ` (box ${id})`);
+    return await finishLaunch(deps, id, title, false, ` (box ${id})`);
   } catch (error) {
     // A live session still attaches to the box; only one that is gone leaves it unseen.
     if (await deps.tmux.hasSession(id)) throw error;

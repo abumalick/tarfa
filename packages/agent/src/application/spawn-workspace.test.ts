@@ -11,6 +11,7 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     createSession: vi.fn(async (_input: { name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }) => {}),
     setPaneTitle: vi.fn(async (_name: string, _title: string) => {}),
     hasSession: vi.fn(async (_name: string) => true),
+    supportsTitleLock: vi.fn(async () => true),
   };
   const sleep = vi.fn(async (_ms: number) => {});
   const codex = {
@@ -411,6 +412,16 @@ describe('spawnWorkspace', () => {
       boxes.available.mockResolvedValue(false);
       await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
         'boxed workspaces need the box VM: run pnpm box vm up',
+      );
+      expect(boxes.start).not.toHaveBeenCalled();
+      expect(tmux.createSession).not.toHaveBeenCalled();
+    });
+
+    it('needs a tmux that can lock a pane title, and starts nothing without one', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      tmux.supportsTitleLock.mockResolvedValue(false);
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace',
       );
       expect(boxes.start).not.toHaveBeenCalled();
       expect(tmux.createSession).not.toHaveBeenCalled();

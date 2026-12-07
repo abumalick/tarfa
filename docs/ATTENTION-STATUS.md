@@ -38,7 +38,8 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   while the shell runs, but a needs-feedback from a permission prompt or an OSC `blocked` (a
   background subagent asking) must stand, or the prompt waits behind "working". A titled `tarfa spawn` locks the pane title
   with `allow-set-title off` (3.5+) rather than `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, which also
-  silences Claude's OSC 7501; the env switch remains on an older tmux. The agent's tests never
+  silences Claude's OSC 7501; the env switch remains on an older tmux. A boxed pane's record is
+  never read: a box's status report is untrusted (docs/BOXES.md). The agent's tests never
   need the patched binary: `tmux-adapter.osc.test.ts` runs only with `TARFA_TMUX_OSC` set.
 - **Every hook event is logged with the rule that decided it.** `applyHookEvent` appends one
   JSON line per event to a gitignored `~/.tarfa/hook-events.jsonl` (`FileHookEventLog`, moved to

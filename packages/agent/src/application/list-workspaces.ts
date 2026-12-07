@@ -66,7 +66,8 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
         return {
           machineId: deps.machineId,
           id: s.name,
-          name: deriveWorkspaceName(s.title, s.startPath, s.command, s.name),
+          // A boxed one falls back to its id, not its folder: its locked title is only ever ours.
+          name: deriveWorkspaceName(s.title, s.box ? s.name : s.startPath, s.command, s.name),
           projectPath: s.startPath,
           command: s.command,
           createdAt: s.createdAt,

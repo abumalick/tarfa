@@ -1203,13 +1203,13 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     });
 
     // fetch gives up on headers after 300 s, while the agent goes on collecting the box.
-    it('says a box is still being collected when the agent answers too late', async () => {
+    it('says the agent took the close but has not answered when it answers too late', async () => {
       const { home, env } = await closing();
       const fetch = async () => {
         throw new TypeError('fetch failed', { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) });
       };
       expect(await run(['close', 'perch-a1'], env, home, io(fakeTmux().tmux, { fetch }))).toBe(
-        'perch-a1: closed; its box is still being collected (see ~/.tarfa/workspace-log.jsonl)',
+        'perch-a1: the agent took the close but has not answered in 300 s (a boxed close may still be collecting its box): check tarfa ls and ~/.tarfa/workspace-log.jsonl',
       );
     });
 
