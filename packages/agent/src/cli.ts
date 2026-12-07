@@ -67,7 +67,7 @@ import { loginShellResolver } from './infrastructure/installed-detector';
 import type { CodexSpawnPort } from './ports/codex-spawn-port';
 import type { BoxBackend, Extra } from './ports/box-backend-port';
 import { createTarfaBoxBackend } from './infrastructure/tarfa-box-backend';
-import { parseExtra, requireAbsolute } from '@tarfa/box/transfer';
+import { boxWorkPath, parseExtra, requireAbsolute } from '@tarfa/box/transfer';
 import { CodexAppServer } from './infrastructure/codex-app-server';
 import { codexVersions, loginShell } from './infrastructure/codex-versions';
 import { resolveCodexHome } from './infrastructure/codex-home';
@@ -380,16 +380,18 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       const model = takeOption(args, '--model', SPAWN_USAGE);
       const cli = takeOption(args, '--cli', SPAWN_USAGE) ?? 'claude';
       const box = flag('--box');
-      const extras: Extra[] = [];
-      for (let spec = takeOption(args, '--extra', SPAWN_USAGE); spec !== undefined; spec = takeOption(args, '--extra', SPAWN_USAGE)) {
+      const specs: string[] = [];
+      for (let spec = takeOption(args, '--extra', SPAWN_USAGE); spec !== undefined; spec = takeOption(args, '--extra', SPAWN_USAGE)) specs.push(spec);
+      if (specs.length > 0 && !box) throw new Error('--extra needs --box');
+      const extras: Extra[] = specs.map((spec) => {
         const parsed = parseExtra(spec);
         requireAbsolute(parsed.hostPath, '--extra host path');
-        extras.push(parsed);
-      }
+        boxWorkPath(parsed.boxPath);
+        return parsed;
+      });
       const [projectPath, ...extra] = args;
       if (!projectPath || extra.length > 0 || projectPath.startsWith('--')) throw new Error(SPAWN_USAGE);
       if (!SPAWN_CLIS.includes(cli as AgentCli)) throw new Error(SPAWN_USAGE);
-      if (extras.length > 0 && !box) throw new Error('--extra needs --box');
       if (box && cli !== 'claude') throw new Error('--box supports --cli claude only');
       const cwd = io.cwd ?? process.cwd();
       const resolveDirectory = fsResolveDirectory(cwd);

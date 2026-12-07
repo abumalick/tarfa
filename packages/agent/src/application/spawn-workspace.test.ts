@@ -25,6 +25,7 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     attachArgv: vi.fn((name: string) => ['ssh', '-t', `attach ${name}`]),
     collect: vi.fn(async () => ({ fetched: 0, removed: true })),
     list: vi.fn(async () => [] as string[]),
+    branches: vi.fn(async (_projectPath: string) => [] as string[]),
     remove: vi.fn(async (_name: string) => {}),
   };
   const deps: SpawnWorkspaceDeps = {
@@ -370,13 +371,36 @@ describe('spawnWorkspace', () => {
       expect(boxes.start.mock.calls[0]![0]).toBe('proj-2');
     });
 
-    it('gives a child the footer, told that tarfa send and questions cannot leave the box, and no settings file', async () => {
+    it('skips an id with a leftover box/<id> branch', async () => {
+      const { deps, boxes } = makeDeps();
+      boxes.branches.mockResolvedValue(['proj-1']);
+      const next = vi.fn(async (_path: string, taken?: ReadonlySet<string>) => (taken?.has('proj-1') ? 'proj-2' : 'proj-1'));
+      deps.ids = { next };
+      expect(await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).toBe('proj-2');
+      expect(boxes.branches).toHaveBeenCalledWith('/w/proj');
+    });
+
+    it('asks tmux about the title lock before starting the box', async () => {
+      const { deps, boxes } = makeDeps();
+      const order: string[] = [];
+      deps.tmux = { ...deps.tmux, lockPaneTitle: async () => {}, supportsTitleLock: async () => {
+          order.push('lock?');
+          return true;
+        } };
+      boxes.start.mockImplementation(async () => void order.push('start'));
+      await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', title: 'T', box });
+      expect(order).toEqual(['lock?', 'start']);
+    });
+
+    it('gives a child one footer: no tarfa send, no questions, everything in its final answer, and no settings file', async () => {
       const { deps, tmux, boxes, files } = makeDeps();
       await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', parent, box });
       const brief = boxes.start.mock.calls[0]![2].brief;
       expect(brief).toContain('You were launched by the orchestrator workspace perch-p00001');
       expect(brief).toContain('AskUserQuestion');
       expect(brief).toMatch(/final answer/);
+      expect(brief).not.toContain('tarfa send');
+      expect(brief.match(/---/g)).toHaveLength(1);
       expect(created(tmux).parent).toBe('perch-p00001');
       expect(created(tmux).command).not.toContain('--settings');
       expect(files.size).toBe(0);

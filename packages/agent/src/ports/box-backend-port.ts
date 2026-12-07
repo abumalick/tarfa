@@ -32,6 +32,8 @@ export interface BoxBackend {
    */
   collect(name: string, projectPath: string): Promise<BoxCollectResult>;
   list(): Promise<string[]>;
+  /** Box names with a `box/<name>` branch in the project, which a new box of that name could not be collected into. */
+  branches(projectPath: string): Promise<string[]>;
   /** Removes the box and whatever is in it. */
   remove(name: string): Promise<void>;
 }

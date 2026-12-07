@@ -6,7 +6,7 @@ import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
-import { fetchOut, hostEnv, NoNewCommitsError, pushIn, type Extra } from '@tarfa/box/transfer';
+import { fetchOut, hostEnv, NoNewCommitsError, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
 import { boxPaths, guestExec, vmStatus, type GuestTarget } from '@tarfa/box/vm';
 import type { BoxBackend, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
 import { childEnv } from './child-env';
@@ -116,6 +116,13 @@ export class TarfaBoxBackend implements BoxBackend {
 
   async list(): Promise<string[]> {
     return (await listBoxes(this.shell, this.target)).map((box) => box.name);
+  }
+
+  async branches(projectPath: string): Promise<string[]> {
+    const args = ['-C', projectPath, ...SAFE_CONFIG, 'for-each-ref', '--format=%(refname:lstrip=3)', 'refs/heads/box/'];
+    const result = await this.shell.run('git', args, { env: hostEnv(), timeoutMs: this.probeTimeoutMs });
+    if (result.code !== 0) throw new Error(`listing the box branches of ${projectPath} failed: ${result.stderr.trim()}`);
+    return result.stdout.toString('utf8').split('\n').filter((name) => name !== '');
   }
 
   remove(name: string): Promise<void> {

@@ -161,17 +161,18 @@ async function spawnBoxed(
   const boxes = deps.boxes;
   if (!boxes) throw new Error('this agent cannot start boxes');
   if (!(await boxes.available())) throw new Error('boxed workspaces need the box VM: run pnpm box vm up');
-  const id = await deps.ids.next(cwd, new Set(await boxes.list()));
+  // An earlier box/<id> branch, often still unmerged, would make collecting the new box fail.
+  const id = await deps.ids.next(cwd, new Set([...(await boxes.list()), ...(await boxes.branches(cwd))]));
   try {
     parseBoxName(id);
   } catch {
     throw new Error(`workspace id ${id} cannot name a box (a lowercase letter, then up to 30 lowercase letters, digits or -): spawn it without --box`);
   }
   // A boxed child gets no deny-hook settings file: it would name a host path the box cannot read.
-  const brief = input.brief.replace(/\n+$/, '') + (parent ? childFooter(parent.id) + boxedChildFooter(parent.id) : '');
+  const brief = input.brief.replace(/\n+$/, '') + (parent ? boxedChildFooter(parent.id) : '');
+  const lockTitle = await titleLock(deps, title);
   await boxes.start(id, cwd, { brief, model, name: id }, input.extras);
 
-  const lockTitle = await titleLock(deps, title);
   try {
     await deps.tmux.createSession({
       name: id,
@@ -239,10 +240,11 @@ the same way: what you did, what you verified, and anything left open.`;
 function boxedChildFooter(parent: string): string {
   return `
 
-You run in a box, apart from the machine ${parent} runs on: \`tarfa send\` cannot reach it from
-here, so ignore the instructions above about sending. Do not use AskUserQuestion or plan mode
-either: nobody can answer them. Decide what you can, and put your open questions and your final
-report in your final answer.`;
+---
+You were launched by the orchestrator workspace ${parent}, and you report to it, not to the user.
+You run in a box, apart from it: AskUserQuestion and plan mode are unavailable, since nobody can
+answer them. Decide what you can, and put your open questions and your final report (what you
+did, what you verified, and anything left open) in your final answer.`;
 }
 
 function codexChildInstructions(parent: string): string {

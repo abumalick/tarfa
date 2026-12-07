@@ -1529,6 +1529,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
         attachArgv: (name) => ['ssh', `box-${name}`],
         collect: async () => ({ fetched: 0, removed: true }),
         list: async () => [],
+        branches: async () => [],
         remove: async () => undefined,
       };
       return { boxes, started };
@@ -1539,7 +1540,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       await mkdir(join(home, 'proj'));
       const { tmux, created } = fakeTmux();
       const { boxes, started } = fakeBoxes();
-      const argv = ['spawn', '--box', '--extra', '/srv/a:/a', '--extra', '/srv/b:/opt/b', 'proj'];
+      const argv = ['spawn', '--box', '--extra', '/srv/a:/work/a', '--extra', '/srv/b:/work/opt/b', 'proj'];
       const id = await run(argv, env, home, io(tmux, { cwd: home, stdin: async () => 'Do it.\n', boxes }));
       expect(id).toBe('proj-1');
       expect(started).toEqual([
@@ -1548,8 +1549,8 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
           projectPath: await realpath(join(home, 'proj')),
           launch: { brief: 'Do it.', model: 'opus[1m]', name: id },
           extras: [
-            { hostPath: '/srv/a', boxPath: '/a' },
-            { hostPath: '/srv/b', boxPath: '/opt/b' },
+            { hostPath: '/srv/a', boxPath: '/work/a' },
+            { hostPath: '/srv/b', boxPath: '/work/opt/b' },
           ],
         },
       ]);
@@ -1557,13 +1558,17 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
       expect(created[0]!.command).toBe(`while :; do 'ssh' 'box-${id}'; sleep 2; done`);
     });
 
-    it('refuses --extra without --box, a relative host path, and --cli codex, before starting anything', async () => {
+    it('refuses --extra without --box, a bad host or box path, and --cli codex, before starting anything', async () => {
       const { home, env } = await machine();
       const { tmux, created } = fakeTmux();
       const { boxes, started } = fakeBoxes();
       const stdin = async () => 'b';
-      await expect(run(['spawn', '--extra', '/srv/a:/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow('--extra needs --box');
-      await expect(run(['spawn', '--box', '--extra', 'srv/a:/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow(
+      // Without --box, the value is never looked at.
+      await expect(run(['spawn', '--extra', 'nocolon', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow('--extra needs --box');
+      await expect(run(['spawn', '--box', '--extra', '/srv/a:/etc/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow(
+        'extra box path must be under /work/',
+      );
+      await expect(run(['spawn', '--box', '--extra', 'srv/a:/work/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow(
         '--extra host path must be an absolute path',
       );
       await expect(run(['spawn', '--box', '--extra', 'nocolon', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow('--extra needs host:box');

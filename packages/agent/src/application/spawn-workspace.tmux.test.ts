@@ -154,6 +154,7 @@ describe('spawnWorkspace (real tmux, sandbox socket)', () => {
           attachArgv: () => [attach, 'a b', "it's"],
           collect: async () => ({ fetched: 0, removed: false }),
           list: async () => [],
+          branches: async () => [],
           remove: async () => undefined,
         },
       },

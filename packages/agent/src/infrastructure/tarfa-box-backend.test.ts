@@ -278,6 +278,17 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     expect(argv.at(-1)).toContain("'box-feat-1'");
   });
 
+  it("names the boxes with a box/<name> branch in the project", async () => {
+    git(project, 'branch', 'box/proj-1');
+    git(project, 'branch', 'box/proj-3');
+    git(project, 'branch', 'other');
+    expect(await backend(new HostShell()).branches(project)).toEqual(['proj-1', 'proj-3']);
+  });
+
+  it('says so when the project has no repository', async () => {
+    await expect(backend(new HostShell()).branches(tmp)).rejects.toThrow(`listing the box branches of ${tmp} failed`);
+  });
+
   it('removes a box with its volumes', async () => {
     const shell = new FakeShell();
     await backend(shell).remove('feat-1');
