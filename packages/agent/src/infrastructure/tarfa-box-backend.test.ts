@@ -1,0 +1,207 @@
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
+import { boxPaths, type GuestTarget } from '@tarfa/box/vm';
+import { TarfaBoxBackend } from './tarfa-box-backend';
+
+type Call = { cmd: string; args: readonly string[]; env?: ShellOptions['env'] };
+type Reply = Partial<ShellResult> & { stdout?: Buffer };
+
+class FakeShell implements Shell {
+  calls: Call[] = [];
+  constructor(private readonly respond: (cmd: string, args: readonly string[]) => Reply | undefined = () => undefined) {}
+
+  async run(cmd: string, args: readonly string[], opts: ShellOptions = {}): Promise<ShellResult> {
+    this.calls.push({ cmd, args, env: opts.env });
+    return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...this.respond(cmd, args) };
+  }
+
+  guestCmds(): string[] {
+    return this.calls.filter((c) => c.cmd === 'ssh').map((c) => c.args.at(-1)!);
+  }
+}
+
+const guest = (args: readonly string[]) => args.at(-1)!;
+const noSuchImage = (args: readonly string[]): Reply | undefined =>
+  guest(args).includes("'image' 'inspect'") ? { code: 1, stderr: 'Error: No such image: x' } : undefined;
+
+let tmp: string;
+let project: string;
+let recipesDir: string;
+let target: GuestTarget;
+
+function git(dir: string, ...args: string[]): void {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+}
+
+async function writeRecipe(fields: Record<string, unknown>, files: Record<string, string> = {}): Promise<void> {
+  const dir = join(recipesDir, 'acme');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'recipe.json'), JSON.stringify({ project, ...fields }));
+  for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text, { mode: 0o755 });
+}
+
+function backend(shell: Shell): TarfaBoxBackend {
+  return new TarfaBoxBackend({ target, shell, recipesDir });
+}
+
+beforeEach(async () => {
+  tmp = await mkdtemp(join(tmpdir(), 'tarfa-box-backend-'));
+  project = join(tmp, 'acme');
+  await mkdir(project);
+  git(project, 'init', '-q', '-b', 'main');
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'a');
+  recipesDir = join(tmp, 'recipes');
+  target = { paths: boxPaths(join(tmp, 'state')), sshPort: 47122 };
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(tmp, { recursive: true, force: true });
+});
+
+describe('TarfaBoxBackend.start', () => {
+  it('refuses a recipe image the VM has not built, before creating anything', async () => {
+    await writeRecipe({ dockerfile: 'Dockerfile' }, { Dockerfile: 'FROM tarfa-box-agent\n' });
+    const shell = new FakeShell((_cmd, args) => noSuchImage(args));
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(
+      new Error('image tarfa-box-recipe-acme is not built: run pnpm box image build --recipe acme'),
+    );
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'run'") || c.includes("'docker' 'ps'"))).toBe(false);
+  });
+
+  it('names the base image for a project without a recipe', async () => {
+    const shell = new FakeShell((_cmd, args) => noSuchImage(args));
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(
+      new Error('image tarfa-box-agent is not built: run pnpm box image build'),
+    );
+  });
+
+  it('does not take an unreachable VM for a missing image', async () => {
+    const shell = new FakeShell((_cmd, args) => (guest(args).includes("'image' 'inspect'") ? { code: 255, stderr: 'Connection refused' } : undefined));
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(/Connection refused/);
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'run'"))).toBe(false);
+  });
+
+  it('removes the box and rethrows when the push fails', async () => {
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') return { code: 128, stderr: 'fatal: bad revision' };
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      return undefined;
+    });
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('resolving the base failed');
+    const cmds = shell.guestCmds();
+    expect(cmds.findIndex((c) => c.includes("'docker' 'run'"))).toBeGreaterThan(-1);
+    expect(cmds.at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+  });
+
+  it('keeps an existing box of the same name when creating fails', async () => {
+    const shell = new FakeShell((_cmd, args) => (guest(args).includes("'docker' 'ps'") ? { stdout: Buffer.from('box-feat-1\n') } : undefined));
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('box feat-1 already exists');
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'rm'"))).toBe(false);
+  });
+
+  it('creates the box with the recipe image and limits, and runs the seed', async () => {
+    await writeRecipe({ dockerfile: 'Dockerfile', seed: 'seed.sh', mem: '4g', cpus: 3 }, { Dockerfile: 'FROM x\n', 'seed.sh': '#!/bin/sh\n' });
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') return { code: 128, stderr: 'stop here' };
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      return undefined;
+    });
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('stop here');
+    const run = shell.guestCmds().find((c) => c.includes("'docker' 'run'"))!;
+    expect(run).toContain("'tarfa-box-recipe-acme'");
+    expect(run).toContain("'4096m'");
+    expect(run).toContain("'3'");
+    expect(shell.calls.some((c) => c.cmd === join(recipesDir, 'acme', 'seed.sh'))).toBe(true);
+  });
+
+  it('gives no spawned process a TARFA_ variable', async () => {
+    vi.stubEnv('TARFA_X', 'secret');
+    // recipeFor runs git itself, outside the Shell: catch its env with a git that records it.
+    const bin = join(tmp, 'bin');
+    await mkdir(bin);
+    const log = join(tmp, 'git-env.log');
+    const realGit = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
+    await writeFile(join(bin, 'git'), `#!/bin/sh\necho "TARFA_X=$TARFA_X" >> ${log}\nexec ${realGit} "$@"\n`);
+    await chmod(join(bin, 'git'), 0o755);
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    await writeRecipe({ seed: 'seed.sh' }, { 'seed.sh': '#!/bin/sh\n' });
+    await mkdir(target.paths.stateDir, { recursive: true });
+
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') return { code: 128, stderr: 'stop here' };
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      if (cmd === 'systemctl') return { stdout: Buffer.from('ActiveState=active\nMainPID=0\n') };
+      return undefined;
+    });
+    const box = backend(shell);
+    await box.available();
+    await expect(box.start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('stop here');
+    await box.collect('feat-1', project);
+
+    for (const cmd of ['ssh', 'git', 'systemctl', join(recipesDir, 'acme', 'seed.sh')]) {
+      expect(shell.calls.some((c) => c.cmd === cmd), cmd).toBe(true);
+    }
+    for (const call of shell.calls) {
+      expect(call.env, call.cmd).toBeDefined();
+      expect(Object.keys(call.env!).filter((key) => key.startsWith('TARFA_')), call.cmd).toEqual([]);
+    }
+    const gitEnv = (await readFile(log, 'utf8')).trim().split('\n');
+    expect(gitEnv.length).toBeGreaterThan(0);
+    expect(new Set(gitEnv)).toEqual(new Set(['TARFA_X=']));
+  });
+});
+
+describe('TarfaBoxBackend.collect', () => {
+  it('keeps the box and says why when the fetch fails', async () => {
+    const shell = new FakeShell((cmd) => (cmd === 'git' ? { code: 1 } : undefined));
+    const result = await backend(shell).collect('feat-1', project);
+    expect(result).toEqual({ fetched: 0, removed: false, error: `no base recorded for box feat-1 in ${project}; push it first` });
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'rm'"))).toBe(false);
+  });
+});
+
+describe('TarfaBoxBackend.available', () => {
+  it('is false without the state dir, and asks nothing', async () => {
+    const shell = new FakeShell();
+    expect(await backend(shell).available()).toBe(false);
+    expect(shell.calls).toEqual([]);
+  });
+
+  it('follows the VM unit once the state dir exists', async () => {
+    await mkdir(target.paths.stateDir, { recursive: true });
+    const active = new FakeShell((cmd) => (cmd === 'systemctl' ? { stdout: Buffer.from('ActiveState=active\nMainPID=0\n') } : undefined));
+    const inactive = new FakeShell((cmd) => (cmd === 'systemctl' ? { stdout: Buffer.from('ActiveState=inactive\nMainPID=0\n') } : undefined));
+    expect(await backend(active).available()).toBe(true);
+    expect(await backend(inactive).available()).toBe(false);
+  });
+
+  it('is false when systemctl cannot run', async () => {
+    await mkdir(target.paths.stateDir, { recursive: true });
+    const shell: Shell = { run: async () => Promise.reject(new Error('spawn systemctl ENOENT')) };
+    expect(await backend(shell).available()).toBe(false);
+  });
+});
+
+describe('TarfaBoxBackend.list and attachArgv', () => {
+  it('lists box names and attaches over the VM ssh', async () => {
+    const shell = new FakeShell(() => ({ stdout: Buffer.from('/box-feat-1 running 2147483648\n/box-feat-2 exited 2147483648\n') }));
+    const box = backend(shell);
+    expect(await box.list()).toEqual(['feat-1', 'feat-2']);
+    const argv = box.attachArgv('feat-1');
+    expect(argv[0]).toBe('ssh');
+    expect(argv).toContain('47122');
+    expect(argv.at(-1)).toContain("'box-feat-1'");
+  });
+
+  it('finds the recipe of a project', async () => {
+    await writeRecipe({});
+    expect(backend(new FakeShell()).recipeFor(project)?.name).toBe('acme');
+    expect(backend(new FakeShell()).recipeFor(tmp)).toBeUndefined();
+  });
+});

@@ -36,6 +36,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@tarfa/box": "workspace:*",
     "@tarfa/contracts": "workspace:*",
     "@tarfa/secure-channel": "workspace:*",
     "@types/node": "^22.10.0",

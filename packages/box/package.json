@@ -3,6 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./boxes": "./src/box/boxes.ts",
+    "./config": "./src/config.ts",
+    "./container-args": "./src/box/container-args.ts",
+    "./infrastructure/node-shell": "./src/infrastructure/node-shell.ts",
+    "./ports/shell": "./src/ports/shell.ts",
+    "./recipe": "./src/recipe/recipe.ts",
+    "./transfer": "./src/git/transfer.ts",
+    "./vm": "./src/vm/vm.ts"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

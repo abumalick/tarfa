@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -121,6 +121,20 @@ describe('recipeFor', () => {
     const recipes: Recipe[] = [{ name: 'acme', dir: join(root, 'acme'), project }];
     expect(recipeFor(project, recipes)?.name).toBe('acme');
     expect(recipeFor(outer, recipes)).toBeUndefined();
+  });
+  it('runs its git with the environment it is given', () => {
+    const project = repoAt(join(tmp, 'acme'));
+    const worktree = join(tmp, 'acme-wt');
+    git(project, 'worktree', 'add', '-q', worktree, '-b', 'wt');
+    const bin = join(tmp, 'bin');
+    mkdirSync(bin);
+    const log = join(tmp, 'git-env.log');
+    const realGit = execFileSync('sh', ['-c', 'command -v git'], { env: cleanEnv }).toString().trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "ACME_MARK=$ACME_MARK" >> ${log}\nexec ${realGit} "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    const recipes: Recipe[] = [{ name: 'acme', dir: join(root, 'acme'), project }];
+    expect(recipeFor(worktree, recipes, { ...cleanEnv, PATH: `${bin}:${cleanEnv.PATH}`, ACME_MARK: 'given' })?.name).toBe('acme');
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['ACME_MARK=given', 'ACME_MARK=given']);
   });
 });
 

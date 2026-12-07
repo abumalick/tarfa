@@ -32,6 +32,9 @@ importers:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
+      '@tarfa/box':
+        specifier: workspace:*
+        version: link:../box
       '@tarfa/contracts':
         specifier: workspace:*
         version: link:../contracts

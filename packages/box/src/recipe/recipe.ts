@@ -82,10 +82,10 @@ function realOrUndefined(path: string): string | undefined {
 }
 
 /** `--show-toplevel` and `--git-common-dir` of the repository at `dir`, or undefined outside one. */
-function repoOf(dir: string): { top: string; commonDir: string } | undefined {
+function repoOf(dir: string, env: Readonly<Record<string, string | undefined>>): { top: string; commonDir: string } | undefined {
   try {
     const out = execFileSync('git', ['-C', dir, ...SAFE_CONFIG, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], {
-      env: hostEnv(),
+      env,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const [top, commonDir] = out.toString('utf8').trim().split('\n');
@@ -99,18 +99,22 @@ function repoOf(dir: string): { top: string; commonDir: string } | undefined {
 
 /**
  * The recipe of the project at `projectPath`, itself, inside it, or in one of its git worktrees.
- * Throws when more than one recipe matches.
+ * Throws when more than one recipe matches. `env` is the whole environment of the git it runs.
  */
-export function recipeFor(projectPath: string, recipes: readonly Recipe[]): Recipe | undefined {
+export function recipeFor(
+  projectPath: string,
+  recipes: readonly Recipe[],
+  env: Readonly<Record<string, string | undefined>> = hostEnv(),
+): Recipe | undefined {
   const real = realOrUndefined(projectPath);
   if (real === undefined) return undefined;
-  const repo = repoOf(real);
+  const repo = repoOf(real, env);
   const matches = recipes.filter((r) => {
     const project = realOrUndefined(r.project);
     if (project === undefined) return false;
     if (project === real) return true;
     if (repo === undefined) return false;
-    const recipeRepo = repoOf(project);
+    const recipeRepo = repoOf(project, env);
     // A project that is not its own repository's top would match every dir of the repository it sits in.
     return recipeRepo !== undefined && recipeRepo.top === project && recipeRepo.commonDir === repo.commonDir;
   });

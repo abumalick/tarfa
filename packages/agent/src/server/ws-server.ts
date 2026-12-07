@@ -52,6 +52,7 @@ import type { MessageLog } from '../ports/message-log-port';
 import type { ProcessAncestry } from '../ports/process-ancestry-port';
 import { applyProgramStatus } from '../application/apply-program-status';
 import type { HookEventLogPort } from '../ports/hook-event-log-port';
+import type { BoxBackend } from '../ports/box-backend-port';
 import { listWorkspaces } from '../application/list-workspaces';
 import { isHiddenPath } from '../application/is-hidden-path';
 import { closeWorkspaceBrowserSessions } from '../application/close-workspace-browsers';
@@ -89,6 +90,8 @@ export interface WsServerDeps {
   // The stage list (the same for every project). `POST /stage` (tarfa stage) is served with `messaging` and this.
   stageConfig?: StageConfigPort;
   projectIdentity?: ProjectIdentityPort;
+  // Advertised to phones (`boxes`) only when the box VM was up when the server started.
+  boxes?: BoxBackend;
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
@@ -141,6 +144,7 @@ export class WsServer {
   private titlePoll: ReturnType<typeof setInterval> | null = null;
   private tickRunning = false;
   private statsPoll: ReturnType<typeof setInterval> | null = null;
+  private boxesAvailable = false;
   private readonly lastWorkspaces = new Map<string, Workspace>();
   // Workspaces an explicit close has forgotten while tmux may still list them (the kill is async),
   // with when the mark lapses: pollTitles must not take them back meanwhile. Dropped once tmux no
@@ -277,10 +281,11 @@ export class WsServer {
     }
   }
 
-  start(): Promise<void> {
+  async start(): Promise<void> {
     if (this.http) {
-      return Promise.reject(new Error('server already started'));
+      throw new Error('server already started');
     }
+    this.boxesAvailable = (await this.deps.boxes?.available()) ?? false;
     this.deps.status.onChange((workspaceId) => {
       void this.broadcastWorkspace(workspaceId);
     });
@@ -313,6 +318,7 @@ export class WsServer {
     const extra = [
       ...(this.deps.stageConfig ? [AGENT_FEATURES.stages] : []),
       ...(this.deps.projectIdentity ? [AGENT_FEATURES.projectColors] : []),
+      ...(this.boxesAvailable ? [AGENT_FEATURES.boxes] : []),
     ];
     const features = extra.length > 0 ? { features: [...(options.features ?? FEATURES), ...extra] } : {};
     const conn = new NoiseClientConnection(socket, staticPrivate, { ...options, ...features });

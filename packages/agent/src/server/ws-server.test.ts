@@ -54,6 +54,7 @@ import { RosterDevices } from '../application/device-gate';
 import { FilePairingStore } from '../infrastructure/file-pairing-store';
 import { addPairing } from '../application/pairing';
 import { revokeDevice, standingOf } from '../application/device-roster';
+import type { BoxBackend } from '../ports/box-backend-port';
 
 // Plays the phone: a Noise session against the agent's public key, IK with a device key.
 // A phone with a device key (a fresh, unknown one unless given).
@@ -174,6 +175,17 @@ function pollTicks() {
 // For vi.waitFor on effects of real subprocesses and file writes, which take far longer than its
 // 1 s default on a loaded machine.
 const LOADED_WAIT = { timeout: 15_000 };
+
+function fakeBoxes(available: boolean): BoxBackend {
+  return {
+    available: async () => available,
+    recipeFor: () => undefined,
+    start: async () => undefined,
+    attachArgv: () => [],
+    collect: async () => ({ fetched: 0, removed: false }),
+    list: async () => [],
+  };
+}
 
 function testConfig(home: string, overrides: Partial<AgentConfig> = {}): AgentConfig {
   return {
@@ -2638,7 +2650,7 @@ describe('WsServer lost-workspace tracking', () => {
 });
 
 describe('WsServer POST /stage', () => {
-  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; program?: { current: { state: string; changedAt: number } } } = {}) {
+  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; program?: { current: { state: string; changedAt: number } } } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'perch-stage-'));
     dirs.push(home);
     const tmux: TmuxPort = {
@@ -2679,6 +2691,7 @@ describe('WsServer POST /stage', () => {
             },
           }),
       ...(opts.projectIdentity === false ? {} : { projectIdentity: { identify: async (root: string) => ({ root }) } }),
+      ...(opts.boxes === undefined ? {} : { boxes: fakeBoxes(opts.boxes) }),
     });
     await server.start();
     const port = server.address().port;
@@ -2855,7 +2868,7 @@ describe('WsServer POST /stage', () => {
   });
 
   it('names stages among the features of a phone session only with a stage config', async () => {
-    const features = async (opts: { stageConfig?: boolean; projectIdentity?: boolean }) => {
+    const features = async (opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean }) => {
       await stageServer(opts);
       const keys = generateAgentKeys();
       const known = generateDeviceKeys();
@@ -2882,6 +2895,9 @@ describe('WsServer POST /stage', () => {
     expect(await features({ stageConfig: false })).not.toContain('stages');
     expect(await features({})).toContain('projectColors');
     expect(await features({ projectIdentity: false })).not.toContain('projectColors');
+    expect(await features({ boxes: true })).toContain('boxes');
+    expect(await features({ boxes: false })).not.toContain('boxes');
+    expect(await features({})).not.toContain('boxes');
   });
 
   it('401 without the secret, 400 for a malformed body, 404 without a stage config', async () => {

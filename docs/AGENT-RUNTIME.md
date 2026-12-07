@@ -5,7 +5,7 @@ How the agent is packaged, released, installed and set up on a machine, and the 
 ## The published package
 
 **`packages/agent` (`@tarfa/cli`) is also the published package.** `pnpm --filter @tarfa/cli build` (esbuild) bundles
-`src/cli.ts` and `src/serve.ts` into `dist/` with the two workspace packages inlined; `files`
+`src/cli.ts` and `src/serve.ts` into `dist/` with the workspace packages (`@tarfa/contracts`, `@tarfa/secure-channel`, `@tarfa/box`) inlined; `files`
 adds the hook scripts and `templates/`. It has no install scripts (installers like mise run npm with
 `--ignore-scripts`): `node-pty` is pinned to a version whose prebuilds load without its install step. Files are found with
 `packageRoot()` (`infrastructure/package-root.ts`, realpath of the running file up to its

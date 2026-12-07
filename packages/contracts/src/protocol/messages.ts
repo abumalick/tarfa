@@ -179,6 +179,7 @@ export const AGENT_FEATURES = {
   openUrl: 'openUrl',
   stages: 'stages',
   projectColors: 'projectColors',
+  boxes: 'boxes',
 } as const;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [

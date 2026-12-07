@@ -56,6 +56,7 @@ import { ensureUtf8Locale } from './infrastructure/ensure-utf8-locale';
 import { locateAgentEnv } from './infrastructure/agent-env-file';
 import { resolveCodexHome } from './infrastructure/codex-home';
 import { FileProjectIdentity } from './infrastructure/file-project-identity';
+import { createTarfaBoxBackend } from './infrastructure/tarfa-box-backend';
 import { isEntrypoint, packageVersion } from './infrastructure/package-root';
 import { announcedAddresses } from './application/pairing-link';
 
@@ -109,6 +110,11 @@ export async function main(): Promise<void> {
     sessionPrefix: config.sessionPrefix,
     log: (line) => process.stdout.write(`${line}\n`),
   });
+  // A bad box config costs only the boxes, not the agent.
+  const boxes = await createTarfaBoxBackend().catch((err: unknown) => {
+    process.stderr.write(`tarfa agent: no boxes: ${(err as Error).message}\n`);
+    return undefined;
+  });
   const server = new WsServer({
     config,
     hookToken,
@@ -142,6 +148,7 @@ export async function main(): Promise<void> {
       log: new FileMessageLog(config.messageLogPath),
     },
     stageConfig: { stagesFor: async () => [...DEFAULT_STAGES] },
+    ...(boxes ? { boxes } : {}),
     projectIdentity: new FileProjectIdentity(config.defaultPath ?? homedir(), (file, problem) => process.stderr.write(`tarfa agent: ignoring ${file}: ${problem}\n`)),
     workspaceLog,
     parked,
