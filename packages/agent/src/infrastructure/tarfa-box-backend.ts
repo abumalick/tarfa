@@ -6,12 +6,14 @@ import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
-import { fetchOut, hostEnv, pushIn, type Extra } from '@tarfa/box/transfer';
+import { fetchOut, hostEnv, NoNewCommitsError, pushIn, type Extra } from '@tarfa/box/transfer';
 import { boxPaths, guestExec, vmStatus, type GuestTarget } from '@tarfa/box/vm';
-import type { BoxBackend, BoxLaunch } from '../ports/box-backend-port';
+import type { BoxBackend, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
 import { childEnv } from './child-env';
 
 const SSH_FAILED = 255;
+// Asked at agent startup: a wedged systemctl must not hold the agent up.
+const PROBE_TIMEOUT_MS = 5000;
 
 /** Gives every command @tarfa/box runs the agent's child environment, whatever env it asked for. */
 class ChildEnvShell implements Shell {
@@ -30,25 +32,36 @@ export interface TarfaBoxBackendOptions {
   target: GuestTarget;
   shell?: Shell;
   recipesDir?: string;
+  probeTimeoutMs?: number;
 }
 
 export class TarfaBoxBackend implements BoxBackend {
   private readonly shell: Shell;
   private readonly target: GuestTarget;
   private readonly recipesDir: string;
+  private readonly probeTimeoutMs: number;
 
   constructor(opts: TarfaBoxBackendOptions) {
     this.shell = new ChildEnvShell(opts.shell ?? new NodeShell());
     this.target = opts.target;
     this.recipesDir = opts.recipesDir ?? RECIPES_DIR;
+    this.probeTimeoutMs = opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
   }
 
   async available(): Promise<boolean> {
     if (!existsSync(this.target.paths.stateDir)) return false;
+    const ms = this.probeTimeoutMs;
+    const bounded: Shell = { run: (cmd, args, opts = {}) => this.shell.run(cmd, args, { timeoutMs: ms, ...opts }) };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms);
+    });
     try {
-      return (await vmStatus(this.shell)).active;
+      return await Promise.race([vmStatus(bounded).then((status) => status.active), timedOut]);
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -67,9 +80,12 @@ export class TarfaBoxBackend implements BoxBackend {
         launch: { ...launch, notes },
       });
     } catch (error) {
-      // The caller learns why the start failed; a box left behind shows in `pnpm box ls`.
-      await removeBox(this.shell, this.target, name).catch(() => undefined);
-      throw error;
+      const removal = await removeBox(this.shell, this.target, name).then(
+        () => undefined,
+        (removeError: unknown) => removeError,
+      );
+      if (removal === undefined) throw error;
+      throw new Error(`${message(error)}; removing box ${name} also failed: ${message(removal)}`, { cause: error });
     }
   }
 
@@ -77,12 +93,18 @@ export class TarfaBoxBackend implements BoxBackend {
     return attachCommand(this.target, name);
   }
 
-  async collect(name: string, projectPath: string): Promise<{ fetched: number; removed: boolean; error?: string }> {
-    let fetched: number;
+  async collect(name: string, projectPath: string): Promise<BoxCollectResult> {
+    const box = boxExecFor(this.shell, this.target, name);
+    let fetched = 0;
     try {
-      fetched = (await fetchOut(this.shell, boxExecFor(this.shell, this.target, name), projectPath, name)).commits;
+      fetched = (await fetchOut(this.shell, box, projectPath, name)).commits;
     } catch (error) {
-      return { fetched: 0, removed: false, error: message(error) };
+      if (!(error instanceof NoNewCommitsError)) return { fetched: 0, removed: false, error: message(error) };
+      // Nothing to fetch: a work tree with changes never committed is kept for whoever wants them.
+      const status = await box.run('git status --porcelain', undefined, { login: false }).catch((statusError: unknown) => statusError as Error);
+      if (status instanceof Error) return { fetched: 0, removed: false, error: message(status) };
+      if (status.code !== 0) return { fetched: 0, removed: false, error: `git status failed in the box (exit ${status.code}): ${status.stderr.trim()}` };
+      if (status.stdout.toString('utf8').trim() !== '') return { fetched: 0, removed: false, kept: 'dirty' };
     }
     try {
       await removeBox(this.shell, this.target, name);

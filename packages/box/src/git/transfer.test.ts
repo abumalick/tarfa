@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shq, type BoxExec } from '../box/boxes';
 import { NodeShell } from '../infrastructure/node-shell';
 import { OutputLimitError, type Shell } from '../ports/shell';
-import { BOX_CONTROL, fetchOut, forgetBase, parseExtra, pushIn } from './transfer';
+import { BOX_CONTROL, fetchOut, forgetBase, NoNewCommitsError, parseExtra, pushIn } from './transfer';
 
 const hostShell = new NodeShell();
 
@@ -363,7 +363,7 @@ describe('fetchOut', () => {
     await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'main', `^${base}`)), host, 'feat-1')).rejects.toThrow('no HEAD');
     git(attacker, 'reset', '-q', '--hard', base);
     const before = refs(host);
-    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD')), host, 'feat-1')).rejects.toThrow('no new commits');
+    await expect(fetchOut(hostShell, hostileBox(gitBytes(attacker, 'bundle', 'create', '-', 'HEAD')), host, 'feat-1')).rejects.toThrow(NoNewCommitsError);
     expect(refs(host)).toBe(before);
   });
 
@@ -408,7 +408,7 @@ describe('fetchOut', () => {
   });
 
   it('reports no new commits when the box HEAD is still the base', async () => {
-    await expect(fetchOut(hostShell, await pushedBox(), host, 'feat-1')).rejects.toThrow('no new commits');
+    await expect(fetchOut(hostShell, await pushedBox(), host, 'feat-1')).rejects.toThrow(NoNewCommitsError);
   });
 
   it('moves box/<name> only forward, unless forced', async () => {

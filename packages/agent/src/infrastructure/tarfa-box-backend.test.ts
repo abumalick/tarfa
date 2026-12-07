@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { boxPaths, type GuestTarget } from '@tarfa/box/vm';
+import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import { TarfaBoxBackend } from './tarfa-box-backend';
 
-type Call = { cmd: string; args: readonly string[]; env?: ShellOptions['env'] };
+type Call = { cmd: string; args: readonly string[]; env?: ShellOptions['env']; timeoutMs?: number };
 type Reply = Partial<ShellResult> & { stdout?: Buffer };
 
 class FakeShell implements Shell {
@@ -15,7 +16,7 @@ class FakeShell implements Shell {
   constructor(private readonly respond: (cmd: string, args: readonly string[]) => Reply | undefined = () => undefined) {}
 
   async run(cmd: string, args: readonly string[], opts: ShellOptions = {}): Promise<ShellResult> {
-    this.calls.push({ cmd, args, env: opts.env });
+    this.calls.push({ cmd, args, env: opts.env, timeoutMs: opts.timeoutMs });
     return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...this.respond(cmd, args) };
   }
 
@@ -25,6 +26,7 @@ class FakeShell implements Shell {
 }
 
 const guest = (args: readonly string[]) => args.at(-1)!;
+const isRmCmd = (cmd: string) => cmd.includes("'docker' 'rm'");
 const noSuchImage = (args: readonly string[]): Reply | undefined =>
   guest(args).includes("'image' 'inspect'") ? { code: 1, stderr: 'Error: No such image: x' } : undefined;
 
@@ -33,9 +35,31 @@ let project: string;
 let recipesDir: string;
 let target: GuestTarget;
 
-function git(dir: string, ...args: string[]): void {
+function git(dir: string, ...args: string[]): Buffer {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], {
+    env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+  });
+}
+
+/** Host commands run for real; the guest (ssh) is faked. */
+class HostShell extends FakeShell {
+  private readonly real = new NodeShell();
+  override async run(cmd: string, args: readonly string[], opts: ShellOptions = {}): Promise<ShellResult> {
+    if (cmd === 'ssh') return super.run(cmd, args, opts);
+    this.calls.push({ cmd, args, env: opts.env });
+    return this.real.run(cmd, args, opts);
+  }
+}
+
+/** Records a base for box feat-1 in the project and returns a bundle of one commit on top of it. */
+async function boxCommitBundle(): Promise<Buffer> {
+  const base = git(project, 'rev-parse', 'HEAD').toString().trim();
+  git(project, 'update-ref', 'refs/box-base/feat-1', base);
+  const inBox = join(tmp, 'in-box');
+  git(tmp, 'clone', '-q', project, inBox);
+  git(inBox, 'commit', '-q', '--allow-empty', '-m', 'from the box');
+  return git(inBox, 'bundle', 'create', '-', 'HEAD', `^${base}`);
 }
 
 async function writeRecipe(fields: Record<string, unknown>, files: Record<string, string> = {}): Promise<void> {
@@ -99,6 +123,18 @@ describe('TarfaBoxBackend.start', () => {
     expect(cmds.at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
   });
 
+  it('says so when removing the box also fails', async () => {
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') return { code: 128, stderr: 'fatal: bad revision' };
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      if (cmd === 'ssh' && guest(args).includes("'docker' 'rm'")) return { code: 1, stderr: 'daemon gone' };
+      return undefined;
+    });
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(
+      /^resolving the base failed: .*; removing box feat-1 also failed: docker rm failed \(exit 1\): daemon gone$/,
+    );
+  });
+
   it('keeps an existing box of the same name when creating fails', async () => {
     const shell = new FakeShell((_cmd, args) => (guest(args).includes("'docker' 'ps'") ? { stdout: Buffer.from('box-feat-1\n') } : undefined));
     await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('box feat-1 already exists');
@@ -158,6 +194,40 @@ describe('TarfaBoxBackend.start', () => {
 });
 
 describe('TarfaBoxBackend.collect', () => {
+  const isBundle = (args: readonly string[]) => guest(args).includes('git bundle create');
+  const isStatus = (args: readonly string[]) => guest(args).includes('git status --porcelain');
+  const isRm = (args: readonly string[]) => guest(args).includes("'docker' 'rm'");
+
+  it('fetches the commits, then removes the box', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { stdout: bundle } : undefined));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: true });
+    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(git(project, 'log', '-1', '--format=%s', 'box/feat-1').toString().trim()).toBe('from the box');
+  });
+
+  it('keeps the count and says why when the fetch worked but removing failed', async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { stdout: bundle } : isRm(args) ? { code: 1, stderr: 'daemon gone' } : undefined));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: false, error: 'docker rm failed (exit 1): daemon gone' });
+  });
+
+  it('removes a box with no new commits and a clean work tree', async () => {
+    await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : undefined));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: true });
+    const status = shell.guestCmds().find((c) => c.includes('git status --porcelain'))!;
+    expect(status).toContain("'bash' '-c'");
+    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+  });
+
+  it('keeps a box with no new commits but uncommitted changes', async () => {
+    await boxCommitBundle();
+    const shell = new HostShell((_cmd, args) => (isBundle(args) ? { code: 3 } : isStatus(args) ? { stdout: Buffer.from(' M a.txt\n') } : undefined));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: false, kept: 'dirty' });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
   it('keeps the box and says why when the fetch fails', async () => {
     const shell = new FakeShell((cmd) => (cmd === 'git' ? { code: 1 } : undefined));
     const result = await backend(shell).collect('feat-1', project);
@@ -179,6 +249,15 @@ describe('TarfaBoxBackend.available', () => {
     const inactive = new FakeShell((cmd) => (cmd === 'systemctl' ? { stdout: Buffer.from('ActiveState=inactive\nMainPID=0\n') } : undefined));
     expect(await backend(active).available()).toBe(true);
     expect(await backend(inactive).available()).toBe(false);
+  });
+
+  it('bounds the probe: every command gets a timeout, and a hung one reads as unavailable', async () => {
+    await mkdir(target.paths.stateDir, { recursive: true });
+    const recorded = new FakeShell((cmd) => (cmd === 'systemctl' ? { stdout: Buffer.from('ActiveState=active\nMainPID=0\n') } : undefined));
+    expect(await backend(recorded).available()).toBe(true);
+    expect(recorded.calls.map((c) => c.timeoutMs)).toEqual([5000]);
+    const hung: Shell = { run: () => new Promise<ShellResult>(() => undefined) };
+    expect(await new TarfaBoxBackend({ target, shell: hung, recipesDir, probeTimeoutMs: 20 }).available()).toBe(false);
   });
 
   it('is false when systemctl cannot run', async () => {

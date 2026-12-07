@@ -11,6 +11,13 @@ export interface BoxLaunch {
   notes?: string;
 }
 
+export interface BoxCollectResult {
+  fetched: number;
+  removed: boolean;
+  error?: string;
+  kept?: 'dirty';
+}
+
 /** Workspaces whose Claude Code runs in a box of the machine's box VM. */
 export interface BoxBackend {
   /** The VM's unit is active and its state dir exists. Never starts the VM, never throws. */
@@ -19,7 +26,10 @@ export interface BoxBackend {
   /** Checks the image, creates the box and pushes the project's HEAD with `launch`; removes the box on any failure after creating it. */
   start(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void>;
   attachArgv(name: string): string[];
-  /** Fetches the box's commits into `box/<name>`, then removes the box; keeps it when the fetch fails. */
-  collect(name: string, projectPath: string): Promise<{ fetched: number; removed: boolean; error?: string }>;
+  /**
+   * Fetches the box's commits into `box/<name>`, then removes the box; keeps it when the fetch fails.
+   * A box with no new commits is removed when its work tree is clean, else kept (`kept: 'dirty'`).
+   */
+  collect(name: string, projectPath: string): Promise<BoxCollectResult>;
   list(): Promise<string[]>;
 }

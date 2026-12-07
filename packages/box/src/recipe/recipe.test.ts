@@ -122,6 +122,7 @@ describe('recipeFor', () => {
     expect(recipeFor(project, recipes)?.name).toBe('acme');
     expect(recipeFor(outer, recipes)).toBeUndefined();
   });
+
   it('runs its git with the environment it is given', () => {
     const project = repoAt(join(tmp, 'acme'));
     const worktree = join(tmp, 'acme-wt');

@@ -68,6 +68,14 @@ export interface Launch {
   notes?: string;
 }
 
+/** The box HEAD has nothing the recorded base lacks. */
+export class NoNewCommitsError extends Error {
+  constructor(readonly box: string) {
+    super(`no new commits in box ${box}`);
+    this.name = 'NoNewCommitsError';
+  }
+}
+
 export interface FetchResult {
   ref: string;
   commits: number;
@@ -343,7 +351,7 @@ export async function fetchOut(
   const out = await box.run(create, undefined, { maxStdoutBytes: cap + 1, login: false }).catch((error: unknown) => {
     throw error instanceof OutputLimitError ? tooBig : error;
   });
-  if (out.code === NO_NEW_COMMITS_EXIT) throw new Error(`no new commits in box ${name}`);
+  if (out.code === NO_NEW_COMMITS_EXIT) throw new NoNewCommitsError(name);
   if (out.code !== 0) throw new Error(`git bundle create failed in the box (exit ${out.code}): ${printable(out.stderr)}`);
   if (out.stdout.length > cap) throw tooBig;
 
@@ -358,7 +366,7 @@ export async function fetchOut(
 
     const env = await quarantine(host, repo, dir, out.stdout);
     if ((await mustGit(host, repo, 'git rev-list', ['rev-list', '--count', `${base}..${oid}`], { env })) === '0') {
-      throw new Error(`no new commits in box ${name}`);
+      throw new NoNewCommitsError(name);
     }
     const current = await git(host, repo, ['rev-parse', '--verify', '--quiet', ref]);
     if (current.code === 0 && !opts.force) {
