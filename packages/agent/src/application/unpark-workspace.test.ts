@@ -172,7 +172,7 @@ describe('unparkWorkspace', () => {
     it('never runs a box record without its box as a shell command', async () => {
       const { box: _box, ...broken } = boxed;
       const { deps, removed } = makeDeps(broken);
-      expect(await unparkWorkspace({ ...deps, boxes: boxes() }, 'perch-a')).toBe('not-restorable');
+      expect(await unparkWorkspace({ ...deps, boxes: boxes() }, 'perch-a')).toBe('box-missing');
       expect(deps.tmux.createSession).not.toHaveBeenCalled();
       expect(removed).toEqual([]);
     });

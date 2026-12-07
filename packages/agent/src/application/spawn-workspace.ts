@@ -5,7 +5,7 @@ import { createWithFreshId } from './short-workspace-ids';
 import type { CodexSpawnPort } from '../ports/codex-spawn-port';
 import type { AgentCli } from './agent-message';
 import type { BoxBackend, Extra } from '../ports/box-backend-port';
-import { parseBoxName } from '@tarfa/box/name';
+import { BoxExistsError, parseBoxName } from '@tarfa/box/name';
 import { boxAttachLoop } from './box-attach-loop';
 
 export interface SpawnWorkspaceDeps {
@@ -183,16 +183,27 @@ export async function startBoxedWorkspace(
   if (!(await deps.tmux.supportsTitleLock?.())) {
     throw new BoxRefusedError('boxes-need-title-lock', 'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace');
   }
-  // An earlier box/<id> branch, often still unmerged, would make collecting the new box fail.
-  const id = await deps.ids.next(cwd, new Set([...(await boxes.list()), ...(await boxes.branches(cwd))]));
-  try {
-    parseBoxName(id);
-  } catch {
-    throw new Error(`workspace id ${id} cannot name a box (a lowercase letter, then up to 30 lowercase letters, digits or -): spawn it without --box`);
-  }
   // A boxed child gets no deny-hook settings file: it would name a host path the box cannot read.
   const brief = input.brief.replace(/\n+$/, '') + (parent ? boxedChildFooter(parent.id) : '');
-  await boxes.start(id, cwd, { brief, model, name: id }, input.extras);
+  // One pick-and-start at a time in this process, so the next pick sees the box this one made.
+  const id = await oneBoxedStartAtATime(async () => {
+    // An earlier box/<id> branch, often still unmerged, would make collecting the new box fail.
+    const id = await deps.ids.next(cwd, new Set([...(await boxes.list()), ...(await boxes.branches(cwd))]));
+    try {
+      parseBoxName(id);
+    } catch {
+      throw new Error(`workspace id ${id} cannot name a box (a lowercase letter, then up to 30 lowercase letters, digits or -): spawn it without --box`);
+    }
+    try {
+      await boxes.start(id, cwd, { brief, model, name: id }, input.extras);
+    } catch (error) {
+      // Another process's create (a `tarfa spawn --box`) took the name since the pick: the box is
+      // its own, so it is left alone. Only a box this call started is ever removed below.
+      if (error instanceof BoxExistsError) throw new Error(`box ${id} was taken by another create while this one started; it was left alone: try again`, { cause: error });
+      throw error;
+    }
+    return id;
+  });
 
   try {
     await deps.tmux.createSession({
@@ -213,6 +224,14 @@ export async function startBoxedWorkspace(
     if (await deps.tmux.hasSession(id)) throw error;
     throw await removeBox(boxes, id, error);
   }
+}
+
+let boxedStarts: Promise<unknown> = Promise.resolve();
+
+function oneBoxedStartAtATime<T>(run: () => Promise<T>): Promise<T> {
+  const next = boxedStarts.then(run, run);
+  boxedStarts = next.catch(() => undefined);
+  return next;
 }
 
 // Its Claude Code would otherwise work on unseen, with every permission.

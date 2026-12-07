@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { spawnWorkspace, type SpawnWorkspaceDeps } from './spawn-workspace';
+import { spawnWorkspace, startBoxedWorkspace, type SpawnWorkspaceDeps } from './spawn-workspace';
+import { BoxExistsError } from '@tarfa/box/name';
 import type { BoxLaunch, Extra } from '../ports/box-backend-port';
 import { boxAttachLoop } from './box-attach-loop';
 
@@ -338,6 +339,45 @@ describe('spawnWorkspace', () => {
   describe('--box', () => {
     const box = { extras: [{ hostPath: '/srv/data', boxPath: '/data' }] };
     const parent = { id: 'perch-p00001' };
+
+    // A box backend that refuses a name already used, as docker does, and can hide boxes from
+    // `list` to play a create in another process that the pick could not see.
+    function conflictingBoxes(boxes: ReturnType<typeof makeDeps>['boxes'], opts: { listed: boolean }) {
+      const made = new Set<string>();
+      boxes.start.mockImplementation(async (name: string) => {
+        await Promise.resolve();
+        if (made.has(name)) throw new BoxExistsError(name);
+        made.add(name);
+      });
+      boxes.list.mockImplementation(async () => (opts.listed ? [...made] : []));
+      return made;
+    }
+    const freshId = (taken?: ReadonlySet<string>) => ['acme-1', 'acme-2', 'acme-3'].find((id) => !taken?.has(id))!;
+
+    it('never removes a box another create made under the same name, and says why it refused', async () => {
+      const { deps, boxes } = makeDeps({ ids: { next: async (_path, taken) => freshId(taken) } });
+      const made = conflictingBoxes(boxes, { listed: false });
+      const [first, second] = await Promise.allSettled([
+        startBoxedWorkspace(deps, { cwd: '/w/proj', brief: '', model: 'opus[1m]', extras: [] }),
+        startBoxedWorkspace(deps, { cwd: '/w/proj', brief: '', model: 'opus[1m]', extras: [] }),
+      ]);
+      expect(first).toEqual({ status: 'fulfilled', value: 'acme-1' });
+      expect(second).toMatchObject({ status: 'rejected', reason: { message: 'box acme-1 was taken by another create while this one started; it was left alone: try again' } });
+      expect(boxes.remove).not.toHaveBeenCalled();
+      expect([...made]).toEqual(['acme-1']);
+    });
+
+    it('gives concurrent creates in one agent their own boxes', async () => {
+      const { deps, boxes, tmux } = makeDeps({ ids: { next: async (_path, taken) => freshId(taken) } });
+      conflictingBoxes(boxes, { listed: true });
+      const ids = await Promise.all([
+        startBoxedWorkspace(deps, { cwd: '/w/proj', brief: '', model: 'opus[1m]', extras: [] }),
+        startBoxedWorkspace(deps, { cwd: '/w/proj', brief: '', model: 'opus[1m]', extras: [] }),
+      ]);
+      expect(ids).toEqual(['acme-1', 'acme-2']);
+      expect(tmux.createSession.mock.calls.map(([s]) => s.box)).toEqual(['acme-1', 'acme-2']);
+      expect(boxes.remove).not.toHaveBeenCalled();
+    });
 
     it('starts the box with the brief before the session, which only attaches to it', async () => {
       const { deps, tmux, boxes, files } = makeDeps();

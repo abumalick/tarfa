@@ -457,7 +457,7 @@ export class ConnectionHandler {
           this.conn.send({ type: 'error', code: 'boxes-need-title-lock', message: 'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace' });
           return;
         }
-        if (result === 'not-restorable') {
+        if (result === 'box-missing') {
           this.conn.send({ type: 'error', code: 'box-missing', message: 'this parked workspace names no box to re-attach to' });
           return;
         }

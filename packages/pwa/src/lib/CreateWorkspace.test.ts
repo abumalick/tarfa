@@ -106,6 +106,16 @@ describe('CreateWorkspace', () => {
     expect(store.requestCreate).toHaveBeenLastCalledWith('mac', '/p', 'bash', false, false);
   });
 
+  it('disables Create with a busy label while a create is pending', async () => {
+    const store = { ...fakeStoreNoRoots(), creating: true };
+    render(CreateWorkspace, { props: { store: store as never } });
+    const button = screen.getByRole('button', { name: 'Starting…' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.input(screen.getByTestId('path'), { target: { value: '/p' } });
+    await fireEvent.submit(button.closest('form')!);
+    expect(store.requestCreate).not.toHaveBeenCalled();
+  });
+
   it('offers no box on a machine without boxes', () => {
     render(CreateWorkspace, { props: { store: fakeStoreNoRoots() as never } });
     expect(screen.queryByRole('switch', { name: 'Run in a box' })).toBeNull();

@@ -22,4 +22,5 @@ export const create: Messages['create'] = {
   box: 'Lancer dans une boîte',
   boxHint: 'Claude Code travaille sur une copie du projet dans une boîte ; fermer l’espace récupère ses commits dans box/<id>.',
   create: 'Créer',
+  creating: 'Démarrage…',
 };

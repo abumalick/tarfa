@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Shell, ShellResult } from '../ports/shell';
 import { boxPaths, type GuestTarget } from '../vm/vm';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
+import { BoxExistsError } from './name';
 
 type Call = { cmd: string; args: readonly string[]; input?: Buffer; maxStdoutBytes?: number };
 
@@ -35,8 +36,19 @@ function guestArgv(guestCmd: string): string[] {
 describe('createBox', () => {
   it('refuses a name that already exists', async () => {
     const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { stdout: Buffer.from('box-other\nbox-feat-1\n') } : undefined));
-    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('box feat-1 already exists');
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow(new BoxExistsError('feat-1'));
     expect(shell.guestCmds().some((c) => c.includes("'docker' 'run'"))).toBe(false);
+  });
+
+  it('takes docker refusing the name, after another create took it since the check, as the box existing', async () => {
+    const conflict = 'docker: Error response from daemon: Conflict. The container name "/box-feat-1" is already in use by container "0123abcd". You have to remove (or rename) that container to be able to reuse that name.';
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: conflict } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toBeInstanceOf(BoxExistsError);
+  });
+
+  it('reports any other docker run failure as such', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('docker run failed (exit 125): no such image');
   });
 
   it('does not take a name that only prefixes an existing one as taken', async () => {

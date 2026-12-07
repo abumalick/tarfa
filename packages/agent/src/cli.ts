@@ -598,7 +598,7 @@ const UNPARK_WORDS: Record<string, string> = {
   'missing-directory': 'its project directory no longer exists',
   'boxes-unavailable': 'its box cannot be reached (is the box VM up? `pnpm box vm up`)',
   'boxes-need-title-lock': 'boxed workspaces need tmux 3.5 or later, which can stop the box from renaming its workspace',
-  'not-restorable': 'its parked record names no box to re-attach to',
+  'box-missing': 'its parked record names no box to re-attach to',
 };
 
 function isClosedBox(value: unknown): value is ClosedBox {

@@ -135,6 +135,14 @@ describe('TarfaBoxBackend.start', () => {
     );
   });
 
+  it('keeps a box of the same name that another create made after the name check', async () => {
+    const shell = new FakeShell((_cmd, args) =>
+      guest(args).includes("'docker' 'run'") ? { code: 125, stderr: 'Conflict. The container name "/box-feat-1" is already in use by container "0123".' } : undefined,
+    );
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('box feat-1 already exists');
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'rm'"))).toBe(false);
+  });
+
   it('keeps an existing box of the same name when creating fails', async () => {
     const shell = new FakeShell((_cmd, args) => (guest(args).includes("'docker' 'ps'") ? { stdout: Buffer.from('box-feat-1\n') } : undefined));
     await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('box feat-1 already exists');

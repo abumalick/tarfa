@@ -87,7 +87,7 @@
 
   function create(event: SubmitEvent): void {
     event.preventDefault();
-    if (!machineId || !resolved || !command) return;
+    if (!machineId || !resolved || !command || store.creating) return;
     store.requestCreate(machineId, resolved, command, commandId === 'custom', canBox && boxed);
   }
 
@@ -217,7 +217,7 @@
       {#if boxed}<p class="hint">{msg().create.boxHint}</p>{/if}
     {/if}
     {#if store.createError}<p class="error" role="alert">⚠ {store.createError}</p>{/if}
-    <button type="submit" class="create">{msg().create.create}</button>
+    <button type="submit" class="create" disabled={store.creating}>{store.creating ? msg().create.creating : msg().create.create}</button>
   </form>
   {/if}
 </section>

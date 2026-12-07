@@ -8,8 +8,8 @@ import { resumeCommand } from './resume-command';
 
 // 'boxes-unavailable': the record's box cannot be reached (no box backend, or its VM is down).
 // 'boxes-need-title-lock': tmux is older than 3.5 and could not stop the box renaming the workspace.
-// 'not-restorable': a record whose command is `box` but names no box, which only a hand edit makes.
-export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory' | 'boxes-unavailable' | 'boxes-need-title-lock' | 'not-restorable';
+// 'box-missing': a record whose command is `box` but names no box, which only a hand edit makes.
+export type UnparkResult = 'not-parked' | 'unparked' | 'missing-directory' | 'boxes-unavailable' | 'boxes-need-title-lock' | 'box-missing';
 
 export interface UnparkWorkspaceDeps {
   parked: Pick<ParkedStorePort, 'get' | 'remove'>;
@@ -37,7 +37,7 @@ export async function unparkWorkspace(
   }
   // `box` run as a shell command would start whatever a `box` on the PATH is.
   if (record.command === 'box' && !record.box) {
-    return 'not-restorable';
+    return 'box-missing';
   }
   // `tmux new-session -c` silently runs the command in $HOME when the cwd is missing, and
   // Claude scopes session-id lookup to the project directory — so a deleted project would

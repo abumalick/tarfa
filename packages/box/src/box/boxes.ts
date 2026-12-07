@@ -2,7 +2,7 @@ import type { Shell, ShellResult } from '../ports/shell';
 import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
 import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, containerArgs } from './container-args';
-import { parseBoxName } from './name';
+import { BoxExistsError, parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
 const DEFAULT_MAX_STDOUT_BYTES = 16 * MIB;
@@ -72,8 +72,11 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
     runtime: opts.runtime ?? BOX_DEFAULTS.runtime,
   });
   const names = (await mustGuest(shell, target, 'docker ps', sudo(['docker', 'ps', '-a', '--format', '{{.Names}}']))).stdout.toString().split('\n');
-  if (names.includes(`box-${opts.name}`)) throw new Error(`box ${opts.name} already exists`);
-  await mustGuest(shell, target, 'docker run', sudo(args));
+  if (names.includes(`box-${opts.name}`)) throw new BoxExistsError(opts.name);
+  // A create racing this one can take the name between the check and the run: docker refuses it.
+  const run = await guestExec(shell, target, sudo(args));
+  if (run.code !== 0 && /Conflict\. The container name .* is already in use/.test(run.stderr)) throw new BoxExistsError(opts.name);
+  if (run.code !== 0) throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
 }
 
 export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ name: string; state: string; memMiB: number }[]> {

@@ -364,7 +364,7 @@ export class TarfaStore {
   dictationState = $state<DictationState>('idle');
   dictationError = $state<string | null>(null);
   // A create we sent and are waiting to see appear in the list, so we can auto-open it.
-  private pendingCreate: { machineId: string; projectPath: string; existingIds: Set<string> } | null = null;
+  private pendingCreate = $state.raw<{ machineId: string; projectPath: string; existingIds: Set<string> } | null>(null);
   private linkOpen: { link: WorkspaceLink; view: View; activeKey: string | null; freshList: boolean; cancel: () => void } | null = null;
   // A workspace link opened in iOS Safari, outside the Home Screen app that holds the pairings.
   heldWorkspaceLink = $state<string | null>(null);
@@ -1281,6 +1281,7 @@ export class TarfaStore {
     for (const m of this.machines) this.askCreateData(m.id);
     this.dirEntries = null;
     this.createError = null;
+    this.pendingCreate = null;
     this.view = 'create';
   }
 
@@ -1755,6 +1756,13 @@ export class TarfaStore {
     // Stay on the create form until the agent confirms the workspace (then we jump into it)
     // or reports an error (surfaced inline). This keeps the form's draft so the user can fix
     // a bad path without retyping.
+  }
+
+  // A create the agent has not answered yet (a boxed one takes seconds): the form's Create waits,
+  // unless the machine dropped, which may have taken the answer with it.
+  get creating(): boolean {
+    const pending = this.pendingCreate;
+    return pending !== null && this.statuses[pending.machineId] === 'online';
   }
 
   // Once the agent reports the new workspace, jump into it with the keyboard up so the

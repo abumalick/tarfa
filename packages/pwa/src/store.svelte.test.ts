@@ -1386,6 +1386,27 @@ describe('TarfaStore folder picker', () => {
     expect(store.supportsBoxes('mac')).toBe(true);
   });
 
+  it('is creating from the request until the agent answers, or its machine drops', () => {
+    const { store, sockets } = connected();
+    store.goCreate();
+    expect(store.creating).toBe(false);
+    store.requestCreate('mac', '/p', 'claude', false, true);
+    expect(store.creating).toBe(true);
+    sockets['wss://mac']!.deliver({ type: 'error', code: 'boxes-unavailable', message: 'down' });
+    expect(store.creating).toBe(false);
+    store.requestCreate('mac', '/p', 'claude', false, true);
+    store.setStatus('mac', 'offline');
+    expect(store.creating).toBe(false);
+  });
+
+  it('is no longer creating once the created workspace arrives', () => {
+    const { store, sockets } = connected();
+    store.goCreate();
+    store.requestCreate('mac', '/p', 'claude');
+    sockets['wss://mac']!.deliver({ type: 'workspaceUpdated', workspace: { machineId: 'x', id: 'p-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' } });
+    expect(store.creating).toBe(false);
+  });
+
   it('sends box only for a boxed create', () => {
     const { store, sockets } = connected();
     store.requestCreate('mac', '/p', 'claude', false, true);
