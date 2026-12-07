@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -139,6 +139,8 @@ describe('pushIn', () => {
   it('writes no file for an empty brief or an absent part, and clears what an earlier push left', async () => {
     const box = localBox(work);
     await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { launch: { brief: 'old', model: 'opus', notes: 'old notes' } });
+    // What the entrypoint leaves once claude has started.
+    renameSync(join(root, 'control', 'ready'), join(root, 'control', 'started'));
     await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { force: true, launch: { brief: '', name: 'n' } });
     expect(readdirSync(join(root, 'control')).sort()).toEqual(['name', 'ready']);
   });

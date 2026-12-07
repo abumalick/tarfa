@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { buildImage } from '../box/boxes';
 import { BOX_IMAGE, parseCpus, parseMemMiB } from '../box/container-args';
 import { parseBoxName } from '../box/name';
-import { parseExtra, requireAbsolute, type Extra } from '../git/transfer';
+import { hostEnv, parseExtra, requireAbsolute, SAFE_CONFIG, type Extra } from '../git/transfer';
+import { CONFIG_DIR } from '../paths';
 import { OutputLimitError, type Shell } from '../ports/shell';
 import { isRecord, MIB, parseJson } from '../shared';
 import type { GuestTarget } from '../vm/vm';
@@ -26,7 +26,7 @@ export interface Recipe {
   cpus?: number;
 }
 
-export const RECIPES_DIR = join(homedir(), '.config', 'tarfa-box', 'projects');
+export const RECIPES_DIR = join(CONFIG_DIR, 'projects');
 
 /** A file name that stays inside the recipe dir: no absolute path, no `..`. */
 function recipeFile(dir: string, file: unknown, key: string, path: string): string | undefined {
@@ -83,10 +83,9 @@ function realOrUndefined(path: string): string | undefined {
 
 /** `--show-toplevel` and `--git-common-dir` of the repository at `dir`, or undefined outside one. */
 function repoOf(dir: string): { top: string; commonDir: string } | undefined {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   try {
-    const out = execFileSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], {
-      env,
+    const out = execFileSync('git', ['-C', dir, ...SAFE_CONFIG, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], {
+      env: hostEnv(),
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const [top, commonDir] = out.toString('utf8').trim().split('\n');
@@ -98,21 +97,25 @@ function repoOf(dir: string): { top: string; commonDir: string } | undefined {
   }
 }
 
-/** The recipe of the project at `projectPath`, itself, inside it, or in one of its git worktrees. */
+/**
+ * The recipe of the project at `projectPath`, itself, inside it, or in one of its git worktrees.
+ * Throws when more than one recipe matches.
+ */
 export function recipeFor(projectPath: string, recipes: readonly Recipe[]): Recipe | undefined {
   const real = realOrUndefined(projectPath);
   if (real === undefined) return undefined;
-  const exact = recipes.find((r) => realOrUndefined(r.project) === real);
-  if (exact) return exact;
   const repo = repoOf(real);
-  if (repo === undefined) return undefined;
-  return recipes.find((r) => {
+  const matches = recipes.filter((r) => {
     const project = realOrUndefined(r.project);
     if (project === undefined) return false;
+    if (project === real) return true;
+    if (repo === undefined) return false;
     const recipeRepo = repoOf(project);
     // A project that is not its own repository's top would match every dir of the repository it sits in.
     return recipeRepo !== undefined && recipeRepo.top === project && recipeRepo.commonDir === repo.commonDir;
   });
+  if (matches.length > 1) throw new Error(`recipes ${matches.map((r) => r.name).join(' and ')} both match ${projectPath}`);
+  return matches[0];
 }
 
 export function recipeImage(r: Recipe): string {

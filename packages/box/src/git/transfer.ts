@@ -42,7 +42,7 @@ export const BOX_CONTROL = '/home/agent/.tarfa-box';
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // Every host git call runs with these: box data must never run a hook, a monitor or a transport.
-const SAFE_CONFIG = [
+export const SAFE_CONFIG = [
   'core.hooksPath=/dev/null',
   'core.fsmonitor=false',
   'core.quotePath=true',
@@ -74,7 +74,7 @@ export interface FetchResult {
   diffstat: string;
 }
 
-function hostEnv(extra: Record<string, string> = {}): Record<string, string | undefined> {
+export function hostEnv(extra: Record<string, string> = {}): Record<string, string | undefined> {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
     GIT_CONFIG_NOSYSTEM: '1',

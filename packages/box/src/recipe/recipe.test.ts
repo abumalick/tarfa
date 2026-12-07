@@ -124,6 +124,32 @@ describe('recipeFor', () => {
   });
 });
 
+describe('recipeFor with several recipes', () => {
+  it('refuses a repository two recipes match, naming both', () => {
+    const project = repoAt(join(tmp, 'acme'));
+    const worktree = join(tmp, 'acme-wt');
+    git(project, 'worktree', 'add', '-q', worktree, '-b', 'wt');
+    const recipes: Recipe[] = [
+      { name: 'acme', dir: join(root, 'acme'), project },
+      { name: 'acme-wt', dir: join(root, 'acme-wt'), project: worktree },
+    ];
+    expect(() => recipeFor(project, recipes)).toThrow(`recipes acme and acme-wt both match ${project}`);
+  });
+
+  it('ignores the git environment of a hook it runs under', () => {
+    const project = repoAt(join(tmp, 'acme'));
+    const other = repoAt(join(tmp, 'other'));
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = join(project, '.git');
+    try {
+      expect(recipeFor(other, [{ name: 'acme', dir: join(root, 'acme'), project }])).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+    }
+  });
+});
+
 describe('recipeImage', () => {
   it('is the recipe image with a Dockerfile, the base image without', () => {
     expect(recipeImage({ name: 'acme', dir: '/r/acme', project: '/srv/acme', dockerfile: '/r/acme/Dockerfile' })).toBe('tarfa-box-recipe-acme');

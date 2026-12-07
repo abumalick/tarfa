@@ -133,8 +133,13 @@ describe.skipIf(!live)('boxes (live)', () => {
     }
   }, 15 * 60_000);
 
-  it("starts claude in the tmux session, which outlives it", async () => {
-    const ready = await inBox('lt-a', 'c=~/.tarfa-box; mkdir -p $c && printf sonnet >$c/model && printf live-a >$c/name && printf "Be brief." >$c/notes.md && touch $c/ready');
+  it('starts claude in the tmux session with the control dir\'s flags, and continues it after a restart', async () => {
+    const claudeArgv = `for p in $(pgrep -x claude); do tr '\\0' ' ' </proc/$p/cmdline; echo; done`;
+    // A brief that starts with `-`, as a markdown list does: claude must not take it for an option.
+    const ready = await inBox(
+      'lt-a',
+      'c=~/.tarfa-box; mkdir -p $c && printf sonnet >$c/model && printf live-a >$c/name && printf "Be brief." >$c/notes.md && printf -- "- Reply with the single word ok." >$c/brief.md && touch $c/ready',
+    );
     expect(ready.code, ready.out).toBe(0);
     // Long enough for the pane to start claude, and to show it if claude failed.
     await new Promise((resolve) => setTimeout(resolve, 20_000));
@@ -143,7 +148,20 @@ describe.skipIf(!live)('boxes (live)', () => {
     console.log(`lt-a pane after ready:\n${session.out}`);
     expect(session.out, 'claude starts without calling Anthropic directly').not.toContain('Unable to connect');
     expect(session.out, 'claude takes every flag the control dir gives').not.toMatch(/unknown option|error: /i);
-    const argv = await inBox('lt-a', `for p in $(pgrep -x claude); do tr '\\0' ' ' </proc/$p/cmdline; echo; done`);
-    expect(argv.out).toContain('--model sonnet --name live-a --append-system-prompt Be brief.');
-  }, 120_000);
+    const argv = await inBox('lt-a', claudeArgv);
+    expect(argv.out).toContain('--model sonnet --name live-a --append-system-prompt Be brief. -- - Reply with the single word ok.');
+    expect((await inBox('lt-a', 'ls ~/.tarfa-box')).out.split('\n')).toContain('started');
+
+    // A restart continues the session and does not hand claude the brief again.
+    const restart = await guestExec(shell, target, 'sudo docker restart box-lt-a');
+    expect(restart.code, restart.stderr).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 30_000));
+    const after = await inBox('lt-a', claudeArgv);
+    console.log(`lt-a claude after restart: ${after.out}`);
+    expect(after.out).toContain('--continue --model sonnet --name live-a --append-system-prompt Be brief.');
+    expect(after.out).not.toContain('Reply with the single word');
+    const pane = await inBox('lt-a', 'tmux -L box capture-pane -p -t main');
+    console.log(`lt-a pane after restart:\n${pane.out}`);
+    expect(pane.out).not.toMatch(/unknown option|error: /i);
+  }, 180_000);
 });

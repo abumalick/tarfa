@@ -5,15 +5,24 @@ set -euo pipefail
 
 if [ "${1:-}" = launch ]; then
   control=${BOX_CONTROL_DIR:-/home/agent/.tarfa-box}
-  while [ ! -e "$control/ready" ]; do sleep 1; done
-  args=(--dangerously-skip-permissions)
+  while [ ! -e "$control/ready" ] && [ ! -e "$control/started" ]; do sleep 1; done
+  opts=()
   # Each file is one argument as it stands, never parsed by a shell.
-  [ -s "$control/model" ] && args+=(--model "$(cat "$control/model")")
-  [ -s "$control/name" ] && args+=(--name "$(cat "$control/name")")
-  [ -s "$control/notes.md" ] && args+=(--append-system-prompt "$(cat "$control/notes.md")")
-  [ -s "$control/brief.md" ] && args+=("$(cat "$control/brief.md")")
+  [ -s "$control/model" ] && opts+=(--model "$(cat "$control/model")")
+  [ -s "$control/name" ] && opts+=(--name "$(cat "$control/name")")
+  [ -s "$control/notes.md" ] && opts+=(--append-system-prompt "$(cat "$control/notes.md")")
   # A login shell puts claude, installed under ~/.local/bin, on PATH.
-  exec bash -lc 'claude "$@"' claude "${args[@]}"
+  claude=(bash -lc 'claude --dangerously-skip-permissions "$@"' claude)
+  if [ -e "$control/ready" ]; then
+    # `--`: a brief starting with `-` (a list, front matter) is not an option.
+    [ -s "$control/brief.md" ] && opts+=(-- "$(cat "$control/brief.md")")
+    # The brief is used once: a box restart resumes the session instead of starting it over.
+    mv "$control/ready" "$control/started"
+    exec "${claude[@]}" "${opts[@]}"
+  fi
+  "${claude[@]}" --continue "${opts[@]}" && exit 0
+  # No session to continue: a fresh one, without the brief.
+  exec "${claude[@]}" "${opts[@]}"
 fi
 
 # cgroup v2 allows no process in a cgroup that delegates controllers: move ours to a leaf first.

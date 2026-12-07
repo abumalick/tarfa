@@ -154,11 +154,15 @@ async function runPush(args: string[]): Promise<void> {
   for (let spec = option(args, '--extra'); spec !== undefined; spec = option(args, '--extra')) extras.push(parseExtra(spec));
   const [name, ...rest] = args;
   if (name === undefined || repo === undefined || rest.length > 0) throw new Error(USAGE);
+  parseBoxName(name);
   requireAbsolute(repo, 'repo');
   if (briefFile !== undefined) requireAbsolute(briefFile, 'brief file');
   const shell = new NodeShell();
   const recipe = recipeFor(repo, loadRecipes());
-  if (recipe) extras.push(...(await runSeed(shell, recipe, repo, seedEnv())));
+  if (recipe?.seed !== undefined) {
+    console.log(`running seed of recipe ${recipe.name}`);
+    extras.push(...(await runSeed(shell, recipe, repo, seedEnv())));
+  }
   const launch = {
     brief: briefFile === undefined ? '' : await readFile(briefFile, 'utf8'),
     model,

@@ -88,29 +88,43 @@ A recipe is a project's box setup, kept outside every repository in
 ```
 
 Only `project` is required, and it must be absolute. `dockerfile`, `seed` and `notes` name files
-in the recipe dir; an absolute path or a `..` is refused.
+in the recipe dir; an absolute path or a `..` is refused. `push` reads every recipe, so one bad
+`recipe.json` fails every push until it is fixed.
 
 - **`dockerfile`** builds `tarfa-box-recipe-<recipe>` from a tar of the recipe dir (`pnpm box image
   build --recipe <recipe>`), FROM whatever it names, usually `tarfa-box-agent`. Everything in the
   recipe dir goes into the build context, so keep no secret there. Without it, the recipe's boxes
-  run `tarfa-box-agent`.
+  run `tarfa-box-agent`. A recipe image holds the base image it was built on: after `pnpm box
+  image build`, rebuild every recipe image too.
 - **`seed`** (executable) runs on the host when a box is pushed from the project or one of its git
   worktrees, in that checkout, for up to 30 minutes, without the pusher's `TARFA_*` variables. Each
   line it prints is an extra, `host:box` with an absolute host path, copied in like `--extra`. The
-  secret-path refusal applies, so it cannot hand in files kept in the recipe dir: point it at the
-  project's own files.
+  secret-path refusal applies, so it cannot hand in files kept in the recipe dir: put those in the
+  image with a `COPY` in the recipe's Dockerfile. **A seed must not execute files from the
+  checkout** (its scripts, its `package.json` scripts, a Makefile): the checkout may hold branches
+  fetched out of a box, so running them runs the box's code on the host.
 - **`notes`** reach Claude Code as `--append-system-prompt`.
 - **`mem`** and **`cpus`** are the caps of `pnpm box create --recipe`; `--mem` and `--cpus` win.
+
+A recipe is picked twice and nothing checks the two agree: `pnpm box create --recipe <recipe>`
+picks the image and caps, and `pnpm box push` picks the seed and notes from `--repo` (a
+repository two recipes match is refused). Create the box with the recipe its repository matches.
 
 ## The control dir
 
 `pushIn` writes the launch data to `/home/agent/.tarfa-box/` in the box, out of `/work`, so the
 agent's repository never sees it: `brief.md`, `model`, `name`, `notes.md`, then `ready` last. The
 box's tmux session waits for `ready`, then runs
-`claude --dangerously-skip-permissions [--model <model>] [--name <name>] [--append-system-prompt <notes>] [<brief>]`,
-each file's content as one argument. A part whose file is absent or empty is left out; with no
-brief, claude starts with no prompt. Each push clears the dir first. The session is started once
-per container start: a box restart runs claude again from the same files.
+`claude --dangerously-skip-permissions [--model <model>] [--name <name>] [--append-system-prompt <notes>] [-- <brief>]`,
+each file's content as one argument; the `--` keeps a brief that starts with `-` from being read
+as an option. A part whose file is absent or empty is left out; with no brief, claude starts with
+no prompt.
+
+The brief is used once: on launch the session renames `ready` to `started`. A box restart finds
+`started` and runs `claude --dangerously-skip-permissions --continue` with the same model, name
+and notes but no brief; if that fails (no session to continue), it starts a fresh claude, still
+without the brief. Each push clears the whole dir, `started` included, but does not restart a
+claude that is already running: the new launch data applies at the box's next start.
 
 ## Live tests
 
