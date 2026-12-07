@@ -22,6 +22,7 @@ let socket: string;
 let out: string;
 let launcher: string;
 let project: string;
+let attach: string;
 
 // Socket paths are capped near 108 bytes, so the names stay short.
 beforeAll(async () => {
@@ -48,6 +49,21 @@ beforeAll(async () => {
     ].join('\n'),
   );
   await chmod(launcher, 0o755);
+  // Fails like a dropped ssh (255) on its first two runs, then holds the pane.
+  attach = join(sandbox, 'fake-attach');
+  await writeFile(
+    attach,
+    [
+      '#!/bin/sh',
+      `out='${out}'`,
+      'echo run >> "$out/attach-runs"',
+      'printf \'%s\n\' "$@" > "$out/attach-args"',
+      '[ "$(wc -l < "$out/attach-runs")" -ge 3 ] || exit 255',
+      'exec sleep 30',
+      '',
+    ].join('\n'),
+  );
+  await chmod(attach, 0o755);
 });
 
 afterAll(async () => {
@@ -119,4 +135,37 @@ describe('spawnWorkspace (real tmux, sandbox socket)', () => {
     expect(await tmux.sessionOfPane(pane)).toBe(id);
     expect(await tmux.sessionOfPane('%999999')).toBeNull();
   });
+
+  it('keeps a boxed workspace alive across attaches that fail like a dropped ssh', async () => {
+    const tmux = new TmuxAdapter({ socket, config: '/dev/null', env: sandboxEnv() });
+    const id = await spawnWorkspace(
+      {
+        tmux,
+        files: new FsFileWriter(),
+        resolveDirectory: fsResolveDirectory(sandbox),
+        ids: new RandomIdGenerator(),
+        nonce: () => 'n0nce',
+        sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 300))),
+        spawnDir: join(sandbox, 'spawn'),
+        boxes: {
+          available: async () => true,
+          recipeFor: () => undefined,
+          start: async () => undefined,
+          attachArgv: () => [attach, 'a b', "it's"],
+          collect: async () => ({ fetched: 0, removed: false }),
+          list: async () => [],
+          remove: async () => undefined,
+        },
+      },
+      { projectPath: 'project', brief: 'b', box: { extras: [] } },
+    );
+
+    await expect(t(['has-session', '-t', id])).resolves.toBe('');
+    expect(await t(['show-options', '-t', id, '-v', '@tarfa_box'])).toBe(id);
+    await new Promise((r) => setTimeout(r, 5000));
+    await expect(t(['has-session', '-t', id])).resolves.toBe('');
+    const runs = (await readFile(join(out, 'attach-runs'), 'utf8')).trim().split('\n');
+    expect(runs).toHaveLength(3);
+    expect(await readFile(join(out, 'attach-args'), 'utf8')).toBe("a b\nit's\n");
+  }, 20_000);
 });

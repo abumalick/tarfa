@@ -65,6 +65,9 @@ import { spawnWorkspace } from './application/spawn-workspace';
 import { sessionOfCodexThread, type AgentCli } from './application/agent-message';
 import { loginShellResolver } from './infrastructure/installed-detector';
 import type { CodexSpawnPort } from './ports/codex-spawn-port';
+import type { BoxBackend, Extra } from './ports/box-backend-port';
+import { createTarfaBoxBackend } from './infrastructure/tarfa-box-backend';
+import { parseExtra, requireAbsolute } from '@tarfa/box/transfer';
 import { CodexAppServer } from './infrastructure/codex-app-server';
 import { codexVersions, loginShell } from './infrastructure/codex-versions';
 import { resolveCodexHome } from './infrastructure/codex-home';
@@ -94,6 +97,8 @@ export interface CliIo {
   sleep?: (ms: number) => Promise<void>;
   fetch?: typeof fetch;
   codex?: CodexSpawnPort;
+  // Built only for `spawn --box`, which asks the box VM.
+  boxes?: BoxBackend;
   // Whether a command resolves through the login shell, as tmux will run it.
   resolveCommand?: (name: string) => Promise<boolean>;
   // Runs a script through the login shell; asked for CODEX_HOME when neither env has it.
@@ -259,7 +264,7 @@ const COMMANDS = new Set([
 ]);
 
 const LS_USAGE = `usage: tarfa ls [--json] [--mine] [--parent <workspace id>] [--role ${WORKSPACE_ROLES.join('|')}] [--path <project dir>]`;
-const SPAWN_USAGE = 'usage: tarfa spawn [--title <title>] [--child] [--model <model>] [--cli claude|codex|pi] <projectPath>   (brief on stdin)';
+const SPAWN_USAGE = 'usage: tarfa spawn [--title <title>] [--child] [--model <model>] [--cli claude|codex|pi] [--box [--extra <host>:<box>]...] <projectPath>   (brief on stdin)';
 const SPAWN_CLIS: readonly AgentCli[] = ['claude', 'codex', 'pi'];
 const PEEK_USAGE = 'usage: tarfa peek <workspace id> [-n <lines>]';
 const UNPARK_USAGE = 'usage: tarfa unpark <workspace id>...';
@@ -374,9 +379,18 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       const title = takeOption(args, '--title', SPAWN_USAGE);
       const model = takeOption(args, '--model', SPAWN_USAGE);
       const cli = takeOption(args, '--cli', SPAWN_USAGE) ?? 'claude';
+      const box = flag('--box');
+      const extras: Extra[] = [];
+      for (let spec = takeOption(args, '--extra', SPAWN_USAGE); spec !== undefined; spec = takeOption(args, '--extra', SPAWN_USAGE)) {
+        const parsed = parseExtra(spec);
+        requireAbsolute(parsed.hostPath, '--extra host path');
+        extras.push(parsed);
+      }
       const [projectPath, ...extra] = args;
       if (!projectPath || extra.length > 0 || projectPath.startsWith('--')) throw new Error(SPAWN_USAGE);
       if (!SPAWN_CLIS.includes(cli as AgentCli)) throw new Error(SPAWN_USAGE);
+      if (extras.length > 0 && !box) throw new Error('--extra needs --box');
+      if (box && cli !== 'claude') throw new Error('--box supports --cli claude only');
       const cwd = io.cwd ?? process.cwd();
       const resolveDirectory = fsResolveDirectory(cwd);
       if (!(await resolveDirectory(projectPath))) throw new Error(`not a directory: ${resolvePath(cwd, projectPath)}`);
@@ -402,6 +416,7 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
           sleep: io.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
           spawnDir: joinPath(config.stateDir, 'spawn'),
           codex: io.codex ?? (codexSpawn({ ...env, ...values }, home, io)),
+          ...(box ? { boxes: io.boxes ?? (await createTarfaBoxBackend()) } : {}),
         },
         {
           projectPath,
@@ -410,6 +425,7 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
           ...(model ? { model } : {}),
           ...(title ? { title } : {}),
           ...(parentId ? { parent: { id: parentId } } : {}),
+          ...(box ? { box: { extras } } : {}),
         },
       );
     }

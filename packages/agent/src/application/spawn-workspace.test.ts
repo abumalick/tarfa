@@ -1,12 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { spawnWorkspace, type SpawnWorkspaceDeps } from './spawn-workspace';
+import type { BoxLaunch, Extra } from '../ports/box-backend-port';
+import { boxAttachLoop } from './box-attach-loop';
 
 const DIR = '/home/u/.tarfa/spawn';
 
 function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
   const files = new Map<string, string>();
   const tmux = {
-    createSession: vi.fn(async (_input: { name: string; cwd: string; command: string; parent?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }) => {}),
+    createSession: vi.fn(async (_input: { name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string; env?: Record<string, string> }) => {}),
     setPaneTitle: vi.fn(async (_name: string, _title: string) => {}),
     hasSession: vi.fn(async (_name: string) => true),
   };
@@ -16,8 +18,18 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     versions: vi.fn(async () => ({ cli: '0.166.0', appServer: '0.166.0' })),
     createThread: vi.fn(async (_input: { cwd: string; model?: string; developerInstructions?: string; firstMessage: string }) => 'th-1'),
   };
+  const boxes = {
+    available: vi.fn(async () => true),
+    recipeFor: vi.fn(() => undefined),
+    start: vi.fn(async (_name: string, _projectPath: string, _launch: BoxLaunch, _extras: Extra[]) => {}),
+    attachArgv: vi.fn((name: string) => ['ssh', '-t', `attach ${name}`]),
+    collect: vi.fn(async () => ({ fetched: 0, removed: true })),
+    list: vi.fn(async () => [] as string[]),
+    remove: vi.fn(async (_name: string) => {}),
+  };
   const deps: SpawnWorkspaceDeps = {
     codex,
+    boxes,
     tmux,
     files: {
       ensureDir: vi.fn(async () => {}),
@@ -33,7 +45,7 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     spawnDir: DIR,
     ...overrides,
   };
-  return { deps, tmux, files, sleep, codex };
+  return { deps, tmux, files, sleep, codex, boxes };
 }
 
 const created = (tmux: ReturnType<typeof makeDeps>['tmux']) => tmux.createSession.mock.calls[0]![0];
@@ -318,5 +330,144 @@ describe('spawnWorkspace', () => {
       expect(created(tmux).command).toBe(`pi-reviewed "$(cat '${DIR}/n0nce.md')"`);
       expect(created(tmux).storedCommand).toBe('pi-reviewed');
     });
+  });
+
+  describe('--box', () => {
+    const box = { extras: [{ hostPath: '/srv/data', boxPath: '/data' }] };
+    const parent = { id: 'perch-p00001' };
+
+    it('starts the box with the brief before the session, which only attaches to it', async () => {
+      const { deps, tmux, boxes, files } = makeDeps();
+      const order: string[] = [];
+      boxes.start.mockImplementation(async () => void order.push('start'));
+      tmux.createSession.mockImplementation(async () => void order.push('session'));
+      const id = await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'Do it $(whoami)\n\n', box });
+      expect(id).toBe('perch-a1b2c3');
+      expect(order).toEqual(['start', 'session']);
+      expect(boxes.start).toHaveBeenCalledWith(id, '/w/proj', { brief: 'Do it $(whoami)', model: 'opus[1m]', name: id }, box.extras);
+      expect(created(tmux)).toEqual({
+        name: id,
+        cwd: '/w/proj',
+        command: boxAttachLoop(['ssh', '-t', `attach ${id}`]),
+        storedCommand: 'box',
+        box: id,
+      });
+      expect(files.size).toBe(0);
+    });
+
+    it('passes the model it is given', async () => {
+      const { deps, boxes } = makeDeps();
+      await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', model: 'sonnet[1m]', box });
+      expect(boxes.start.mock.calls[0]![2].model).toBe('sonnet[1m]');
+    });
+
+    it('picks an id no box holds', async () => {
+      const { deps, boxes } = makeDeps();
+      boxes.list.mockResolvedValue(['proj-1']);
+      const next = vi.fn(async (_path: string, taken?: ReadonlySet<string>) => (taken?.has('proj-1') ? 'proj-2' : 'proj-1'));
+      deps.ids = { next };
+      expect(await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).toBe('proj-2');
+      expect(boxes.start.mock.calls[0]![0]).toBe('proj-2');
+    });
+
+    it('gives a child the footer, told that tarfa send and questions cannot leave the box, and no settings file', async () => {
+      const { deps, tmux, boxes, files } = makeDeps();
+      await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', parent, box });
+      const brief = boxes.start.mock.calls[0]![2].brief;
+      expect(brief).toContain('You were launched by the orchestrator workspace perch-p00001');
+      expect(brief).toContain('AskUserQuestion');
+      expect(brief).toMatch(/final answer/);
+      expect(created(tmux).parent).toBe('perch-p00001');
+      expect(created(tmux).command).not.toContain('--settings');
+      expect(files.size).toBe(0);
+    });
+
+    it('needs the box VM, and starts nothing without it', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      boxes.available.mockResolvedValue(false);
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        'boxed workspaces need the box VM: run pnpm box vm up',
+      );
+      expect(boxes.start).not.toHaveBeenCalled();
+      expect(tmux.createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses without a box backend', async () => {
+      const { deps, tmux } = makeDeps();
+      delete deps.boxes;
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow('this agent cannot start boxes');
+      expect(tmux.createSession).not.toHaveBeenCalled();
+    });
+
+    it('creates no session when the box fails to start, and says why', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      boxes.start.mockRejectedValue(new Error('image box:latest is not built: run pnpm box image build'));
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow('image box:latest is not built');
+      expect(tmux.createSession).not.toHaveBeenCalled();
+      expect(boxes.remove).not.toHaveBeenCalled();
+    });
+
+    it('refuses an id a box cannot be named by, before starting one', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      deps.ids = { next: async () => '2024_notes-1' };
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        /workspace id 2024_notes-1 cannot name a box/,
+      );
+      expect(boxes.start).not.toHaveBeenCalled();
+      expect(tmux.createSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses --cli codex and pi', async () => {
+      const { deps, boxes } = makeDeps();
+      for (const cli of ['codex', 'pi'] as const) {
+        await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', cli, box })).rejects.toThrow('--box supports --cli claude only');
+      }
+      expect(boxes.available).not.toHaveBeenCalled();
+    });
+
+    // Its Claude Code would otherwise work on, unseen and with every permission.
+    it('removes the box when the session cannot be created', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      const { DuplicateSessionError } = await import('../ports/tmux-port');
+      tmux.createSession.mockRejectedValue(new DuplicateSessionError('perch-a1b2c3'));
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        'duplicate session: perch-a1b2c3; box perch-a1b2c3 removed',
+      );
+      expect(boxes.remove).toHaveBeenCalledWith('perch-a1b2c3');
+      expect(tmux.createSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes the box when the session dies on launch', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      tmux.hasSession.mockResolvedValue(false);
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        /^workspace perch-a1b2c3 died on launch.*; box perch-a1b2c3 removed$/,
+      );
+      expect(boxes.remove).toHaveBeenCalledWith('perch-a1b2c3');
+    });
+
+    it('leaves the box to its session when only the title failed', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      tmux.setPaneTitle.mockRejectedValue(new Error('no pane'));
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', title: 'T', box })).rejects.toThrow('no pane');
+      expect(boxes.remove).not.toHaveBeenCalled();
+    });
+
+    it('says how to remove the box when removing it fails too', async () => {
+      const { deps, tmux, boxes } = makeDeps();
+      tmux.createSession.mockRejectedValue(new Error('tmux gone'));
+      boxes.remove.mockRejectedValue(new Error('ssh failed'));
+      await expect(spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', box })).rejects.toThrow(
+        'tmux gone; removing box perch-a1b2c3 also failed: ssh failed (remove it with pnpm box rm perch-a1b2c3)',
+      );
+    });
+  });
+});
+
+describe('boxAttachLoop', () => {
+  it('re-runs the quoted attach command forever, so a dropped ssh never ends the pane', () => {
+    expect(boxAttachLoop(['ssh', '-t', "sudo 'docker' exec", "it's"])).toBe(
+      String.raw`while :; do 'ssh' '-t' 'sudo '\''docker'\'' exec' 'it'\''s'; sleep 2; done`,
+    );
   });
 });

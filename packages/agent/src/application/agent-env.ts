@@ -40,7 +40,7 @@ export function parseEnvFile(text: string): Record<string, string> {
 
 // Every value is single-quoted, so nothing in it (a `$(…)`, a backtick, a `;`) runs when bash
 // sources the file.
-const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export function setEnvValue(text: string, name: string, value: string): string {
   const line = `${name}=${shellQuote(value)}`;

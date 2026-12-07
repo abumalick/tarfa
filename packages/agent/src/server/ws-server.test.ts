@@ -184,6 +184,7 @@ function fakeBoxes(available: boolean): BoxBackend {
     attachArgv: () => [],
     collect: async () => ({ fetched: 0, removed: false }),
     list: async () => [],
+    remove: async () => undefined,
   };
 }
 

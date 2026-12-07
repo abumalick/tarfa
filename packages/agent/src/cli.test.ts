@@ -14,6 +14,7 @@ import { enrolDevice, enrolmentMode, withEnrolmentMode } from './application/dev
 import { loadOrCreateAgentKeys } from './infrastructure/agent-key-file';
 import type { Workspace } from '@tarfa/contracts';
 import type { TmuxPort, TmuxSessionInfo } from './ports/tmux-port';
+import type { BoxBackend, BoxLaunch, Extra } from './ports/box-backend-port';
 import { renderService } from './application/service-unit';
 import { run, UsageError, type CliIo } from './cli';
 
@@ -954,7 +955,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
   ];
 
   function fakeTmux(pane: Record<string, string> = {}, extra: TmuxSessionInfo[] = []) {
-    const created: Array<{ name: string; cwd: string; command: string; parent?: string; storedCommand?: string; codexThread?: string }> = [];
+    const created: Array<{ name: string; cwd: string; command: string; parent?: string; box?: string; storedCommand?: string; codexThread?: string }> = [];
     const locked: string[] = [];
     const titles: string[] = [];
     const tmux: TmuxPort = {
@@ -1511,9 +1512,67 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     const { home, env } = await machine();
     const { tmux, created } = fakeTmux();
     await expect(run(['spawn', '--cli', 'bash', home], env, home, io(tmux, { stdin: async () => 'b' }))).rejects.toThrow(
-      'usage: tarfa spawn [--title <title>] [--child] [--model <model>] [--cli claude|codex|pi] <projectPath>',
+      'usage: tarfa spawn [--title <title>] [--child] [--model <model>] [--cli claude|codex|pi] [--box [--extra <host>:<box>]...] <projectPath>',
     );
     expect(created).toEqual([]);
+  });
+
+  describe('--box', () => {
+    function fakeBoxes() {
+      const started: Array<{ name: string; projectPath: string; launch: BoxLaunch; extras: Extra[] }> = [];
+      const boxes: BoxBackend = {
+        available: async () => true,
+        recipeFor: () => undefined,
+        start: async (name, projectPath, launch, extras) => {
+          started.push({ name, projectPath, launch, extras });
+        },
+        attachArgv: (name) => ['ssh', `box-${name}`],
+        collect: async () => ({ fetched: 0, removed: true }),
+        list: async () => [],
+        remove: async () => undefined,
+      };
+      return { boxes, started };
+    }
+
+    it('starts the brief in a box, copying in every --extra, and attaches the session to it', async () => {
+      const { home, env } = await machine();
+      await mkdir(join(home, 'proj'));
+      const { tmux, created } = fakeTmux();
+      const { boxes, started } = fakeBoxes();
+      const argv = ['spawn', '--box', '--extra', '/srv/a:/a', '--extra', '/srv/b:/opt/b', 'proj'];
+      const id = await run(argv, env, home, io(tmux, { cwd: home, stdin: async () => 'Do it.\n', boxes }));
+      expect(id).toBe('proj-1');
+      expect(started).toEqual([
+        {
+          name: id,
+          projectPath: await realpath(join(home, 'proj')),
+          launch: { brief: 'Do it.', model: 'opus[1m]', name: id },
+          extras: [
+            { hostPath: '/srv/a', boxPath: '/a' },
+            { hostPath: '/srv/b', boxPath: '/opt/b' },
+          ],
+        },
+      ]);
+      expect(created[0]).toMatchObject({ name: id, box: id, storedCommand: 'box' });
+      expect(created[0]!.command).toBe(`while :; do 'ssh' 'box-${id}'; sleep 2; done`);
+    });
+
+    it('refuses --extra without --box, a relative host path, and --cli codex, before starting anything', async () => {
+      const { home, env } = await machine();
+      const { tmux, created } = fakeTmux();
+      const { boxes, started } = fakeBoxes();
+      const stdin = async () => 'b';
+      await expect(run(['spawn', '--extra', '/srv/a:/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow('--extra needs --box');
+      await expect(run(['spawn', '--box', '--extra', 'srv/a:/a', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow(
+        '--extra host path must be an absolute path',
+      );
+      await expect(run(['spawn', '--box', '--extra', 'nocolon', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow('--extra needs host:box');
+      await expect(run(['spawn', '--box', '--cli', 'codex', home], env, home, io(tmux, { stdin, boxes }))).rejects.toThrow(
+        '--box supports --cli claude only',
+      );
+      expect(started).toEqual([]);
+      expect(created).toEqual([]);
+    });
   });
 
   it('gives a spawn the smallest free id for its folder', async () => {

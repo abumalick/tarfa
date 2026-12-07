@@ -35,7 +35,7 @@ export interface ShortWorkspaceIdsDeps {
 export class ShortWorkspaceIds implements IdGenerator {
   constructor(private readonly deps: ShortWorkspaceIdsDeps) {}
 
-  async next(projectPath: string): Promise<string> {
+  async next(projectPath: string, also: ReadonlySet<string> = new Set()): Promise<string> {
     const slug = workspaceSlug(projectPath);
     const addresses = await this.deps.claudeSessions.addressesByTmuxSession().catch(() => ({}));
     const parked = await this.deps.parked.list();
@@ -44,6 +44,7 @@ export class ShortWorkspaceIds implements IdGenerator {
     // next workspace to take that id would adopt the child.
     const parents = [...live, ...parked].flatMap((w) => (w.parent ? [w.parent] : []));
     const taken = new Set<string>([
+      ...also,
       ...parked.map((p) => p.id),
       ...this.deps.status.ids(),
       ...Object.values(addresses),

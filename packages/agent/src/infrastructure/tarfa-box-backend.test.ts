@@ -278,6 +278,12 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     expect(argv.at(-1)).toContain("'box-feat-1'");
   });
 
+  it('removes a box with its volumes', async () => {
+    const shell = new FakeShell();
+    await backend(shell).remove('feat-1');
+    expect(shell.guestCmds()).toEqual([expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
+  });
+
   it('finds the recipe of a project', async () => {
     await writeRecipe({});
     expect(backend(new FakeShell()).recipeFor(project)?.name).toBe('acme');

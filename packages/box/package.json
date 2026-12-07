@@ -7,6 +7,7 @@
     "./boxes": "./src/box/boxes.ts",
     "./config": "./src/config.ts",
     "./container-args": "./src/box/container-args.ts",
+    "./name": "./src/box/name.ts",
     "./infrastructure/node-shell": "./src/infrastructure/node-shell.ts",
     "./ports/shell": "./src/ports/shell.ts",
     "./recipe": "./src/recipe/recipe.ts",

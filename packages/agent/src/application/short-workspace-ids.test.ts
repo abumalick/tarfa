@@ -85,6 +85,11 @@ describe('ShortWorkspaceIds', () => {
     expect(await ids({ parkedParent: 'perch-1' }).next('/w/perch')).toBe('perch-2');
   });
 
+  // A box left from an earlier boxed workspace still holds its id.
+  it('skips the ids it is told are taken', async () => {
+    expect(await ids({ tmux: ['perch-2'] }).next('/w/perch', new Set(['perch-1']))).toBe('perch-3');
+  });
+
   it('counts per folder', async () => {
     expect(await ids({ tmux: ['perch-1'] }).next('/w/eng-ops')).toBe('eng-ops-1');
   });

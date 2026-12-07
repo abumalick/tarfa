@@ -4,6 +4,9 @@ import type { IdGenerator } from '../ports/id-generator';
 import { createWithFreshId } from './short-workspace-ids';
 import type { CodexSpawnPort } from '../ports/codex-spawn-port';
 import type { AgentCli } from './agent-message';
+import type { BoxBackend, Extra } from '../ports/box-backend-port';
+import { parseBoxName } from '@tarfa/box/name';
+import { boxAttachLoop } from './box-attach-loop';
 
 export interface SpawnWorkspaceDeps {
   tmux: Pick<TmuxPort, 'createSession' | 'hasSession' | 'supportsTitleLock' | 'lockPaneTitle'> &
@@ -21,6 +24,8 @@ export interface SpawnWorkspaceDeps {
   launcher?: string;
   // Required for `cli: 'codex'` only.
   codex?: CodexSpawnPort;
+  // Required for `box` only.
+  boxes?: BoxBackend;
 }
 
 export interface SpawnWorkspaceInput {
@@ -31,6 +36,8 @@ export interface SpawnWorkspaceInput {
   // The orchestrator workspace this one reports to.
   parent?: { id: string };
   cli?: AgentCli;
+  // Runs Claude Code in a box of the machine's box VM, with these host paths copied in.
+  box?: { extras: Extra[] };
 }
 
 const LAUNCH_CHECK_MS = 2000;
@@ -58,6 +65,10 @@ export async function spawnWorkspace(deps: SpawnWorkspaceDeps, input: SpawnWorks
   }
   if (parent && !/^[A-Za-z0-9_-]+$/.test(parent.id)) throw new Error(`not a Tarfa workspace id for the parent: ${parent.id}`);
 
+  if (input.box) {
+    if (cli !== 'claude') throw new Error('--box supports --cli claude only');
+    return spawnBoxed(deps, { cwd, brief: input.brief, model: model!, title, parent, extras: input.box.extras });
+  }
   if (cli === 'codex') return spawnCodex(deps, { cwd, brief: input.brief, model, title, parent });
 
   // The files are named by a nonce, not the id: ids are reused, and two spawns into one folder
@@ -139,6 +150,61 @@ async function spawnCodex(
   return finishLaunch(deps, id, title, lockTitle, ` (Codex thread ${thread})`);
 }
 
+// The box is named by the workspace id and exists before the session, so the id is picked first
+// (free as a box too) rather than through createWithFreshId: a lost race for the session name
+// cannot retry under a new id. The brief reaches Claude Code through the box's control dir.
+async function spawnBoxed(
+  deps: SpawnWorkspaceDeps,
+  input: { cwd: string; brief: string; model: string; title: string | undefined; parent: { id: string } | undefined; extras: Extra[] },
+): Promise<string> {
+  const { cwd, model, title, parent } = input;
+  const boxes = deps.boxes;
+  if (!boxes) throw new Error('this agent cannot start boxes');
+  if (!(await boxes.available())) throw new Error('boxed workspaces need the box VM: run pnpm box vm up');
+  const id = await deps.ids.next(cwd, new Set(await boxes.list()));
+  try {
+    parseBoxName(id);
+  } catch {
+    throw new Error(`workspace id ${id} cannot name a box (a lowercase letter, then up to 30 lowercase letters, digits or -): spawn it without --box`);
+  }
+  // A boxed child gets no deny-hook settings file: it would name a host path the box cannot read.
+  const brief = input.brief.replace(/\n+$/, '') + (parent ? childFooter(parent.id) + boxedChildFooter(parent.id) : '');
+  await boxes.start(id, cwd, { brief, model, name: id }, input.extras);
+
+  const lockTitle = await titleLock(deps, title);
+  try {
+    await deps.tmux.createSession({
+      name: id,
+      cwd,
+      command: boxAttachLoop(boxes.attachArgv(id)),
+      storedCommand: 'box',
+      box: id,
+      ...(parent ? { parent: parent.id } : {}),
+    });
+  } catch (error) {
+    throw await removeBox(boxes, id, error);
+  }
+  try {
+    return await finishLaunch(deps, id, title, lockTitle, ` (box ${id})`);
+  } catch (error) {
+    // A live session still attaches to the box; only one that is gone leaves it unseen.
+    if (await deps.tmux.hasSession(id)) throw error;
+    throw await removeBox(boxes, id, error);
+  }
+}
+
+// Its Claude Code would otherwise work on unseen, with every permission.
+async function removeBox(boxes: BoxBackend, id: string, error: unknown): Promise<Error> {
+  const reason = error instanceof Error ? error.message : String(error);
+  try {
+    await boxes.remove(id);
+    return new Error(`${reason}; box ${id} removed`, { cause: error });
+  } catch (removeError) {
+    const why = removeError instanceof Error ? removeError.message : String(removeError);
+    return new Error(`${reason}; removing box ${id} also failed: ${why} (remove it with pnpm box rm ${id})`, { cause: error });
+  }
+}
+
 async function titleLock(deps: SpawnWorkspaceDeps, title: string | undefined): Promise<boolean> {
   return Boolean(title && deps.tmux.lockPaneTitle && (await deps.tmux.supportsTitleLock?.()));
 }
@@ -168,6 +234,15 @@ reply arrives as a message and wakes you. A permission prompt is the exception: 
 the orchestrator never answers it, so when you hit one, tell the orchestrator what it is for and
 leave it open for the user to answer in this pane. As your last action, send it your final report
 the same way: what you did, what you verified, and anything left open.`;
+}
+
+function boxedChildFooter(parent: string): string {
+  return `
+
+You run in a box, apart from the machine ${parent} runs on: \`tarfa send\` cannot reach it from
+here, so ignore the instructions above about sending. Do not use AskUserQuestion or plan mode
+either: nobody can answer them. Decide what you can, and put your open questions and your final
+report in your final answer.`;
 }
 
 function codexChildInstructions(parent: string): string {

@@ -118,6 +118,10 @@ export class TarfaBoxBackend implements BoxBackend {
     return (await listBoxes(this.shell, this.target)).map((box) => box.name);
   }
 
+  remove(name: string): Promise<void> {
+    return removeBox(this.shell, this.target, name);
+  }
+
   private async requireImage(recipe: Recipe | undefined): Promise<void> {
     const image = recipe ? recipeImage(recipe) : BOX_IMAGE;
     const inspect = await guestExec(this.shell, this.target, `sudo ${['docker', 'image', 'inspect', '--format', '{{.Id}}', image].map(shq).join(' ')}`);
