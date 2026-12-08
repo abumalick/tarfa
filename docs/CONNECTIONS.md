@@ -60,7 +60,9 @@ How a phone reaches an agent, walks its addresses, logs its connection and recov
     `FAILED_RETRY_MS` (5 min) after its last failure, by `online` at once: no timer, no loop. A
     write rebuilds every connection, which goes `online` → `connecting` with no `offline`; the
     store treats that as a drop (`setStatus`), so what each session held (a dictation, a media
-    request, the load reading) is dropped and the open terminal re-attaches.
+    request, the load reading) is dropped and the open terminal re-attaches (as it does on a
+    return to the foreground), unless another device took it over: re-attaching would evict that
+    device, which only Take over may do (`terminalState`).
   - **One attempt walks the addresses inside the single connect chain** (`MachineConnection`,
     with the `generation` token as before), starting with the one that last reached `online` in
     this app session. The connection manager keeps that memory: a machine-list change rebuilds

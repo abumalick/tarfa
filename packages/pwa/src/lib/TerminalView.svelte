@@ -402,13 +402,8 @@
 
     const onWindowResize = () => f.fit();
     window.addEventListener('resize', onWindowResize);
-    // Returning to the foreground (iOS suspends a backgrounded PWA, which can leave the socket
-    // half-open): probe the link so a dead one is detected and reconnected fast, and re-attach
-    // to pull a fresh frame for a socket that's alive but showing stale content.
     const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      store.checkActiveLiveness();
-      refresh();
+      if (document.visibilityState === 'visible') store.returnToForeground();
     };
     document.addEventListener('visibilitychange', onVisible);
     // Refit when the keyboard opens/closes and the visible area changes.

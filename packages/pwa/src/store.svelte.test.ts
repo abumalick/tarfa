@@ -2168,6 +2168,56 @@ describe('TarfaStore update prompt', () => {
     expect(reattached).toBe(1);
   });
 
+  // Re-attaching would evict whichever device took the workspace over, with no tap here.
+  it('does not re-attach a terminal that another device took over', () => {
+    const { store } = build([mac]);
+    store.start();
+    store.open(openWs);
+    store.handleMessage('mac', { type: 'detached', workspaceId: 'perch-a', reason: 'opened-elsewhere' });
+    let reattached = 0;
+    store.onReattach = () => (reattached += 1);
+    store.setStatus('mac', 'offline');
+    store.setStatus('mac', 'online');
+    expect(reattached).toBe(0);
+    expect(store.terminalState).toBe('moved');
+  });
+
+  it('re-attaches after a drop once the terminal was taken back', () => {
+    const { store } = build([mac]);
+    store.start();
+    store.open(openWs);
+    store.handleMessage('mac', { type: 'detached', workspaceId: 'perch-a', reason: 'opened-elsewhere' });
+    store.setStatus('mac', 'offline');
+    store.setStatus('mac', 'online');
+    store.takeOver(80, 24);
+    let reattached = 0;
+    store.onReattach = () => (reattached += 1);
+    store.setStatus('mac', 'offline');
+    store.setStatus('mac', 'online');
+    expect(reattached).toBe(1);
+  });
+
+  it('re-attaches the active terminal on returning to the foreground', () => {
+    const { store } = build([mac]);
+    store.start();
+    store.open(openWs);
+    let reattached = 0;
+    store.onReattach = () => (reattached += 1);
+    store.returnToForeground();
+    expect(reattached).toBe(1);
+  });
+
+  it('does not re-attach on returning to the foreground a terminal another device took over', () => {
+    const { store } = build([mac]);
+    store.start();
+    store.open(openWs);
+    store.handleMessage('mac', { type: 'detached', workspaceId: 'perch-a', reason: 'opened-elsewhere' });
+    let reattached = 0;
+    store.onReattach = () => (reattached += 1);
+    store.returnToForeground();
+    expect(reattached).toBe(0);
+  });
+
   it('does not re-attach when a machine first reaches online (no prior drop)', () => {
     const { store } = build([mac]);
     store.start();

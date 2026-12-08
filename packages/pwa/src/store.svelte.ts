@@ -565,8 +565,9 @@ export class TarfaStore {
       this.lastConnectionError[machineId] = undefined;
       // After a drop, the reconnect resyncs the workspace list but never re-attaches the open
       // terminal, leaving it frozen on its last frame. Re-attach it automatically — exactly
-      // what the manual refresh button does — so the terminal self-heals.
-      if (this.disconnected.delete(machineId) && this.active?.machineId === machineId) {
+      // what the manual refresh button does — so the terminal self-heals. Not once another device
+      // took it over: re-attaching would evict that device, and only Take over may do that.
+      if (this.disconnected.delete(machineId) && this.active?.machineId === machineId && this.terminalState === 'live') {
         this.onReattach?.();
       }
     }
@@ -632,6 +633,14 @@ export class TarfaStore {
   // socket is force-closed and reconnected, which then triggers onReattach via setStatus.
   checkActiveLiveness(): void {
     if (this.active) this.deps.manager.checkLiveness(this.active.machineId);
+  }
+
+  // iOS suspends a backgrounded PWA, which can leave the socket half-open: probe the link so a
+  // dead one reconnects fast, and re-attach for a fresh frame, unless another device took the
+  // terminal over (re-attaching would evict it; only Take over may).
+  returnToForeground(): void {
+    this.checkActiveLiveness();
+    if (this.active && this.terminalState === 'live') this.onReattach?.();
   }
 
   setConnectionError(machineId: string, diagnostic: ConnectionDiagnostic): void {
