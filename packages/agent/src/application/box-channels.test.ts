@@ -452,8 +452,13 @@ describe('BoxChannels', () => {
     for (let n = 1; n <= 10_000; n++) lines += send(n);
     t.stream().emit(lines);
     await flush();
-    // One call in flight; the rest wait in a queue that holds at most 4.
+    // One call in flight; the rest wait in a queue that holds at most 4, window after window.
+    for (let w = 0; w < 10; w++) {
+      expect(t.boxes.replyInto).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
     expect(t.boxes.replyInto).toHaveBeenCalledTimes(1);
+    expect(t.stream().paused).toBe(true);
     while (pending.length > 0) {
       pending.shift()!();
       await flush();

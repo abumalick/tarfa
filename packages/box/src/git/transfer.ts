@@ -126,11 +126,12 @@ export function requireAbsolute(path: string, what: string): string {
 
 /** Strips control characters (terminal escapes) from text that may come from the box. */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
-const CONTROLS_AND_LAYOUT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+const LAYOUT = /[\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
 /** Replaces control characters (not newline or tab) with `?`; `layout` also replaces line separators and bidi marks. */
 export function replaceControls(s: string, { layout = false }: { layout?: boolean } = {}): string {
-  return s.replace(layout ? CONTROLS_AND_LAYOUT : CONTROLS, '?');
+  const plain = s.replace(CONTROLS, '?');
+  return layout ? plain.replace(LAYOUT, '?') : plain;
 }
 
 export function printable(s: string, max = 2000): string {
