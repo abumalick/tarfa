@@ -160,10 +160,27 @@ export class TarfaBoxBackend implements BoxBackend {
       stdio: ['pipe', 'pipe', 'ignore'],
       env: childEnv(),
     });
+    const enders: Array<() => void> = [];
+    let ended = false;
+    let stopped = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      for (const cb of enders) cb();
+    };
+    // A failed spawn or a dead ssh surfaces as 'error' (and EPIPE on the kept-open stdin): end the stream, never crash the agent.
+    child.on('error', end);
+    child.once('close', end);
+    child.stdin.on('error', () => undefined);
     return {
       onData: (cb) => child.stdout.on('data', cb),
-      onEnd: (cb) => child.once('close', cb),
+      onEnd: (cb) => {
+        if (ended) cb();
+        else enders.push(cb);
+      },
       stop: () => {
+        if (stopped) return;
+        stopped = true;
         child.stdin.end();
         child.kill();
       },
@@ -189,7 +206,7 @@ export class TarfaBoxBackend implements BoxBackend {
 
   async replyInto(name: string, id: string, result: string): Promise<void> {
     if (!BOX_SEND_ID.test(id)) throw new Error('reply id is not 16 hex characters');
-    const reply = result === 'delivered' ? { result: 'delivered' } : { result: 'refused', reason: result.replace(/^refused: /, '') };
+    const reply = result === 'delivered' ? { result: 'delivered' } : { result: 'refused', reason: printable(result.replace(/^refused: /, ''), MAX_REASON_CHARS) };
     const file = `${CHANNEL_DIR}/replies/${id}.json`;
     const out = await boxExecFor(this.quick, this.target, name).run(`mkdir -p ${CHANNEL_DIR}/replies && cat > ${file}`, Buffer.from(JSON.stringify(reply)), { login: false });
     if (out.code !== 0) throw new Error(`replying into the box failed (exit ${out.code}): ${out.stderr.trim()}`);

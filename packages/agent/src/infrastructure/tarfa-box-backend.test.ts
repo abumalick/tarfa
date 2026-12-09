@@ -432,7 +432,8 @@ describe('TarfaBoxBackend channel', () => {
     expect(call.args.join(' ')).not.toContain(BOX_CHANNEL_SCRIPT.slice(0, 200));
     expect(call.args.at(-1)).toContain('channel.cjs install');
     expect(call.args.at(-1)).toContain("'-u' 'agent'");
-    expect(call.timeoutMs).toBeLessThanOrEqual(60_000);
+    expect(call.timeoutMs).toBeDefined();
+    expect(call.timeoutMs!).toBeLessThanOrEqual(60_000);
   });
 
   it('installChannel fails when the install fails', async () => {
@@ -470,6 +471,14 @@ describe('TarfaBoxBackend channel', () => {
     const shell = new FakeShell();
     await expect(backend(shell).replyInto('feat-1', '../../x', 'delivered')).rejects.toThrow(/reply id/);
     expect(shell.calls).toEqual([]);
+  });
+
+  it('replyInto cuts a long refusal reason and strips escapes', async () => {
+    const shell = new FakeShell();
+    await backend(shell).replyInto('feat-1', '0123456789abcdef', `refused: \u001b${'x'.repeat(500)}`);
+    const reason = (JSON.parse(shell.calls.find((c) => c.cmd === 'ssh')!.input!.toString('utf8')) as { reason: string }).reason;
+    expect(reason).not.toContain('\u001b');
+    expect(reason.length).toBeLessThanOrEqual(200);
   });
 
   it("replyInto writes the script's reply format through stdin", async () => {
@@ -510,7 +519,7 @@ describe('TarfaBoxBackend channel', () => {
       const stdout = new EventEmitter();
       const proc = Object.assign(new EventEmitter(), {
         stdout,
-        stdin: { end: vi.fn(), on: vi.fn() },
+        stdin: Object.assign(new EventEmitter(), { end: vi.fn() }),
         kill: vi.fn(),
       });
       const spawnFn = vi.fn(() => proc);
@@ -547,6 +556,40 @@ describe('TarfaBoxBackend channel', () => {
       s.stop();
       expect(proc.stdin.end).toHaveBeenCalled();
       expect(proc.kill).toHaveBeenCalled();
+    });
+
+    it('ends the stream once on a spawn error, then a close', () => {
+      const { proc, stream } = fakeSpawn();
+      const s = stream(0);
+      const ended = vi.fn();
+      s.onEnd(ended);
+      expect(() => proc.emit('error', new Error('spawn ssh ENOENT'))).not.toThrow();
+      proc.emit('close');
+      expect(ended).toHaveBeenCalledTimes(1);
+    });
+
+    it('calls an onEnd registered after the stream ended', () => {
+      const { proc, stream } = fakeSpawn();
+      const s = stream(0);
+      proc.emit('close');
+      const ended = vi.fn();
+      s.onEnd(ended);
+      expect(ended).toHaveBeenCalledTimes(1);
+    });
+
+    it('survives an EPIPE on the kept-open stdin', () => {
+      const { proc, stream } = fakeSpawn();
+      stream(0);
+      expect(() => proc.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))).not.toThrow();
+    });
+
+    it('stops once however many times stop is called', () => {
+      const { proc, stream } = fakeSpawn();
+      const s = stream(0);
+      s.stop();
+      s.stop();
+      expect(proc.stdin.end).toHaveBeenCalledTimes(1);
+      expect(proc.kill).toHaveBeenCalledTimes(1);
     });
   });
 });
