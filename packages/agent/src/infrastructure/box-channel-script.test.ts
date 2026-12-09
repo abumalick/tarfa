@@ -176,6 +176,19 @@ describe('hook', () => {
     expect(eventLines()[0].claude.last_assistant_message.length).toBeGreaterThan(20_000);
   });
 
+  it('drops the growing fields, not the event, when the line is still too long', async () => {
+    const payload = {
+      tool_name: 'Bash',
+      error: { detail: 'e'.repeat(200_000) },
+      background_tasks: Array.from({ length: 2000 }, (_, i) => ({ id: `b${i}`, type: 'shell', status: 'running', command: 'c'.repeat(150) })),
+    };
+    expect((await run(['hook', 'Stop'], JSON.stringify(payload))).code).toBe(0);
+    const raw = readFileSync(eventsFile(), 'utf8');
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(65_536);
+    expect(raw.split('\n').filter(Boolean)).toHaveLength(1);
+    expect(eventLines()[0]).toEqual({ k: 'hook', event: 'Stop', claude: { tool_name: 'Bash' } });
+  });
+
   it('exits 0 and writes nothing for garbage or an unknown event', async () => {
     expect((await run(['hook', 'Stop'], 'not json')).code).toBe(0);
     expect((await run(['hook', 'Elicit'], '{}')).code).toBe(0);
@@ -217,6 +230,18 @@ describe('send', () => {
     const res = await done;
     expect(res.code).toBe(1);
     expect(res.stdout.trim()).toBe('refused: not your parent');
+  });
+
+  it('prints one refused line, not a stack trace, when the home is unusable', async () => {
+    const file = join(home, 'a-file');
+    writeFileSync(file, '');
+    const res = await run(['send', 'parent-1', 'hi'], '', { HOME: file });
+    expect(res.code).toBe(1);
+    expect(res.stdout).toMatch(/^refused: .+\n$/);
+    expect(res.stderr).toBe('');
+    const inst = await run(['install'], BOX_CHANNEL_SCRIPT, { HOME: file });
+    expect(inst.code).toBe(1);
+    expect(inst.stdout).toMatch(/^install failed: .+\n$/);
   });
 
   it('gives up after the wait', async () => {
@@ -368,11 +393,15 @@ describe.skipIf(process.platform !== 'linux')('read', () => {
   });
 
   it('never kills an unrelated process', async () => {
-    const sleeper = spawn('sleep', ['30'], { stdio: 'ignore' });
-    children.push(sleeper);
-    writeFileSync(join(home, '.tarfa-box', 'reader.pid'), String(sleeper.pid));
+    // Its argv names the events file but is neither a tail -F nor a channel.cjs read.
+    const lookalike = spawn('sh', ['-c', 'sleep 30', 'sh', eventsFile()], { stdio: 'ignore' });
+    children.push(lookalike);
+    writeFileSync(join(home, '.tarfa-box', 'reader.pid'), String(lookalike.pid));
+    const one = await startReader('end');
+    const oneExit = new Promise((r) => one.child.on('close', r));
     await startReader('end');
-    expect(isAlive(sleeper.pid!)).toBe(true);
+    await oneExit;
+    expect(isAlive(lookalike.pid!)).toBe(true);
   });
 
   it('exits with its tail when stdin closes', async () => {

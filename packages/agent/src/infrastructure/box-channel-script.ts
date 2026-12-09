@@ -73,6 +73,10 @@ function hook(event) {
     while (Buffer.byteLength(line(claude)) > MAX_LINE_BYTES && typeof claude.last_assistant_message === 'string' && claude.last_assistant_message.length > 0) {
       claude.last_assistant_message = claude.last_assistant_message.slice(0, Math.floor(claude.last_assistant_message.length * 0.8));
     }
+    // Still too long: the status-bearing fields are small, so drop the ones that can grow.
+    for (const key of ['background_tasks', 'error']) {
+      if (Buffer.byteLength(line(claude)) > MAX_LINE_BYTES) delete claude[key];
+    }
     ensureDir();
     fs.appendFileSync(eventsFile(), line(claude));
   } catch {
@@ -254,8 +258,8 @@ function killEarlierReaders() {
     } catch {
       continue;
     }
-    const isTail = path.basename(args[0] || '') === 'tail' && args.includes('-F') && args[args.length - 1] === events;
-    const at = args.indexOf(self);
+    const isTail = path.basename(args[0] || '') === 'tail' && args.includes('-F') && path.resolve(args[args.length - 1]) === events;
+    const at = args.findIndex((a) => path.resolve(a) === self);
     const isReader = path.basename(args[0] || '').startsWith('node') && at > 0 && args[at + 1] === 'read';
     if (!isTail && !isReader) continue;
     try {
@@ -298,11 +302,23 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   switch (command) {
     case 'install':
-      return install();
+      try {
+        return install();
+      } catch (err) {
+        console.log('install failed: ' + err.message);
+        process.exit(1);
+      }
+      return;
     case 'hook':
       return hook(rest[0]);
     case 'send':
-      return send(rest);
+      try {
+        return await send(rest);
+      } catch (err) {
+        console.log('refused: ' + err.message);
+        process.exit(1);
+      }
+      return;
     case 'deliver':
       return deliver();
     case 'read':
