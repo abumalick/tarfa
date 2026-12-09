@@ -18,6 +18,7 @@ import { deriveWorkspaceName } from './derive-workspace-name.js';
 export type SendRefusal =
   | 'not run from a Tarfa workspace'
   | 'empty message'
+  | 'a boxed workspace can only message its parent'
   | 'cannot message yourself'
   | `no workspace ${string} on this machine`
   | `${string} is parked; run tarfa unpark ${string} first`
@@ -52,9 +53,42 @@ export async function sendMessage(
   // the sender in place of the pane and pid. Any process of this user could claim one (accepted).
   req: { pane: string; pid: number; to: string; body: string; codexThread?: string },
 ): Promise<SendResult> {
+  return dispatch(deps, req, () => resolveCaller(deps, req), (sender) =>
+    req.to === sender.name ? 'cannot message yourself' : null,
+  );
+}
+
+// A boxed workspace's send. The sender is the session whose box channel carried the line, never
+// one the line names; it may message its parent only, with no authority over it.
+export async function sendFromBox(
+  deps: Omit<SendMessageDeps, 'ancestry'>,
+  req: { session: string; to: string; body: string },
+): Promise<SendResult> {
+  return dispatch(
+    deps,
+    req,
+    async () => {
+      const sender = (await deps.tmux.listSessions(deps.sessionPrefix)).find((s) => s.name === req.session);
+      return sender?.box ? sender : null;
+    },
+    (sender) => (sender.parent !== undefined && req.to === sender.parent ? null : 'a boxed workspace can only message its parent'),
+    'boxed-child',
+  );
+}
+
+// A boxed workspace runs Claude Code whatever its stored command says.
+const cliOfSession = (s: TmuxSessionInfo): AgentCli | null => (s.box ? 'claude' : cliOfCommand(s.command));
+
+async function dispatch(
+  deps: Omit<SendMessageDeps, 'ancestry'>,
+  req: { to: string; body: string },
+  resolveSender: () => Promise<TmuxSessionInfo | null>,
+  refusalFor: (sender: TmuxSessionInfo) => SendRefusal | null,
+  fixedRelation?: Relation,
+): Promise<SendResult> {
   const bytes = Buffer.byteLength(req.body, 'utf8');
   let from = '';
-  let relation: Relation = 'peer';
+  let relation: Relation = fixedRelation ?? 'peer';
   let cli: AgentCli | null = null;
 
   const refuse = async (reason: SendRefusal): Promise<SendResult> => {
@@ -80,11 +114,12 @@ export async function sendMessage(
 
   if (req.body.trim() === '') return refuse('empty message');
 
-  const sender = await resolveCaller(deps, req);
+  const sender = await resolveSender();
   if (!sender) return refuse('not run from a Tarfa workspace');
   from = sender.name;
 
-  if (req.to === sender.name) return refuse('cannot message yourself');
+  const refusal = refusalFor(sender);
+  if (refusal) return refuse(refusal);
 
   const sessions = await deps.tmux.listSessions(deps.sessionPrefix);
   const recipient = sessions.find((s) => s.name === req.to);
@@ -93,11 +128,10 @@ export async function sendMessage(
     return refuse(`no workspace ${req.to} on this machine`);
   }
 
-  relation = relationOf(
-    { id: sender.name, parentId: sender.parent },
-    { id: recipient.name, parentId: recipient.parent },
-  );
-  cli = cliOfCommand(recipient.command);
+  relation =
+    fixedRelation ??
+    relationOf({ id: sender.name, parentId: sender.parent }, { id: recipient.name, parentId: recipient.parent });
+  cli = cliOfSession(recipient);
   if (!cli) return refuse(`${req.to} runs no claude, codex or pi`);
   if (isNoDaemonCodex(recipient.command)) return refuse(`${req.to} was started with --no-daemon`);
 
@@ -105,7 +139,7 @@ export async function sendMessage(
     from: {
       id: sender.name,
       name: headerSafe(deriveWorkspaceName(sender.title, sender.startPath, sender.command, sender.name)),
-      cli: cliOfCommand(sender.command) ?? 'shell',
+      cli: cliOfSession(sender) ?? 'shell',
     },
     relation,
     machineId: deps.machineId,
@@ -118,6 +152,7 @@ export async function sendMessage(
       from: sender.name,
       cli,
       command: recipient.command,
+      ...(recipient.box ? { box: recipient.box } : {}),
       ...(recipient.codexThread ? { codexThread: recipient.codexThread } : {}),
     },
     text,

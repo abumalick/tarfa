@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MessageLogEntry } from '../ports/message-log-port.js';
 import type { ParkedWorkspace } from '../ports/parked-store-port.js';
 import type { TmuxPort, TmuxSessionInfo } from '../ports/tmux-port.js';
-import { sendMessage, type SendMessageDeps } from './send-message.js';
+import { sendFromBox, sendMessage, type SendMessageDeps } from './send-message.js';
 
 const session = (o: Partial<TmuxSessionInfo> & { name: string }): TmuxSessionInfo => ({
   startPath: '/w/proj',
@@ -221,5 +221,64 @@ describe('sendMessage', () => {
     const header = t.delivered[0]!.text.split('\n---\n')[0]!.split('\n');
     expect(header).toHaveLength(3);
     expect(header[1]).not.toMatch(/"x"/);
+  });
+
+  describe('boxes', () => {
+    const boxed = [
+      session({ name: 'perch-p', title: '✳ planner' }),
+      session({ name: 'perch-k', command: 'box', box: 'acme-1', parent: 'perch-p' }),
+      session({ name: 'perch-k2', command: 'box', box: 'acme-2', parent: 'perch-p' }),
+      session({ name: 'perch-b', command: 'bash' }),
+    ];
+
+    it("heads a boxed child's message to its parent from your BOXED CHILD, as a claude", async () => {
+      const t = setup({ sessions: boxed });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: 'done' })).toEqual({ result: 'delivered' });
+      const lines = t.delivered[0]!.text.split('\n');
+      expect(lines[0]).toBe('[Tarfa message — from your BOXED CHILD]');
+      expect(lines[1]).toContain('relation: boxed-child');
+      expect(lines[1]).toContain('(claude)');
+      expect(t.logged[0]).toMatchObject({ from: 'perch-k', to: 'perch-p', relation: 'boxed-child', outcome: 'delivered' });
+      expect(t.onSent).toHaveBeenCalledWith('perch-k');
+    });
+
+    it.each(['perch-k2', 'perch-b', 'perch-k'])('refuses a boxed workspace messaging %s', async (to) => {
+      const t = setup({ sessions: boxed });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to, body: 'hi' })).toEqual({
+        result: 'refused',
+        reason: 'a boxed workspace can only message its parent',
+      });
+      expect(t.delivered).toHaveLength(0);
+      expect(t.logged[0]).toMatchObject({ relation: 'boxed-child', outcome: 'refused' });
+    });
+
+    it('refuses a boxed workspace with no parent', async () => {
+      const t = setup({ sessions: [session({ name: 'perch-k', command: 'box', box: 'acme-1' }), session({ name: 'perch-p' })] });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: 'hi' })).toMatchObject({ result: 'refused' });
+    });
+
+    it('refuses a channel session that is unknown or not boxed', async () => {
+      const t = setup({ sessions: boxed });
+      for (const session of ['perch-p', 'perch-nope']) {
+        expect(await sendFromBox(t.deps, { session, to: 'perch-p', body: 'hi' })).toEqual({ result: 'refused', reason: 'not run from a Tarfa workspace' });
+      }
+    });
+
+    it('refuses an empty body', async () => {
+      const t = setup({ sessions: boxed });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: ' ' })).toEqual({ result: 'refused', reason: 'empty message' });
+    });
+
+    it('sends a host message to a boxed workspace as claude with its box in the target', async () => {
+      const t = setup({ sessions: boxed });
+      expect(await t.send('perch-k')).toEqual({ result: 'delivered' });
+      expect(t.delivered[0]!.target).toEqual({ id: 'perch-k', from: 'perch-p', cli: 'claude', command: 'box', box: 'acme-1' });
+      expect(t.delivered[0]!.text).toMatch(/from your ORCHESTRATOR/);
+    });
+
+    it('reports a failed box delivery', async () => {
+      const t = setup({ sessions: boxed, deliver: { ok: false, reason: 'box gone' } });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: 'hi' })).toEqual({ result: 'refused', reason: 'delivery failed: box gone' });
+    });
   });
 });

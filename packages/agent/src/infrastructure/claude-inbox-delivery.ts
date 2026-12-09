@@ -6,7 +6,24 @@ import type { DeliveryTarget, MessageDelivery } from '../ports/message-delivery-
 export const PINNED_PEER_PROTOCOL = 1;
 const TIMEOUT_MS = 5_000;
 // Claude refuses a frame over 1 MiB; stay clear of it.
-const MAX_FRAME_BYTES = 1_000_000;
+export const MAX_FRAME_BYTES = 1_000_000;
+
+// The user frame Claude's peer inbox takes.
+export function claudeInboxFrame(from: string, text: string): string {
+  const fromName = from.replace(/["<>]/g, '');
+  return JSON.stringify({
+    msgV: 1,
+    msg_id: randomUUID(),
+    type: 'user',
+    message: {
+      role: 'user',
+      // A closing tag inside the text would end the envelope early, and an opening one would
+      // let the rest pose as a second message from another sender: both are escaped.
+      content: `<cross-session-message from-name="${fromName}">\n${text.replace(/<(\/?cross-session-message)/gi, '&lt;$1')}\n</cross-session-message>`,
+    },
+    priority: 'next',
+  });
+}
 
 type Result = { ok: true } | { ok: false; reason: string };
 
@@ -30,19 +47,7 @@ export class ClaudeInboxDelivery implements MessageDelivery {
         reason: `Claude peer protocol ${inbox.peerProtocol} is not supported (expected ${PINNED_PEER_PROTOCOL})`,
       };
     }
-    const fromName = target.from.replace(/["<>]/g, '');
-    const frame = JSON.stringify({
-      msgV: 1,
-      msg_id: randomUUID(),
-      type: 'user',
-      message: {
-        role: 'user',
-        // A closing tag inside the text would end the envelope early, and an opening one would
-        // let the rest pose as a second message from another sender: both are escaped.
-        content: `<cross-session-message from-name="${fromName}">\n${text.replace(/<(\/?cross-session-message)/gi, '&lt;$1')}\n</cross-session-message>`,
-      },
-      priority: 'next',
-    });
+    const frame = claudeInboxFrame(target.from, text);
     const bytes = Buffer.byteLength(frame, 'utf8');
     if (bytes > MAX_FRAME_BYTES) return { ok: false, reason: `message too large for Claude (${bytes} bytes)` };
     const auth = inbox.token === undefined ? '' : `${JSON.stringify({ type: 'auth', token: inbox.token })}\n`;

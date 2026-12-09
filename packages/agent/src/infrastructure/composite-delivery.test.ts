@@ -33,4 +33,18 @@ describe('CompositeDelivery', () => {
       reason: 'socket closed',
     });
   });
+
+  it('sends a boxed recipient to the box delivery whatever its CLI', async () => {
+    const seen: string[] = [];
+    const claude: MessageDelivery = { deliver: async () => (seen.push('claude'), { ok: true }) };
+    const box: MessageDelivery = { deliver: async (t) => (seen.push(`box ${t.box}`), { ok: true }) };
+    const delivery = new CompositeDelivery({ claude }, box);
+    await delivery.deliver({ id: 'perch-a-1', from: 'perch-b-2', cli: 'claude', command: 'box', box: 'acme-1' }, 'hi');
+    expect(seen).toEqual(['box acme-1']);
+  });
+
+  it('refuses a boxed recipient when no box delivery is configured', async () => {
+    const delivery = new CompositeDelivery({ claude: { deliver: async () => ({ ok: true }) } });
+    expect(await delivery.deliver({ id: 'perch-a-1', from: 'perch-b-2', cli: 'claude', command: 'box', box: 'acme-1' }, 'hi')).toMatchObject({ ok: false });
+  });
 });

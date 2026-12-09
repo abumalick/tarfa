@@ -1,5 +1,5 @@
 export type AgentCli = 'claude' | 'codex' | 'pi';
-export type Relation = 'orchestrator' | 'child' | 'peer';
+export type Relation = 'orchestrator' | 'child' | 'peer' | 'boxed-child';
 
 type Linked = { id: string; parentId?: string };
 
@@ -41,6 +41,7 @@ const RELATION_LABEL: Record<Relation, string> = {
   orchestrator: 'your ORCHESTRATOR',
   child: 'your CHILD',
   peer: 'a PEER',
+  'boxed-child': 'your BOXED CHILD',
 };
 
 // Receivers take authority only from the message's first line; a body line that starts like a

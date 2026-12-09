@@ -56,6 +56,7 @@ describe('formatAgentMessage', () => {
     ['orchestrator', '[Tarfa message — from your ORCHESTRATOR]'],
     ['child', '[Tarfa message — from your CHILD]'],
     ['peer', '[Tarfa message — from a PEER]'],
+    ['boxed-child', '[Tarfa message — from your BOXED CHILD]'],
   ] as const)('says who it is from in the first line (%s)', (relation, line) => {
     const text = formatAgentMessage({ from, relation, machineId: 'dev', msgId: 'm', body: 'hi' });
     expect(text.split('\n')[0]).toBe(line);

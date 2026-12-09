@@ -6,6 +6,8 @@ export interface DeliveryTarget {
   from: string;
   cli: AgentCli;
   command: string;
+  // The box the recipient's Claude Code runs in, when it does.
+  box?: string;
   // The recipient's Codex app-server thread, when one is recorded.
   codexThread?: string;
 }
