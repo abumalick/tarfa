@@ -1,0 +1,27 @@
+// The rules of the box channel, in one place: the in-box script interpolates them and the host
+// validates a box's lines against the same values.
+
+// The hook payload keys the host reads (attention-decision, apply-hook-event's log entry and
+// LastReplies); everything else a hook carries (prompts, tool input and output, `cwd`, the
+// transcript path, `session_id`) stays in the box.
+export const BOX_HOOK_FIELDS = [
+  // Stop: running tasks decide whether the turn is over.
+  'background_tasks',
+  // Notification: `idle_prompt` is told apart from a permission prompt.
+  'notification_type',
+  // PreToolUse/PostToolUse: a subagent's call is told apart from the main loop's.
+  'agent_id',
+  // Tool events: SendMessage, AskUserQuestion and ExitPlanMode change the status.
+  'tool_name',
+  // SessionStart: whether a new conversation begins.
+  'source',
+  // StopFailure: what ended the turn, for the hook-event log.
+  'error',
+  // Stop and StopFailure: the phone's last reply.
+  'last_assistant_message',
+] as const;
+
+export const BOX_SEND_ID = /^[0-9a-f]{16}$/;
+// A workspace id: a tmux session name Tarfa made (`<folder slug>-<n>`).
+export const BOX_SEND_TO = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const MAX_BOX_SEND_BODY_BYTES = 16_384;

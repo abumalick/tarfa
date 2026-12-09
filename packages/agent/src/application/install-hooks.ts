@@ -1,4 +1,4 @@
-const HOOK_EVENTS = [
+export const HOOK_EVENTS = [
   'Stop',
   'Notification',
   'UserPromptSubmit',
