@@ -99,7 +99,8 @@ describe('box-attach-proxy', () => {
 
     await adapter.createSession({ name: 'perch-control', cwd: sandbox, command: await asker('control') });
     await until(async () => (await read(join(sandbox, 'control.reply'))) !== undefined);
-    expect(await read(join(sandbox, 'control.reply'))).toContain('52;c;Ym94');
+    // tmux before 3.5 answers without the selection (`52;;`).
+    expect(await read(join(sandbox, 'control.reply'))).toMatch(/52;c?;Ym94/);
     expect(await t(['show-buffer'])).toBe('box');
   }, 30_000);
 
