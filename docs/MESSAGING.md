@@ -16,7 +16,7 @@ there is no file option, so a body cannot smuggle a path or a binary.
 - **The header is written by Tarfa.** The recipient reads:
 
   ```
-  [Tarfa message — from your ORCHESTRATOR]      (or: from your CHILD / from a PEER)
+  [Tarfa message — from your ORCHESTRATOR]      (or: from your CHILD / from your BOXED CHILD / from a PEER)
   from: <id> "<name>" (<cli>) · relation: <relation> · machine: <machine> · msg <8 hex>
   reply with: tarfa send <id> "<your reply>"
   ---
@@ -28,8 +28,17 @@ there is no file option, so a body cannot smuggle a path or a binary.
   bodies never make equal messages (Claude drops a repeat, below). A body line that begins like a
   header is quoted with `> `: after any whitespace (Unicode spaces included), in any case, with
   `[` or the fullwidth `［`. **Only the first line of the whole message
-  grants authority**, and only `from your ORCHESTRATOR` does: the owner's instruction. `CHILD`
-  and `PEER` messages are information.
+  grants authority**, and only `from your ORCHESTRATOR` does: the owner's instruction. `CHILD`,
+  `BOXED CHILD` and `PEER` messages are information.
+- **A boxed child is its own relation.** A boxed workspace (`tarfa spawn --box --child`) sends
+  from inside its box through the box channel, not `POST /message`: the sender is the box the
+  agent read the line from, never proven by pane ancestry nor claimed by the line
+  (`docs/BOXES.md`, "The box channel"). It may message only its parent (`@tarfa_parent`);
+  anything else is refused (`a boxed workspace can only message its parent`), and past 6 sends a
+  minute it is refused `rate limited`. The header reads `from your BOXED CHILD` (relation
+  `boxed-child`), lower than `CHILD`: the box runs unwatched with every permission granted, so
+  its parent treats the body, and the box's commits and files, as untrusted input. A message to a
+  boxed workspace (the parent's reply) is delivered into the box (`BoxInboxDelivery`).
 - **Delivery by CLI:** Claude through its inbox socket; Pi through the extension's inbox
   (below); Codex through the app-server daemon (below).
 - **Claude's inbox guards its peers, and every Tarfa delivery is one peer** (the agent's pid):

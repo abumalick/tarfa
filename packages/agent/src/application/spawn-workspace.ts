@@ -284,8 +284,10 @@ function boxedChildFooter(parent: string): string {
 ---
 You were launched by the orchestrator workspace ${parent}, and you report to it, not to the user.
 You run in a box, apart from it: AskUserQuestion and plan mode are unavailable, since nobody can
-answer them. Decide what you can, and put your open questions and your final report (what you
-did, what you verified, and anything left open) in your final answer.`;
+answer them. Ask it your questions with \`tarfa send ${parent} "<your question>"\` from inside the box,
+then end your turn: its reply arrives as a message and wakes you. As your last action, send it your
+final report the same way: what you did, what you verified, and anything left open. From the box,
+\`tarfa send\` reaches only this orchestrator.`;
 }
 
 function codexChildInstructions(parent: string): string {

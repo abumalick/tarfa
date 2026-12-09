@@ -35,8 +35,9 @@ the phone's "Run in a box" switch (`create` with `box: true`, an empty brief). B
 `tarfa spawn --box` does the start in the CLI's own process, so the pane runs that CLI's attach
 proxy: run the `tarfa` whose box code you mean (a worktree's `packages/agent/dist/cli.js` to try
 a branch, since the `tarfa` on PATH is the installed release). A boxed child (`--child`) gets a
-footer of its own: it cannot `tarfa send` from the box, so it puts its questions and report in
-its final answer, which the orchestrator reads with `tarfa peek`.
+footer of its own: AskUserQuestion and plan mode are out, and it sends its questions and final
+report to its parent with `tarfa send <parent id> "<message>"` from inside the box (the box
+channel, below).
 
 ## The re-attach loop
 
@@ -67,13 +68,59 @@ Details and wordings in `docs/WORKSPACES.md`; the rules:
 - **At startup** each box no session or parked record names is logged `orphan-box <name>` in
   the agent's log, never removed.
 
-## Status stays idle until the box channel
+## The box channel
 
-A box has no host hooks, and the agent drops a boxed pane's OSC 7501 record (below), so nothing
-reports a boxed workspace's status: it stays `idle`, and `tarfa wait` has nothing to wait for.
-Watch it with `tarfa peek`, or read its files with `pnpm box exec <id> -- …`. `tarfa send`
-cannot reach into a box either, nor a box out. Both come with the box channel (status from the
-box, messages both ways), the next project.
+A boxed workspace reports its status and sends its messages over one channel per box, which the
+agent pulls from the host. `BoxChannels` (`application/box-channels.ts`) keeps one reader per
+listed boxed session, reconciled on every poll tick, outside the tick's deadline.
+
+- **Transport.** Each reader first installs `channel.cjs` (`infrastructure/box-channel-script.ts`)
+  from the host into `~/.tarfa-box/`: the helper ships with the agent, never in the image, which
+  is built from the repo while the agent comes from npm. Its install registers Claude's hooks in
+  the box's `~/.claude/settings.json`, writes a `tarfa` shim to `~/.local/bin` and sets
+  `crossSessionInbound` (below). In the box, a hook appends a `hook` line to
+  `~/.tarfa-box/events.jsonl`, and `tarfa send` appends a `send` line, then waits up to 20 s for
+  the host's answer in `~/.tarfa-box/replies/<id>.json`. The host runs one long-lived
+  `ssh … docker exec -i -u agent box-<id> node …/channel.cjs read <offset|end>`, whose first line
+  gives the byte offset it starts from; an ended stream is read again after 5 s.
+- **Identity is the container.** The box and its workspace are the ones the host exec'd into.
+  Nothing a line carries names or picks either: a field naming another workspace is ignored.
+- **What a hook line carries.** Only the fields the status rules read (`BOX_HOOK_FIELDS` in
+  `application/box-channel-rules.ts`) leave the box, and the host keeps only those again. An
+  event outside `HOOK_EVENTS` is dropped. The box's `session_id`, `transcript_path` and `cwd`
+  stay in it; the host never opens a path a box names. Box hook events go through the same
+  `applyHook` as `POST /hooks`, as Claude Code's (no `agent`).
+- **Caps.** A line is at most 64 KiB; a longer one is discarded through its next newline, and
+  the cap applies before buffering. A send body is at most 16 KiB, its id 16 hex characters, its
+  recipient shaped like a workspace id. All the box returns is untrusted: text from it that
+  reaches a log, a reply, the phone or a message is capped and passed through `printable`.
+- **Rate limits, per box:** 20 hook events a second (the rest dropped) and 6 sends a minute (the
+  rest refused, `rate limited`). The reader logs at most a line every 10 s per box, and keeps at
+  most four refusals waiting for their reply.
+- **Parent only.** `sendFromBox` (`application/send-message.ts`) delivers only to the box's own
+  parent (`@tarfa_parent`); anything else is refused (`a boxed workspace can only message its
+  parent`). The header reads `[Tarfa message — from your BOXED CHILD]` (relation `boxed-child`),
+  information that carries no authority: the orchestrator treats it, and the box's commits and
+  files, as untrusted input. A delivered send sets the child's `messagedLast` mark, as `POST
+  /message` does.
+- **Messages into a box.** A message to a boxed workspace goes through `BoxInboxDelivery`:
+  `channel.cjs deliver` takes the Claude inbox frame on stdin and writes it to the box Claude's
+  socket, reading its session registry and token inside the box.
+- **`"crossSessionInbound": "accept"`** is set in the box's `~/.claude/settings.json`. The box's
+  Claude runs with `--dangerously-skip-permissions`, and without it every peer message is held
+  behind a prompt nobody answers. It is safe in a box: only the box and the host can write to
+  its socket.
+- **One reader per box.** dockerd keeps a dead exec's pipe open, so a host reader that went
+  (an ssh drop, an agent restart) would leave its in-box `tail` running. `channel.cjs read` kills
+  every earlier reader it finds through `/proc` (never by a recorded pid, which a container
+  restart can hand to Claude or tmux), and exits when its stdin closes or its parent changes.
+- **Offsets.** How far each box's log was read is kept in `~/.tarfa/box-channel.json`, saved at
+  most once a second, so an agent restart resumes where it was; a box with no offset is read from
+  its end. A send's offset is saved past it before it is delivered, so a restart never delivers
+  it twice. A box no listed session names any more has its offset forgotten.
+- **Still off for boxes:** a boxed pane's OSC 7501 (below); every other host route (`tarfa stage`,
+  `close`, `unpark`, `spawn`, `/open`); messages to anything but the parent; and any CLI but
+  Claude Code.
 
 ## Box output is untrusted, on the host and on the phone
 
@@ -180,4 +227,5 @@ and again after every base image build. What a working recipe taught:
   <project> --forget` drops it. A kept box (dirty, or an error) and an orphan box stay until `pnpm box fetch <id>
   --repo <project>` and `pnpm box rm <id>` (then `pnpm box fetch <id> --repo <project>
   --forget`).
-- **Attention.** A boxed workspace stays `idle` (above): look at it.
+- **Attention past the hooks.** A boxed pane's OSC 7501 is never read (above), so an Esc
+  interrupt, which fires no hook, leaves a boxed workspace `working`: look at it.

@@ -43,7 +43,8 @@ import { ViewerRegistry } from './viewer-registry';
 import { applyHookEvent, markSent, markStaged, clearStaged } from '../application/apply-hook-event';
 import { LastReplies } from '../application/last-replies';
 import { sessionOfCodexThread } from '../application/agent-message';
-import { sendMessage } from '../application/send-message';
+import { sendFromBox, sendMessage, type SendMessageDeps } from '../application/send-message';
+import type { BoxChannels, BoxChannelsDeps } from '../application/box-channels';
 import { setStageFromCli } from '../application/set-stage';
 import type { StageConfigPort } from '../ports/stage-config-port';
 import type { ProjectIdentityPort } from '../ports/project-identity-port';
@@ -93,6 +94,9 @@ export interface WsServerDeps {
   projectIdentity?: ProjectIdentityPort;
   // Advertised to phones (`boxes`) only when the box VM was up when the server started.
   boxes?: BoxBackend;
+  // Builds the readers of each boxed workspace's box channel (its hooks and `tarfa send`), handed
+  // the server's own hook and send paths. Without it a boxed workspace reports nothing.
+  boxChannels?: (handlers: Pick<BoxChannelsDeps, 'onHook' | 'onSend'>) => Pick<BoxChannels, 'reconcile' | 'stop'>;
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
@@ -146,6 +150,9 @@ export class WsServer {
   private tickRunning = false;
   private statsPoll: ReturnType<typeof setInterval> | null = null;
   private boxesAvailable = false;
+  private channels: Pick<BoxChannels, 'reconcile' | 'stop'> | undefined;
+  private channelRounds = 0;
+  private channelRoundApplied = 0;
   private readonly lastWorkspaces = new Map<string, Workspace>();
   // Workspaces an explicit close has forgotten while tmux may still list them (the kill is async),
   // with when the mark lapses: pollTitles must not take them back meanwhile. Dropped once tmux no
@@ -289,6 +296,16 @@ export class WsServer {
     this.boxesAvailable = (await this.deps.boxes?.available()) ?? false;
     this.deps.status.onChange((workspaceId) => {
       void this.broadcastWorkspace(workspaceId);
+    });
+    // Claude's own hooks call tarfa-hook.sh with no agent argument, so a box's hooks carry none either.
+    this.channels = this.deps.boxChannels?.({
+      onHook: (session, event, claude) => this.applyHook(session, event, claude, undefined),
+      onSend: async (session, req) => {
+        if (!this.deps.messaging) return 'refused: messaging is off on this agent';
+        const { delivery, log } = this.deps.messaging;
+        const sent = await sendFromBox({ ...this.messagingDeps(), delivery, log }, { session, ...req });
+        return sent.result === 'delivered' ? 'delivered' : `refused: ${sent.reason}`;
+      },
     });
     this.titlePoll = setInterval(() => void this.pollTick(), this.deps.titlePollMs ?? DEFAULT_TITLE_POLL_MS);
     this.titlePoll.unref?.();
@@ -655,20 +672,7 @@ export class WsServer {
     try {
       const { ancestry, delivery, log } = this.deps.messaging!;
       const result = await sendMessage(
-        {
-          tmux: this.deps.tmux,
-          parked: this.deps.parked,
-          ancestry,
-          delivery,
-          log,
-          machineId: this.deps.config.machineId,
-          sessionPrefix: this.deps.config.sessionPrefix,
-          now: () => this.deps.clock.now(),
-          onSent: (senderId) => {
-            markSent({ sentDuringTool: this.sentDuringTool, messagedLast: this.messagedLast }, senderId);
-            void this.broadcastWorkspace(senderId).catch(() => undefined);
-          },
-        },
+        { ...this.messagingDeps(), ancestry, delivery, log },
         { pane, pid: pid as number, to, body: text, ...(codexThread !== undefined ? { codexThread } : {}) },
       );
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
@@ -677,12 +681,28 @@ export class WsServer {
     }
   }
 
+  private messagingDeps(): Omit<SendMessageDeps, 'ancestry' | 'delivery' | 'log'> {
+    return {
+      tmux: this.deps.tmux,
+      parked: this.deps.parked,
+      machineId: this.deps.config.machineId,
+      sessionPrefix: this.deps.config.sessionPrefix,
+      now: () => this.deps.clock.now(),
+      onSent: (senderId) => {
+        markSent({ sentDuringTool: this.sentDuringTool, messagedLast: this.messagedLast }, senderId);
+        void this.broadcastWorkspace(senderId).catch(() => undefined);
+      },
+    };
+  }
+
   // A tick slower than the interval skips the next one rather than running beside it: a tick
   // that read tmux before a session went and finished after a newer one saw it gone would take
   // the workspace back, and it would be pushed closed and logged `exited` twice.
   private async pollTick(): Promise<void> {
     if (this.tickRunning) return;
     this.tickRunning = true;
+    // Outside the deadline race: a reader's start awaits the box VM, which must not hold the tick.
+    void this.reconcileBoxChannels();
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -707,6 +727,22 @@ export class WsServer {
       this.tickRunning = false;
     }
     this.deps.onPollTick?.();
+  }
+
+  // A failed listing skips the round: reconciling an empty list would stop every reader and
+  // forget its offset. Rounds are not awaited, so a listing older than one already applied is
+  // dropped rather than undoing it.
+  private async reconcileBoxChannels(): Promise<void> {
+    if (!this.channels) return;
+    const round = ++this.channelRounds;
+    try {
+      const sessions = await this.deps.tmux.listSessions(this.deps.config.sessionPrefix);
+      if (round < this.channelRoundApplied) return;
+      this.channelRoundApplied = round;
+      await this.channels?.reconcile(sessions);
+    } catch {
+      // Best-effort, like the tick.
+    }
   }
 
   // The second status source beside the hooks, from a tmux patched to keep each pane's OSC 7501
@@ -901,6 +937,8 @@ export class WsServer {
   }
 
   stop(): Promise<void> {
+    this.channels?.stop();
+    this.channels = undefined;
     if (this.titlePoll) {
       clearInterval(this.titlePoll);
       this.titlePoll = null;

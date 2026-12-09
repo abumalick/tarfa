@@ -39,8 +39,16 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   background subagent asking) must stand, or the prompt waits behind "working". A titled `tarfa spawn` locks the pane title
   with `allow-set-title off` (3.5+) rather than `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, which also
   silences Claude's OSC 7501; the env switch remains on an older tmux. A boxed pane's record is
-  never read: a box's status report is untrusted (docs/BOXES.md). The agent's tests never
+  never read: a box's status report is untrusted (docs/BOXES.md), and a boxed workspace's status
+  comes from its hooks alone (next item). The agent's tests never
   need the patched binary: `tmux-adapter.osc.test.ts` runs only with `TARFA_TMUX_OSC` set.
+- **A box's hooks come over its box channel, not `POST /hooks`.** A box has no `tarfa-hook.sh`
+  and cannot reach the hooks port: its Claude's hooks append to the box's event log, which the
+  agent reads (`docs/BOXES.md`, "The box channel") and hands to the same `applyHook`, with no
+  `agent`, as Claude Code's own hooks. The workspace is the one whose box the line came from;
+  only the payload fields the rules read cross, and events outside `HOOK_EVENTS`, or past 20 a
+  second per box, are dropped. With the OSC 7501 record ignored, an Esc interrupt
+  leaves a boxed workspace `working`.
 - **Every hook event is logged with the rule that decided it.** `applyHookEvent` appends one
   JSON line per event to a gitignored `~/.tarfa/hook-events.jsonl` (`FileHookEventLog`, moved to
   `.1` past 50 MB): workspace, event, session id, tool, notification type, source, whether a

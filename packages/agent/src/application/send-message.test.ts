@@ -254,7 +254,7 @@ describe('sendMessage', () => {
 
     it('refuses a boxed workspace with no parent', async () => {
       const t = setup({ sessions: [session({ name: 'perch-k', command: 'box', box: 'acme-1' }), session({ name: 'perch-p' })] });
-      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: 'hi' })).toMatchObject({ result: 'refused' });
+      expect(await sendFromBox(t.deps, { session: 'perch-k', to: 'perch-p', body: 'hi' })).toEqual({ result: 'refused', reason: 'a boxed workspace can only message its parent' });
     });
 
     it('refuses a channel session that is unknown or not boxed', async () => {

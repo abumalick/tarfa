@@ -23,6 +23,9 @@ import { FileHookEventLog } from './infrastructure/file-hook-event-log';
 import { FileMessageLog } from './infrastructure/file-message-log';
 import { ProcAncestry } from './infrastructure/proc-ancestry';
 import { CompositeDelivery } from './infrastructure/composite-delivery';
+import { BoxInboxDelivery } from './infrastructure/box-inbox-delivery';
+import { FileBoxChannelOffsets } from './infrastructure/file-box-channel-offsets';
+import { BoxChannels } from './application/box-channels';
 import { ClaudeInboxDelivery } from './infrastructure/claude-inbox-delivery';
 import { PiInboxDelivery } from './infrastructure/pi-inbox-delivery';
 import { CodexAppServer } from './infrastructure/codex-app-server';
@@ -144,15 +147,30 @@ export async function main(): Promise<void> {
     hookEventLog: new FileHookEventLog(config.hookEventLogPath),
     messaging: {
       ancestry: new ProcAncestry(),
-      delivery: new CompositeDelivery({
-        claude: new ClaudeInboxDelivery(claudeSessions, async (id) => (await tmux.firstPaneId?.(id)) ?? null),
-        pi: new PiInboxDelivery(config.inboxDir),
-        codex: new CodexDelivery(new CodexAppServer({ codexHome })),
-      }),
+      delivery: new CompositeDelivery(
+        {
+          claude: new ClaudeInboxDelivery(claudeSessions, async (id) => (await tmux.firstPaneId?.(id)) ?? null),
+          pi: new PiInboxDelivery(config.inboxDir),
+          codex: new CodexDelivery(new CodexAppServer({ codexHome })),
+        },
+        boxes ? new BoxInboxDelivery(boxes) : undefined,
+      ),
       log: new FileMessageLog(config.messageLogPath),
     },
     stageConfig: { stagesFor: async () => [...DEFAULT_STAGES] },
-    ...(boxes ? { boxes } : {}),
+    ...(boxes
+      ? {
+          boxes,
+          boxChannels: (handlers) =>
+            new BoxChannels({
+              boxes,
+              offsets: new FileBoxChannelOffsets(config.boxChannelOffsetsPath),
+              now: () => Date.now(),
+              log: (line) => process.stdout.write(`${line}\n`),
+              ...handlers,
+            }),
+        }
+      : {}),
     projectIdentity: new FileProjectIdentity(config.defaultPath ?? homedir(), (file, problem) => process.stderr.write(`tarfa agent: ignoring ${file}: ${problem}\n`)),
     workspaceLog,
     parked,

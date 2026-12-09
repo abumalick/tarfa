@@ -55,6 +55,7 @@ import { FilePairingStore } from '../infrastructure/file-pairing-store';
 import { addPairing } from '../application/pairing';
 import { revokeDevice, standingOf } from '../application/device-roster';
 import type { BoxBackend } from '../ports/box-backend-port';
+import { BoxChannels } from '../application/box-channels';
 
 // Plays the phone: a Noise session against the agent's public key, IK with a device key.
 // A phone with a device key (a fresh, unknown one unless given).
@@ -3211,5 +3212,133 @@ describe('WsServer POST /message', () => {
     expect((await post('/message', { ...send, body: undefined })).status).toBe(400);
     expect((await post('/message', 'not json at all')).status).toBe(400);
     expect(delivered).toEqual([]);
+  });
+});
+
+describe('WsServer box channels (real tmux)', () => {
+  const offsets = { get: async () => undefined, set: async () => undefined, delete: async () => undefined };
+
+  // A box backend whose channel streams the test writes into, as a box's events.jsonl would.
+  function channelBoxes() {
+    const emitters = new Map<string, (text: string) => void>();
+    const replies: Array<{ box: string; id: string; result: string }> = [];
+    const boxes: BoxBackend = {
+      ...fakeBoxes(true),
+      readChannel: vi.fn((box: string) => {
+        let onData: ((chunk: Buffer) => void) | undefined;
+        emitters.set(box, (text) => onData?.(Buffer.from(text)));
+        return { onData: (cb: (chunk: Buffer) => void) => void (onData = cb), onEnd: () => undefined, stop: () => undefined };
+      }),
+      replyInto: async (box: string, id: string, result: string) => void replies.push({ box, id, result }),
+    };
+    const line = (o: unknown) => `${JSON.stringify(o)}\n`;
+    const opened = async (box: string) => {
+      await vi.waitFor(() => expect(emitters.has(box)).toBe(true), LOADED_WAIT);
+      const emit = emitters.get(box)!;
+      emit(line({ k: 'start', offset: 0 }));
+      return (o: unknown) => emit(line(o));
+    };
+    return { boxes, replies, opened };
+  }
+
+  async function boxedSession(name: string, box: string, parent?: string) {
+    sessions.push(name);
+    await exec('tmux', ['new-session', '-d', '-s', name, '-c', tmpdir(), 'sleep 30']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'box']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_box', box]);
+    if (parent) await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_parent', parent]);
+  }
+
+  async function plainSession(name: string) {
+    sessions.push(name);
+    await exec('tmux', ['new-session', '-d', '-s', name, '-c', tmpdir(), 'sleep 30']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'claude']);
+  }
+
+  async function channelServer(t: ReturnType<typeof channelBoxes>, extra: Partial<ConstructorParameters<typeof WsServer>[0]> = {}) {
+    const home = await mkdtemp(join(tmpdir(), 'tarfa-box-channel-'));
+    dirs.push(home);
+    const status = new InMemoryStatusStore();
+    server = new WsServer({
+      ...makeServerDeps(testConfig(home), noClientLog),
+      status,
+      boxes: t.boxes,
+      boxChannels: (handlers) => new BoxChannels({ boxes: t.boxes, offsets, now: () => Date.now(), log: () => undefined, ...handlers }),
+      titlePollMs: 50,
+      ...extra,
+    });
+    await server.start();
+    const port = server.address().port;
+    const postHook = (body: unknown) =>
+      fetch(`http://127.0.0.1:${port}/hooks`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${HOOK_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    return { status, postHook };
+  }
+
+  it("a Stop line from a boxed workspace's channel sets its status like the hooks route", async () => {
+    const t = channelBoxes();
+    const boxed = `perch-${process.pid}-chanbox`;
+    const plain = `perch-${process.pid}-chanplain`;
+    await boxedSession(boxed, 'acme-1');
+    await plainSession(plain);
+    const { status, postHook } = await channelServer(t);
+    const emit = await t.opened('acme-1');
+
+    expect((await postHook({ sessionName: plain, event: 'UserPromptSubmit', claude: {} })).status).toBe(204);
+    emit({ k: 'hook', event: 'UserPromptSubmit', claude: {} });
+    await vi.waitFor(() => expect(status.get(boxed)).toBe(status.get(plain)), LOADED_WAIT);
+    const working = status.get(plain);
+
+    expect((await postHook({ sessionName: plain, event: 'Stop', claude: { last_assistant_message: 'Done.' } })).status).toBe(204);
+    emit({ k: 'hook', event: 'Stop', claude: { last_assistant_message: 'Done.' } });
+    expect(status.get(plain)).not.toBe(working);
+    await vi.waitFor(() => expect(status.get(boxed)).toBe(status.get(plain)), LOADED_WAIT);
+  });
+
+  it('a send line from a boxed child reaches its parent through the delivery', async () => {
+    const t = channelBoxes();
+    const parent = `perch-${process.pid}-chanparent`;
+    const child = `perch-${process.pid}-chanchild`;
+    await plainSession(parent);
+    await boxedSession(child, 'acme-1', parent);
+    const delivered: Array<{ id: string; text: string }> = [];
+    const logged: MessageLogEntry[] = [];
+    await channelServer(t, {
+      messaging: {
+        ancestry: { isAncestor: async () => false },
+        delivery: {
+          deliver: async (target, text) => {
+            delivered.push({ id: target.id, text });
+            return { ok: true };
+          },
+        },
+        log: { append: async (e) => void logged.push(e) },
+      },
+    });
+    const emit = await t.opened('acme-1');
+
+    emit({ k: 'send', id: '0123456789abcdef', to: parent, body: 'report: all green' });
+    await vi.waitFor(() => expect(t.replies).toEqual([{ box: 'acme-1', id: '0123456789abcdef', result: 'delivered' }]), LOADED_WAIT);
+    expect(delivered.map((d) => d.id)).toEqual([parent]);
+    expect(delivered[0]!.text.split('\n')[0]).toBe('[Tarfa message — from your BOXED CHILD]');
+    expect(delivered[0]!.text).toContain('report: all green');
+    expect(logged).toMatchObject([{ from: child, to: parent, relation: 'boxed-child', outcome: 'delivered' }]);
+  });
+
+  it("a line naming another workspace in its payload still lands on the box's own workspace", async () => {
+    const t = channelBoxes();
+    const boxed = `perch-${process.pid}-chanown`;
+    const other = `perch-${process.pid}-chanother`;
+    await boxedSession(boxed, 'acme-1');
+    await plainSession(other);
+    const { status } = await channelServer(t);
+    const emit = await t.opened('acme-1');
+
+    emit({ k: 'hook', event: 'UserPromptSubmit', sessionName: other, session: other, claude: { session_id: other } });
+    await vi.waitFor(() => expect(status.get(boxed)).toBe('working'), LOADED_WAIT);
+    expect(status.get(other)).toBeUndefined();
   });
 });

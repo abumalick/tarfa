@@ -437,14 +437,16 @@ describe('spawnWorkspace', () => {
       expect(order).toEqual(['lock?', 'start']);
     });
 
-    it('gives a child one footer: no tarfa send, no questions, everything in its final answer, and no settings file', async () => {
+    it('gives a child one footer: questions and the final report go to its parent with tarfa send, and no settings file', async () => {
       const { deps, tmux, boxes, files } = makeDeps();
       await spawnWorkspace(deps, { projectPath: '/w/proj', brief: 'b', parent, box });
       const brief = boxes.start.mock.calls[0]![2].brief;
       expect(brief).toContain('You were launched by the orchestrator workspace perch-p00001');
       expect(brief).toContain('AskUserQuestion');
-      expect(brief).toMatch(/final answer/);
-      expect(brief).not.toContain('tarfa send');
+      expect(brief).toContain('tarfa send perch-p00001 "');
+      expect(brief).toContain('final report');
+      expect(brief).not.toContain('final answer');
+      expect(brief).not.toContain('A permission prompt is the exception');
       expect(brief.match(/---/g)).toHaveLength(1);
       expect(created(tmux).parent).toBe('perch-p00001');
       expect(created(tmux).command).not.toContain('--settings');
