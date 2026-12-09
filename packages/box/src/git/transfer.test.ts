@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shq, type BoxExec } from '../box/boxes';
 import { NodeShell } from '../infrastructure/node-shell';
 import { OutputLimitError, type Shell } from '../ports/shell';
-import { BOX_CONTROL, fetchOut, forgetBase, NoNewCommitsError, parseExtra, pushIn } from './transfer';
+import { BOX_CONTROL, fetchOut, forgetBase, NoNewCommitsError, parseExtra, pushIn, replaceControls } from './transfer';
 
 const hostShell = new NodeShell();
 
@@ -462,5 +462,18 @@ describe('fetchOut', () => {
 
   it('refuses a box that was never pushed', async () => {
     await expect(fetchOut(hostShell, localBox(work), host, 'feat-1')).rejects.toThrow('no base recorded');
+  });
+});
+
+describe('replaceControls', () => {
+  it('replaces C0 and C1 controls but keeps newlines and tabs, untrimmed and uncut', () => {
+    const long = 'x'.repeat(3000);
+    expect(replaceControls(` a\u001b]52;c;Ym94\u0007b\u009bc\nd\te ${long}`)).toBe(` a?]52;c;Ym94?b?c\nd\te ${long}`);
+  });
+
+  it('keeps line separators and bidi marks unless asked to replace them', () => {
+    const s = 'a b c‪d‮e⁦f⁩g';
+    expect(replaceControls(s)).toBe(s);
+    expect(replaceControls(s, { layout: true })).toBe('a?b?c?d?e?f?g');
   });
 });

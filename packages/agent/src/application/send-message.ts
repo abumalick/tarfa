@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { replaceControls } from '@tarfa/box/transfer';
 import type { MessageDelivery } from '../ports/message-delivery-port.js';
 import type { MessageLog } from '../ports/message-log-port.js';
 import type { ParkedStorePort } from '../ports/parked-store-port.js';
@@ -22,6 +23,7 @@ export type SendRefusal =
   | 'cannot message yourself'
   | `no workspace ${string} on this machine`
   | `${string} is parked; run tarfa unpark ${string} first`
+  | `${string} is parked; it gets messages again once it is reopened`
   | `${string} runs no claude, codex or pi`
   | `${string} was started with --no-daemon`
   | `delivery failed: ${string}`;
@@ -53,25 +55,31 @@ export async function sendMessage(
   // the sender in place of the pane and pid. Any process of this user could claim one (accepted).
   req: { pane: string; pid: number; to: string; body: string; codexThread?: string },
 ): Promise<SendResult> {
-  return dispatch(deps, req, () => resolveCaller(deps, req), (sender) =>
-    req.to === sender.name ? 'cannot message yourself' : null,
+  return dispatch(
+    deps,
+    req,
+    () => resolveCaller(deps, req),
+    (sender) => (req.to === sender.name ? 'cannot message yourself' : null),
+    (to) => `${to} is parked; run tarfa unpark ${to} first`,
   );
 }
 
 // A boxed workspace's send. The sender is the session whose box channel carried the line, never
-// one the line names; it may message its parent only, with no authority over it.
+// one the line names; it may message its parent only, with no authority over it. The body comes
+// from the box, so no control or layout character of it reaches the parent's terminal.
 export async function sendFromBox(
   deps: Omit<SendMessageDeps, 'ancestry'>,
-  req: { session: string; to: string; body: string },
+  req: { session: string; box: string; to: string; body: string },
 ): Promise<SendResult> {
   return dispatch(
     deps,
-    req,
+    { to: req.to, body: replaceControls(req.body, { layout: true }) },
     async () => {
       const sender = (await deps.tmux.listSessions(deps.sessionPrefix)).find((s) => s.name === req.session);
-      return sender?.box ? sender : null;
+      return sender?.box !== undefined && sender.box === req.box ? sender : null;
     },
     (sender) => (sender.parent !== undefined && req.to === sender.parent ? null : 'a boxed workspace can only message its parent'),
+    (to) => `${to} is parked; it gets messages again once it is reopened`,
     'boxed-child',
   );
 }
@@ -84,6 +92,7 @@ async function dispatch(
   req: { to: string; body: string },
   resolveSender: () => Promise<TmuxSessionInfo | null>,
   refusalFor: (sender: TmuxSessionInfo) => SendRefusal | null,
+  parkedRefusal: (to: string) => SendRefusal,
   fixedRelation?: Relation,
 ): Promise<SendResult> {
   const bytes = Buffer.byteLength(req.body, 'utf8');
@@ -124,7 +133,7 @@ async function dispatch(
   const sessions = await deps.tmux.listSessions(deps.sessionPrefix);
   const recipient = sessions.find((s) => s.name === req.to);
   if (!recipient) {
-    if (await deps.parked.get(req.to)) return refuse(`${req.to} is parked; run tarfa unpark ${req.to} first`);
+    if (await deps.parked.get(req.to)) return refuse(parkedRefusal(req.to));
     return refuse(`no workspace ${req.to} on this machine`);
   }
 

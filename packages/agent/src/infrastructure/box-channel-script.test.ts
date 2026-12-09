@@ -3,11 +3,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:net';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOX_CHANNEL_SCRIPT } from './box-channel-script';
-import { BOX_HOOK_FIELDS } from '../application/box-channel-rules';
+import { BOX_HOOK_FIELDS, BOX_SEND_WAIT_MS } from '../application/box-channel-rules';
+import { SEND_TIMEOUT_MS } from '../application/box-channels';
 import { HOOK_EVENTS } from '../application/install-hooks';
 import { attentionDecision } from '../application/attention-decision';
 
@@ -57,6 +58,18 @@ function run(args: string[], input = '', extraEnv: Record<string, string> = {}) 
   const child = start(args, extraEnv);
   child.stdin!.end(input);
   return finish(child);
+}
+
+function staleAndFreshReplies() {
+  const replies = join(home, '.tarfa-box', 'replies');
+  mkdirSync(replies, { recursive: true });
+  const old = join(replies, '0000000000000001.json');
+  const fresh = join(replies, '0000000000000002.json');
+  writeFileSync(old, '{"result":"delivered"}');
+  writeFileSync(fresh, '{"result":"delivered"}');
+  const elevenMinutesAgo = (Date.now() - 11 * 60_000) / 1000;
+  utimesSync(old, elevenMinutesAgo, elevenMinutesAgo);
+  return { old, fresh };
 }
 
 const eventsFile = () => join(home, '.tarfa-box', 'events.jsonl');
@@ -148,6 +161,16 @@ describe('install', () => {
     const res = await run(['install'], BOX_CHANNEL_SCRIPT);
     expect(res.code).toBe(1);
     expect(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')).toBe('{ nope');
+    // On stderr, which the host quotes in its error.
+    expect(res.stdout).toBe('');
+    expect(res.stderr).toMatch(/^refused: .*settings\.json is not valid JSON\n$/);
+  });
+
+  it('sweeps replies older than 10 minutes and keeps fresh ones', async () => {
+    const { old, fresh } = staleAndFreshReplies();
+    expect((await run(['install'], BOX_CHANNEL_SCRIPT)).code).toBe(0);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
   });
 });
 
@@ -241,13 +264,19 @@ describe('send', () => {
     expect(res.stderr).toBe('');
     const inst = await run(['install'], BOX_CHANNEL_SCRIPT, { HOME: file });
     expect(inst.code).toBe(1);
-    expect(inst.stdout).toMatch(/^install failed: .+\n$/);
+    expect(inst.stdout).toBe('');
+    expect(inst.stderr).toMatch(/^install failed: .+\n$/);
   });
 
-  it('gives up after the wait', async () => {
+  it('gives up after the wait without claiming the message was lost', async () => {
     const res = await run(['send', 'parent-1', 'hi'], '', { TARFA_BOX_SEND_WAIT_MS: '300' });
     expect(res.code).toBe(1);
-    expect(res.stdout.trim()).toBe('no answer from the host');
+    expect(res.stdout.trim()).toBe('not confirmed yet; it may still be delivered — do not resend');
+  });
+
+  it("waits longer than the host's delivery deadline plus a reconnect", () => {
+    expect(BOX_SEND_WAIT_MS).toBeGreaterThanOrEqual(SEND_TIMEOUT_MS + 5000);
+    expect(BOX_CHANNEL_SCRIPT).toContain(String(BOX_SEND_WAIT_MS));
   });
 
   it('refuses an over-long body without appending', async () => {
@@ -370,6 +399,18 @@ describe.skipIf(process.platform !== 'linux')('read', () => {
     writeFileSync(eventsFile(), 'abc\nnext\n');
     await until(() => chunks.join('').includes('next'));
     expect(chunks.join('')).toBe('next\n');
+  });
+
+  it('sweeps replies older than 10 minutes when it starts', async () => {
+    const { old, fresh } = staleAndFreshReplies();
+    await startReader('end');
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+  });
+
+  it('starts when there is no replies directory', async () => {
+    const { first } = await startReader('end');
+    expect(JSON.parse(first)).toEqual({ k: 'start', offset: 0 });
   });
 
   it('replays from a given offset', async () => {

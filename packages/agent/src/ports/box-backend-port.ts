@@ -20,6 +20,9 @@ export interface BoxCollectResult {
 export interface BoxChannelStream {
   onData(cb: (chunk: Buffer) => void): void;
   onEnd(cb: () => void): void;
+  /** No data until `resume`: the box's writes wait in the pipe. */
+  pause(): void;
+  resume(): void;
   stop(): void;
 }
 

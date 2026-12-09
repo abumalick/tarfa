@@ -441,6 +441,14 @@ describe('TarfaBoxBackend channel', () => {
     await expect(backend(shell).installChannel('feat-1')).rejects.toThrow(/installing the box channel failed \(exit 1\): no node/);
   });
 
+  it("installChannel's error carries the box's reason, made printable and capped", async () => {
+    const shell = new FakeShell(() => ({ code: 1, stderr: `refused: \u001b[31msettings.json is not valid JSON${'x'.repeat(5000)}\n` }));
+    const error = (await backend(shell).installChannel('feat-1').catch((e: unknown) => e)) as Error;
+    expect(error.message).toContain('refused: ?[31msettings.json is not valid JSON');
+    expect(error.message).not.toContain('\u001b');
+    expect(error.message.length).toBeLessThan(400);
+  });
+
   it("deliverInto reads the box's JSON answer", async () => {
     const shell = new FakeShell(() => ({ stdout: Buffer.from('{"ok":true}\n') }));
     expect(await backend(shell).deliverInto('feat-1', '{"k":"x"}\n')).toEqual({ ok: true });
@@ -516,7 +524,7 @@ describe('TarfaBoxBackend channel', () => {
 
   describe('readChannel', () => {
     function fakeSpawn() {
-      const stdout = new EventEmitter();
+      const stdout = Object.assign(new EventEmitter(), { pause: vi.fn(), resume: vi.fn(), destroy: vi.fn() });
       const proc = Object.assign(new EventEmitter(), {
         stdout,
         stdin: Object.assign(new EventEmitter(), { end: vi.fn() }),
@@ -556,6 +564,18 @@ describe('TarfaBoxBackend channel', () => {
       s.stop();
       expect(proc.stdin.end).toHaveBeenCalled();
       expect(proc.kill).toHaveBeenCalled();
+    });
+
+    it("pauses and resumes ssh's stdout, and stop drops a paused stdout", () => {
+      const { proc, stream } = fakeSpawn();
+      const s = stream(0);
+      s.pause();
+      expect(proc.stdout.pause).toHaveBeenCalledTimes(1);
+      s.resume();
+      expect(proc.stdout.resume).toHaveBeenCalledTimes(1);
+      s.pause();
+      s.stop();
+      expect(proc.stdout.destroy).toHaveBeenCalled();
     });
 
     it('ends the stream once on a spawn error, then a close', () => {

@@ -1,4 +1,4 @@
-import { BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, MAX_BOX_SEND_BODY_BYTES } from '../application/box-channel-rules';
+import { BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, BOX_SEND_WAIT_MS, MAX_BOX_SEND_BODY_BYTES } from '../application/box-channel-rules';
 import { HOOK_EVENTS } from '../application/install-hooks';
 
 // Installed into each box as ~/.tarfa-box/channel.cjs and called by the host over `docker exec`, by
@@ -17,6 +17,8 @@ const HOOK_FIELDS = ${JSON.stringify(BOX_HOOK_FIELDS)};
 const SEND_ID = new RegExp(${JSON.stringify(BOX_SEND_ID.source)});
 const SEND_TO = new RegExp(${JSON.stringify(BOX_SEND_TO.source)});
 const MAX_BODY_BYTES = ${MAX_BOX_SEND_BODY_BYTES};
+const SEND_WAIT_MS = ${BOX_SEND_WAIT_MS};
+const REPLY_MAX_AGE_MS = 10 * 60 * 1000;
 const MAX_REPLY_CHARS = 64000;
 const MAX_LINE_BYTES = 65536;
 const PEER_PROTOCOL = 1;
@@ -25,6 +27,7 @@ const HOOK_COMMAND = (event) => 'node "$HOME/.tarfa-box/channel.cjs" hook ' + ev
 const home = () => process.env.HOME;
 const dir = () => path.join(home(), '.tarfa-box');
 const eventsFile = () => path.join(dir(), 'events.jsonl');
+const repliesDir = () => path.join(dir(), 'replies');
 
 function readStdin() {
   try {
@@ -84,10 +87,30 @@ function hook(event) {
   }
 }
 
+// A reply the waiting send gave up on stays behind; nothing reads it after its sender's wait.
+function sweepReplies() {
+  let names;
+  try {
+    names = fs.readdirSync(repliesDir());
+  } catch {
+    return;
+  }
+  const before = Date.now() - REPLY_MAX_AGE_MS;
+  for (const name of names) {
+    const file = path.join(repliesDir(), name);
+    try {
+      if (fs.lstatSync(file).mtimeMs < before) fs.unlinkSync(file);
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+// Its refusals go to stderr, which the host quotes when an install fails.
 function install() {
   const source = readStdin();
   if (!source) {
-    console.log('refused: no script on stdin');
+    console.error('refused: no script on stdin');
     process.exit(1);
   }
   const settingsPath = path.join(home(), '.claude', 'settings.json');
@@ -96,16 +119,17 @@ function install() {
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     } catch {
-      console.log('refused: ' + settingsPath + ' is not valid JSON');
+      console.error('refused: ' + settingsPath + ' is not valid JSON');
       process.exit(1);
     }
     if (!isObject(settings) || Array.isArray(settings)) {
-      console.log('refused: ' + settingsPath + ' is not a JSON object');
+      console.error('refused: ' + settingsPath + ' is not a JSON object');
       process.exit(1);
     }
   }
   ensureDir();
   fs.chmodSync(dir(), 0o700);
+  sweepReplies();
   writeAtomically(path.join(dir(), 'channel.cjs'), source, 0o644);
   const bin = path.join(home(), '.local', 'bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -152,8 +176,8 @@ async function send(args) {
   const id = crypto.randomBytes(8).toString('hex');
   if (!SEND_ID.test(id)) refuse('could not make a message id');
   appendLine({ k: 'send', id, to, body });
-  const replyFile = path.join(dir(), 'replies', id + '.json');
-  const waitMs = Number(process.env.TARFA_BOX_SEND_WAIT_MS) || 20000;
+  const replyFile = path.join(repliesDir(), id + '.json');
+  const waitMs = Number(process.env.TARFA_BOX_SEND_WAIT_MS) || SEND_WAIT_MS;
   const end = Date.now() + waitMs;
   while (Date.now() < end) {
     await sleep(200);
@@ -166,7 +190,7 @@ async function send(args) {
     try {
       fs.unlinkSync(replyFile);
     } catch {
-      // The host sweeps stale replies.
+      // install and read sweep stale replies.
     }
     if (isObject(reply) && reply.result === 'delivered') {
       console.log('delivered');
@@ -174,7 +198,7 @@ async function send(args) {
     }
     refuse(isObject(reply) && typeof reply.reason === 'string' ? reply.reason : 'the host did not deliver it');
   }
-  console.log('no answer from the host');
+  console.log('not confirmed yet; it may still be delivered — do not resend');
   process.exit(1);
 }
 
@@ -277,6 +301,7 @@ function read(offsetArg) {
   }
   killEarlierReaders();
   ensureDir();
+  sweepReplies();
   fs.closeSync(fs.openSync(eventsFile(), 'a'));
   const offset = offsetArg === 'end' ? fs.statSync(eventsFile()).size : Number(offsetArg);
   fs.writeSync(1, JSON.stringify({ k: 'start', offset }) + '\n');
@@ -305,7 +330,7 @@ async function main() {
       try {
         return install();
       } catch (err) {
-        console.log('install failed: ' + err.message);
+        console.error('install failed: ' + err.message);
         process.exit(1);
       }
       return;

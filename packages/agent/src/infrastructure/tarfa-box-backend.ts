@@ -150,7 +150,7 @@ export class TarfaBoxBackend implements BoxBackend {
     const script = `${CHANNEL_DIR}/channel.cjs`;
     const cmd = `mkdir -p ${CHANNEL_DIR} && cat > ${script}.new && mv ${script}.new ${script} && node ${script} install < ${script}`;
     const result = await boxExecFor(this.quick, this.target, name).run(cmd, Buffer.from(BOX_CHANNEL_SCRIPT), { login: false });
-    if (result.code !== 0) throw new Error(`installing the box channel failed (exit ${result.code}): ${result.stderr.trim()}`);
+    if (result.code !== 0) throw new Error(`installing the box channel failed (exit ${result.code}): ${printable(result.stderr, MAX_REASON_CHARS)}`);
   }
 
   readChannel(name: string, from: number | 'end'): BoxChannelStream {
@@ -178,10 +178,14 @@ export class TarfaBoxBackend implements BoxBackend {
         if (ended) cb();
         else enders.push(cb);
       },
+      pause: () => child.stdout.pause(),
+      resume: () => child.stdout.resume(),
       stop: () => {
         if (stopped) return;
         stopped = true;
         child.stdin.end();
+        // A paused stdout left open would hold the pipe after ssh is gone.
+        child.stdout.destroy();
         child.kill();
       },
     };

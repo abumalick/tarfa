@@ -7,8 +7,8 @@ export interface BoxChannelsDeps {
   boxes: Pick<BoxBackend, 'installChannel' | 'readChannel' | 'replyInto'>;
   offsets: BoxChannelOffsetsPort;
   onHook(session: string, event: string, claude: Record<string, unknown>): void;
-  /** Resolves to `delivered` or `refused: <reason>`. */
-  onSend(session: string, req: { to: string; body: string }): Promise<string>;
+  /** `box` is the box whose channel carried the send. Resolves to `delivered` or `refused: <reason>`. */
+  onSend(session: string, box: string, req: { to: string; body: string }): Promise<string>;
   now(): number;
   log(line: string): void;
   retryMs?: number;
@@ -20,7 +20,9 @@ const LOG_EVERY_MS = 10_000;
 const MAX_PENDING_REFUSALS = 4;
 const REMEMBERED_SEND_IDS = 100;
 const ERROR_CHARS = 200;
-const SEND_TIMEOUT_MS = 30_000;
+export const SEND_TIMEOUT_MS = 30_000;
+const LINES_PER_WINDOW = 20;
+const LINE_WINDOW_MS = 1000;
 
 /** One reader per boxed workspace, each tailing its box's channel. */
 export class BoxChannels {
@@ -58,6 +60,13 @@ class BoxReader {
   private stopped = false;
   private stream: BoxChannelStream | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  // Lines split off the stream and not yet handled, each with the splitter's offset past it. A
+  // stream is paused while any wait, so they come from one chunk at most.
+  private held: Array<{ line: string; consumed: number }> = [];
+  private paused = false;
+  // A file offset is base + splitter.consumed, once the start line has fixed base (ruling P2).
+  private base: number | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   // Offsets in the box's event log: past the last line handled, and the start of each accepted
   // send not yet saved past. A save never goes beyond the oldest of those sends.
@@ -71,7 +80,7 @@ class BoxReader {
   private readonly answered: string[] = [];
   private readonly replies: Array<{ id: string; result: string; refusal: boolean }> = [];
   private replying = false;
-  private readonly hookRate: BoxRate;
+  private readonly lineRate: BoxRate;
   private readonly sendRate: BoxRate;
   private readonly logRate: BoxRate;
 
@@ -80,7 +89,7 @@ class BoxReader {
     readonly box: string,
     private readonly deps: BoxChannelsDeps,
   ) {
-    this.hookRate = new BoxRate(20, 1000, deps.now);
+    this.lineRate = new BoxRate(LINES_PER_WINDOW, LINE_WINDOW_MS, deps.now);
     this.sendRate = new BoxRate(6, 60_000, deps.now);
     this.logRate = new BoxRate(1, LOG_EVERY_MS, deps.now);
   }
@@ -93,6 +102,7 @@ class BoxReader {
     this.stopped = true;
     clearTimeout(this.retryTimer);
     clearTimeout(this.saveTimer);
+    this.release();
     this.replies.length = 0;
     const stream = this.stream;
     this.stream = undefined;
@@ -124,48 +134,99 @@ class BoxReader {
       return;
     }
     this.stream = stream;
-    // A file offset is base + splitter.consumed, once the start line has fixed base (ruling P2).
-    let base: number | undefined;
-    const splitter = new BoxLineSplitter((line) => {
-      const event = parseBoxChannelLine(line);
-      if (base === undefined) {
-        if (event?.k !== 'start') return;
-        base = event.offset - splitter.consumed;
-        this.handled = event.offset;
-        this.dirty();
-        return;
-      }
-      this.handle(event, base + splitter.consumed);
-    });
+    this.base = undefined;
+    const splitter = new BoxLineSplitter((line) => this.held.push({ line, consumed: splitter.consumed }));
     stream.onData((chunk) => {
       if (this.stream !== stream) return;
       try {
         splitter.push(chunk);
       } catch {
-        this.note('a line could not be handled');
+        this.note('a chunk could not be split');
       }
+      this.drainSafely(stream);
     });
     stream.onEnd(() => {
       if (this.stream !== stream) return;
       this.stream = undefined;
+      this.release();
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
       void this.save(this.saveable()).catch(() => {}).then(() => this.retry());
     });
   }
 
+  // Every line counts against the budget before it is parsed, unreadable ones too. Past it the
+  // stream is paused until the window resets: nothing is dropped, and the saved offset never
+  // passes a line not yet handled.
+  private drain(stream: BoxChannelStream): void {
+    while (this.stream === stream && this.held.length > 0) {
+      if (!this.lineRate.take()) {
+        this.hold(stream);
+        return;
+      }
+      const { line, consumed } = this.held.shift()!;
+      try {
+        this.handleLine(line, consumed);
+      } catch {
+        this.note('a line could not be handled');
+      }
+    }
+    if (this.stream === stream && this.paused) {
+      this.paused = false;
+      stream.resume();
+    }
+  }
+
+  private drainSafely(stream: BoxChannelStream): void {
+    try {
+      this.drain(stream);
+    } catch {
+      this.note('could not handle held lines');
+    }
+  }
+
+  private hold(stream: BoxChannelStream): void {
+    if (!this.paused) {
+      this.paused = true;
+      stream.pause();
+      this.note('holding lines past the rate');
+    }
+    if (this.resumeTimer !== undefined) return;
+    this.resumeTimer = setTimeout(() => {
+      this.resumeTimer = undefined;
+      this.drainSafely(stream);
+    }, this.lineRate.msUntilReset());
+    this.resumeTimer.unref?.();
+  }
+
+  // Lines still held are left for the next stream, which starts at the saved offset.
+  private release(): void {
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = undefined;
+    this.held = [];
+    this.paused = false;
+  }
+
+  private handleLine(line: string, consumed: number): void {
+    const event = parseBoxChannelLine(line);
+    if (this.base === undefined) {
+      if (event?.k !== 'start') return;
+      this.base = event.offset - consumed;
+      this.handled = event.offset;
+      this.dirty();
+      return;
+    }
+    this.handle(event, this.base + consumed);
+  }
+
   private handle(event: BoxChannelEvent | null, end: number): void {
     if (event === null) {
       this.note('dropped an unreadable line');
     } else if (event.k === 'hook') {
-      if (this.hookRate.take()) {
-        try {
-          this.deps.onHook(this.session, event.event, event.claude);
-        } catch {
-          this.note('a hook event failed');
-        }
-      } else {
-        this.note('dropped hook events past the rate');
+      try {
+        this.deps.onHook(this.session, event.event, event.claude);
+      } catch {
+        this.note('a hook event failed');
       }
     } else if (event.k === 'bad-send') {
       this.reply(event.id, `refused: ${event.reason}`, true);
@@ -207,7 +268,7 @@ class BoxReader {
       timer.unref?.();
     });
     try {
-      return await Promise.race([this.deps.onSend(this.session, req), timeout]);
+      return await Promise.race([this.deps.onSend(this.session, this.box, req), timeout]);
     } catch {
       return 'refused: delivery failed';
     } finally {

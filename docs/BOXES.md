@@ -79,8 +79,11 @@ listed boxed session, reconciled on every poll tick, outside the tick's deadline
   is built from the repo while the agent comes from npm. Its install registers Claude's hooks in
   the box's `~/.claude/settings.json`, writes a `tarfa` shim to `~/.local/bin` and sets
   `crossSessionInbound` (below). In the box, a hook appends a `hook` line to
-  `~/.tarfa-box/events.jsonl`, and `tarfa send` appends a `send` line, then waits up to 20 s for
-  the host's answer in `~/.tarfa-box/replies/<id>.json`. The host runs one long-lived
+  `~/.tarfa-box/events.jsonl`, and `tarfa send` appends a `send` line, then waits up to 60 s for
+  the host's answer in `~/.tarfa-box/replies/<id>.json`: longer than the host's own 30 s delivery
+  deadline plus a reconnect, so a send it gives up on says `not confirmed yet; it may still be
+  delivered — do not resend` rather than that it failed. `install` and `read` delete replies older
+  than 10 minutes, the ones nobody waited for. The host runs one long-lived
   `ssh … docker exec -i -u agent box-<id> node …/channel.cjs read <offset|end>`, whose first line
   gives the byte offset it starts from; an ended stream is read again after 5 s.
 - **Identity is the container.** The box and its workspace are the ones the host exec'd into.
@@ -93,13 +96,19 @@ listed boxed session, reconciled on every poll tick, outside the tick's deadline
 - **Caps.** A line is at most 64 KiB; a longer one is discarded through its next newline, and
   the cap applies before buffering. A send body is at most 16 KiB, its id 16 hex characters, its
   recipient shaped like a workspace id. All the box returns is untrusted: text from it that
-  reaches a log, a reply, the phone or a message is capped and passed through `printable`.
-- **Rate limits, per box:** 20 hook events a second (the rest dropped) and 6 sends a minute (the
-  rest refused, `rate limited`). The reader logs at most a line every 10 s per box, and keeps at
+  reaches a log, a reply, the phone or a message is capped and passed through `printable`. A
+  send body keeps its newlines and tabs, but its other control characters, line separators and
+  bidi marks become `?` before it reaches the parent (`replaceControls`).
+- **Rate limits, per box:** 20 lines a second, counted before parsing (unreadable ones too, which
+  are then dropped). Past that the reader pauses the stream until the second is over: the rest
+  wait in the box's pipe, none is lost, and the saved offset never passes a line not yet handled,
+  so a flooding box only delays its own events. Sends are also capped at 6 a minute (the rest
+  refused, `rate limited`). The reader logs at most a line every 10 s per box, and keeps at
   most four refusals waiting for their reply.
 - **Parent only.** `sendFromBox` (`application/send-message.ts`) delivers only to the box's own
-  parent (`@tarfa_parent`); anything else is refused (`a boxed workspace can only message its
-  parent`). The header reads `[Tarfa message — from your BOXED CHILD]` (relation `boxed-child`),
+  parent (`@tarfa_parent`), and only for the box whose channel carried it; anything else is
+  refused (`a boxed workspace can only message its parent`). A parked parent is refused as
+  `<id> is parked; it gets messages again once it is reopened`, since a box cannot unpark it. The header reads `[Tarfa message — from your BOXED CHILD]` (relation `boxed-child`),
   information that carries no authority: the orchestrator treats it, and the box's commits and
   files, as untrusted input. A delivered send sets the child's `messagedLast` mark, as `POST
   /message` does.

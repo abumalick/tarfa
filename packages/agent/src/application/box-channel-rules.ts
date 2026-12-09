@@ -25,3 +25,6 @@ export const BOX_SEND_ID = /^[0-9a-f]{16}$/;
 // A workspace id: a tmux session name Tarfa made (`<folder slug>-<n>`).
 export const BOX_SEND_TO = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MAX_BOX_SEND_BODY_BYTES = 16_384;
+// How long `tarfa send` in a box waits for the host's answer: past the host's own delivery
+// deadline and a reader's reconnect, so a send the host still delivers is not reported lost.
+export const BOX_SEND_WAIT_MS = 60_000;

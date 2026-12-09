@@ -120,4 +120,8 @@ export class BoxRate {
     this.count++;
     return true;
   }
+
+  msUntilReset(): number {
+    return Math.max(0, this.windowStart + this.windowMs - this.now());
+  }
 }

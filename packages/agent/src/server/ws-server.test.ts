@@ -26,6 +26,7 @@ import type { HiddenFoldersPort } from '../ports/hidden-folders-port';
 import type { LaunchersPort } from '../ports/launchers-port';
 import type { KeytermsPort } from '../ports/keyterms-port';
 import type { ClientLogPort } from '../ports/client-log-port';
+import type { BoxChannelOffsetsPort } from '../ports/box-channel-offsets-port';
 import type { TmuxPort, TmuxSessionInfo } from '../ports/tmux-port';
 import type { WorkspaceLogPort, WorkspaceLogEntry } from '../ports/workspace-log-port';
 import type { ConnectUpstream } from '../ports/browser-stream-port';
@@ -188,7 +189,7 @@ function fakeBoxes(available: boolean): BoxBackend {
     branches: async () => [],
     remove: async () => undefined,
     installChannel: async () => undefined,
-    readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, stop: () => undefined }),
+    readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, pause: () => undefined, resume: () => undefined, stop: () => undefined }),
     deliverInto: async () => ({ ok: true }),
     replyInto: async () => undefined,
   };
@@ -3216,18 +3217,25 @@ describe('WsServer POST /message', () => {
 });
 
 describe('WsServer box channels (real tmux)', () => {
-  const offsets = { get: async () => undefined, set: async () => undefined, delete: async () => undefined };
+  const offsets: BoxChannelOffsetsPort = { get: async () => undefined, set: async () => undefined, delete: async () => undefined };
 
   // A box backend whose channel streams the test writes into, as a box's events.jsonl would.
   function channelBoxes() {
     const emitters = new Map<string, (text: string) => void>();
     const replies: Array<{ box: string; id: string; result: string }> = [];
+    const stopped: string[] = [];
     const boxes: BoxBackend = {
       ...fakeBoxes(true),
       readChannel: vi.fn((box: string) => {
         let onData: ((chunk: Buffer) => void) | undefined;
         emitters.set(box, (text) => onData?.(Buffer.from(text)));
-        return { onData: (cb: (chunk: Buffer) => void) => void (onData = cb), onEnd: () => undefined, stop: () => undefined };
+        return {
+          onData: (cb: (chunk: Buffer) => void) => void (onData = cb),
+          onEnd: () => undefined,
+          pause: () => undefined,
+          resume: () => undefined,
+          stop: () => void stopped.push(box),
+        };
       }),
       replyInto: async (box: string, id: string, result: string) => void replies.push({ box, id, result }),
     };
@@ -3238,7 +3246,7 @@ describe('WsServer box channels (real tmux)', () => {
       emit(line({ k: 'start', offset: 0 }));
       return (o: unknown) => emit(line(o));
     };
-    return { boxes, replies, opened };
+    return { boxes, replies, stopped, opened };
   }
 
   async function boxedSession(name: string, box: string, parent?: string) {
@@ -3255,7 +3263,11 @@ describe('WsServer box channels (real tmux)', () => {
     await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'claude']);
   }
 
-  async function channelServer(t: ReturnType<typeof channelBoxes>, extra: Partial<ConstructorParameters<typeof WsServer>[0]> = {}) {
+  async function channelServer(
+    t: ReturnType<typeof channelBoxes>,
+    extra: Partial<ConstructorParameters<typeof WsServer>[0]> = {},
+    channelOffsets: BoxChannelOffsetsPort = offsets,
+  ) {
     const home = await mkdtemp(join(tmpdir(), 'tarfa-box-channel-'));
     dirs.push(home);
     const status = new InMemoryStatusStore();
@@ -3263,7 +3275,7 @@ describe('WsServer box channels (real tmux)', () => {
       ...makeServerDeps(testConfig(home), noClientLog),
       status,
       boxes: t.boxes,
-      boxChannels: (handlers) => new BoxChannels({ boxes: t.boxes, offsets, now: () => Date.now(), log: () => undefined, ...handlers }),
+      boxChannels: (handlers) => new BoxChannels({ boxes: t.boxes, offsets: channelOffsets, now: () => Date.now(), log: () => undefined, ...handlers }),
       titlePollMs: 50,
       ...extra,
     });
@@ -3326,6 +3338,36 @@ describe('WsServer box channels (real tmux)', () => {
     expect(delivered[0]!.text.split('\n')[0]).toBe('[Tarfa message — from your BOXED CHILD]');
     expect(delivered[0]!.text).toContain('report: all green');
     expect(logged).toMatchObject([{ from: child, to: parent, relation: 'boxed-child', outcome: 'delivered' }]);
+  });
+
+  it('a failed tmux listing keeps the readers and their offsets, and stop() stops them', async () => {
+    const t = channelBoxes();
+    await boxedSession(`perch-${process.pid}-chankeep`, 'acme-1');
+    const real = new TmuxAdapter();
+    let failing = false;
+    const tmux = new Proxy(real, {
+      get: (target, prop) => {
+        if (prop === 'listSessions') {
+          return (prefix: string) => (failing ? Promise.reject(new Error('tmux gone')) : target.listSessions(prefix));
+        }
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const deleted: string[] = [];
+    await channelServer(t, { tmux }, { ...offsets, delete: async (box) => void deleted.push(box) });
+    await t.opened('acme-1');
+
+    failing = true;
+    await new Promise((r) => setTimeout(r, 300));
+    expect(t.stopped).toEqual([]);
+    expect(deleted).toEqual([]);
+    failing = false;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(t.boxes.readChannel).toHaveBeenCalledTimes(1);
+
+    await server!.stop();
+    expect(t.stopped).toEqual(['acme-1']);
   });
 
   it("a line naming another workspace in its payload still lands on the box's own workspace", async () => {

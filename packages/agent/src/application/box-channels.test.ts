@@ -8,6 +8,11 @@ class FakeStream implements BoxChannelStream {
   private endCbs: Array<() => void> = [];
   ended = false;
   stopped = false;
+  paused = false;
+  pauses = 0;
+  resumes = 0;
+  // Chunks emitted while paused wait here, as a paused pipe holds what the box writes.
+  private held: string[] = [];
 
   onData(cb: (chunk: Buffer) => void): void {
     this.dataCbs.push(cb);
@@ -23,7 +28,23 @@ class FakeStream implements BoxChannelStream {
     this.end();
   }
 
+  pause(): void {
+    this.paused = true;
+    this.pauses++;
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.resumes++;
+    while (!this.paused && this.held.length > 0) this.deliver(this.held.shift()!);
+  }
+
   emit(text: string): void {
+    if (this.paused) this.held.push(text);
+    else this.deliver(text);
+  }
+
+  private deliver(text: string): void {
     for (const cb of this.dataCbs) cb(Buffer.from(text));
   }
 
@@ -45,7 +66,7 @@ function setup(options: { offsets?: Record<string, number>; installFails?: boole
   const streams: Array<{ box: string; from: number | 'end'; stream: FakeStream }> = [];
   const replies: Array<{ box: string; id: string; result: string }> = [];
   const hooks: Array<{ session: string; event: string; claude: Record<string, unknown> }> = [];
-  const sends: Array<{ session: string; to: string; body: string; savedAtDelivery: number | undefined }> = [];
+  const sends: Array<{ session: string; box: string; to: string; body: string; savedAtDelivery: number | undefined }> = [];
   const logs: string[] = [];
   const saved = new Map<string, number>(Object.entries(options.offsets ?? {}));
   let installFails = options.installFails ?? false;
@@ -82,8 +103,8 @@ function setup(options: { offsets?: Record<string, number>; installFails?: boole
     boxes,
     offsets,
     onHook: (session, event, claude) => hooks.push({ session, event, claude }),
-    onSend: (session, req) => {
-      sends.push({ session, ...req, savedAtDelivery: saved.get('acme-1') });
+    onSend: (session, box, req) => {
+      sends.push({ session, box, ...req, savedAtDelivery: saved.get('acme-1') });
       return onSend(session, req);
     },
     now: () => Date.now(),
@@ -212,18 +233,55 @@ describe('BoxChannels', () => {
     t.channels.stop();
   });
 
-  it('drops hooks past 20 a second', async () => {
+  it('holds lines past 20 a second and handles them after the window, losing none', async () => {
     const t = setup();
     await t.channels.reconcile([SESSION]);
     await flush();
+    // The start line counts too: 19 hooks fit in the first window.
     t.stream().emit(start(0) + hook().repeat(25));
-    expect(t.hooks).toHaveLength(20);
-    expect(t.logs.filter((l) => l.includes('acme-1'))).toHaveLength(1);
-    t.stream().emit(hook().repeat(25));
-    expect(t.logs.filter((l) => l.includes('acme-1'))).toHaveLength(1);
+    expect(t.hooks).toHaveLength(19);
+    expect(t.stream().paused).toBe(true);
+    t.stream().emit(hook().repeat(5));
+    expect(t.hooks).toHaveLength(19);
     await vi.advanceTimersByTimeAsync(1000);
+    expect(t.hooks).toHaveLength(30);
+    expect(t.stream().paused).toBe(false);
     t.stream().emit(hook());
-    expect(t.hooks).toHaveLength(21);
+    expect(t.hooks).toHaveLength(31);
+    t.channels.stop();
+  });
+
+  it('a flood of lines is paused, handled at most 20 per window, and counts unreadable lines too', async () => {
+    const t = setup();
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    const unreadable = 'not json\n';
+    t.stream().emit(start(0) + (hook() + unreadable).repeat(100));
+    expect(t.stream().pauses).toBeGreaterThan(0);
+    const perWindow: number[] = [t.hooks.length];
+    for (let w = 0; w < 12; w++) {
+      const before = t.hooks.length;
+      await vi.advanceTimersByTimeAsync(1000);
+      perWindow.push(t.hooks.length - before);
+    }
+    expect(Math.max(...perWindow)).toBeLessThanOrEqual(10);
+    expect(t.hooks).toHaveLength(100);
+    t.channels.stop();
+  });
+
+  it('a stream ending while lines are held saves past the handled ones only and replays the rest', async () => {
+    const t = setup();
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    const line = hook();
+    t.stream().emit(start(0) + line.repeat(25));
+    expect(t.hooks).toHaveLength(19);
+    t.stream().end();
+    await flush();
+    expect(t.saved.get('acme-1')).toBe(19 * bytes(line));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.streams.map((s) => s.from)).toEqual(['end', 19 * bytes(line)]);
+    expect(t.hooks).toHaveLength(19);
     t.channels.stop();
   });
 
@@ -234,7 +292,7 @@ describe('BoxChannels', () => {
     await flush();
     t.stream().emit(start(0) + send(1, 'parent-1', 'hi there'));
     await flush();
-    expect(t.sends).toEqual([{ session: 'ws-1', to: 'parent-1', body: 'hi there', savedAtDelivery: expect.any(Number) }]);
+    expect(t.sends).toEqual([{ session: 'ws-1', box: 'acme-1', to: 'parent-1', body: 'hi there', savedAtDelivery: expect.any(Number) }]);
     expect(t.replies).toEqual([{ box: 'acme-1', id: sendId(1), result: 'refused: not your parent' }]);
     t.channels.stop();
   });
@@ -333,8 +391,9 @@ describe('BoxChannels', () => {
       throw new Error('clock');
     });
     expect(() => t.stream().emit(hook())).not.toThrow();
+    // The line the throw interrupted is still held, and handled with the next one.
     t.stream().emit(hook());
-    expect(t.hooks).toHaveLength(1);
+    expect(t.hooks).toHaveLength(2);
     await flush();
     t.channels.stop();
   });

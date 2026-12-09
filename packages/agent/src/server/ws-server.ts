@@ -300,10 +300,10 @@ export class WsServer {
     // Claude's own hooks call tarfa-hook.sh with no agent argument, so a box's hooks carry none either.
     this.channels = this.deps.boxChannels?.({
       onHook: (session, event, claude) => this.applyHook(session, event, claude, undefined),
-      onSend: async (session, req) => {
+      onSend: async (session, box, req) => {
         if (!this.deps.messaging) return 'refused: messaging is off on this agent';
         const { delivery, log } = this.deps.messaging;
-        const sent = await sendFromBox({ ...this.messagingDeps(), delivery, log }, { session, ...req });
+        const sent = await sendFromBox({ ...this.messagingDeps(), delivery, log }, { session, box, ...req });
         return sent.result === 'delivered' ? 'delivered' : `refused: ${sent.reason}`;
       },
     });

@@ -125,8 +125,16 @@ export function requireAbsolute(path: string, what: string): string {
 }
 
 /** Strips control characters (terminal escapes) from text that may come from the box. */
+const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const CONTROLS_AND_LAYOUT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/** Replaces control characters (not newline or tab) with `?`; `layout` also replaces line separators and bidi marks. */
+export function replaceControls(s: string, { layout = false }: { layout?: boolean } = {}): string {
+  return s.replace(layout ? CONTROLS_AND_LAYOUT : CONTROLS, '?');
+}
+
 export function printable(s: string, max = 2000): string {
-  return s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?').trim().slice(0, max);
+  return replaceControls(s).trim().slice(0, max);
 }
 
 async function mustGit(host: Shell, repo: string, what: string, args: readonly string[], opts?: ExecOptions): Promise<string> {
