@@ -124,7 +124,6 @@ export function requireAbsolute(path: string, what: string): string {
   return path;
 }
 
-/** Strips control characters (terminal escapes) from text that may come from the box. */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const LAYOUT = /[\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 
@@ -134,6 +133,7 @@ export function replaceControls(s: string, { layout = false }: { layout?: boolea
   return layout ? plain.replace(LAYOUT, '?') : plain;
 }
 
+/** Strips control characters (terminal escapes) from text that may come from the box. */
 export function printable(s: string, max = 2000): string {
   return replaceControls(s).trim().slice(0, max);
 }

@@ -81,8 +81,9 @@ listed boxed session, reconciled on every poll tick, outside the tick's deadline
   `crossSessionInbound` (below). In the box, a hook appends a `hook` line to
   `~/.tarfa-box/events.jsonl`, and `tarfa send` appends a `send` line, then waits up to 60 s for
   the host's answer in `~/.tarfa-box/replies/<id>.json`: longer than the host's own 30 s delivery
-  deadline plus a reconnect, so a send it gives up on says `not confirmed yet; it may still be
-  delivered — do not resend` rather than that it failed. `install` and `read` delete replies older
+  deadline plus a reconnect. A send queued behind a backlog of held lines can take longer still,
+  so a send it gives up on says `not confirmed yet; it may still be delivered — do not resend`
+  rather than that it failed. `install` and `read` delete replies older
   than 10 minutes, the ones nobody waited for. The host runs one long-lived
   `ssh … docker exec -i -u agent box-<id> node …/channel.cjs read <offset|end>`, whose first line
   gives the byte offset it starts from; an ended stream is read again after 5 s.

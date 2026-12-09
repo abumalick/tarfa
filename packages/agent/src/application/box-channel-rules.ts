@@ -26,5 +26,6 @@ export const BOX_SEND_ID = /^[0-9a-f]{16}$/;
 export const BOX_SEND_TO = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MAX_BOX_SEND_BODY_BYTES = 16_384;
 // How long `tarfa send` in a box waits for the host's answer: past the host's own delivery
-// deadline and a reader's reconnect, so a send the host still delivers is not reported lost.
+// deadline and a reader's reconnect. A send queued behind a backlog of held lines can still
+// outlast it, which is why the timeout says the send may yet be delivered.
 export const BOX_SEND_WAIT_MS = 60_000;
