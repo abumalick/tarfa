@@ -1,3 +1,4 @@
+import { printable } from '@tarfa/box/transfer';
 import { BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, MAX_BOX_SEND_BODY_BYTES } from './box-channel-rules';
 import { HOOK_EVENTS } from './install-hooks';
 import { MAX_REPLY_CHARS } from './last-replies';
@@ -52,11 +53,6 @@ export type BoxChannelEvent =
   | { k: 'bad-send'; id: string; reason: string }
   | { k: 'start'; offset: number };
 
-// Same set as `printable` in @tarfa/box/transfer, without its 2 000-character cut: a reply is far longer.
-function clean(text: string, max: number): string {
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?').trim().slice(0, max);
-}
-
 const FIELD_CAP = 2000;
 
 function hookClaude(raw: unknown): Record<string, unknown> {
@@ -67,7 +63,7 @@ function hookClaude(raw: unknown): Record<string, unknown> {
     if (field === 'background_tasks') {
       if (Array.isArray(value)) claude[field] = value;
     } else if (typeof value === 'string') {
-      claude[field] = clean(value, field === 'last_assistant_message' ? MAX_REPLY_CHARS : FIELD_CAP);
+      claude[field] = printable(value, field === 'last_assistant_message' ? MAX_REPLY_CHARS : FIELD_CAP);
     }
   }
   return claude;
@@ -95,7 +91,7 @@ export function parseBoxChannelLine(line: string): BoxChannelEvent | null {
     return { k: 'send', id, to, body };
   }
   if (obj.k === 'start') {
-    return typeof obj.offset === 'number' && Number.isInteger(obj.offset) && obj.offset >= 0 ? { k: 'start', offset: obj.offset } : null;
+    return typeof obj.offset === 'number' && Number.isSafeInteger(obj.offset) && obj.offset >= 0 ? { k: 'start', offset: obj.offset } : null;
   }
   return null;
 }

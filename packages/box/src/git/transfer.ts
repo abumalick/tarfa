@@ -125,8 +125,8 @@ export function requireAbsolute(path: string, what: string): string {
 }
 
 /** Strips control characters (terminal escapes) from text that may come from the box. */
-export function printable(s: string): string {
-  return s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?').trim().slice(0, 2000);
+export function printable(s: string, max = 2000): string {
+  return s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?').trim().slice(0, max);
 }
 
 async function mustGit(host: Shell, repo: string, what: string, args: readonly string[], opts?: ExecOptions): Promise<string> {

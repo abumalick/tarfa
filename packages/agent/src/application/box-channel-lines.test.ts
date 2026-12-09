@@ -124,6 +124,7 @@ describe('parseBoxChannelLine', () => {
     expect(parseBoxChannelLine('{"k":"start","offset":0}')).toEqual({ k: 'start', offset: 0 });
     expect(parseBoxChannelLine('{"k":"start","offset":-1}')).toBeNull();
     expect(parseBoxChannelLine('{"k":"start","offset":1.5}')).toBeNull();
+    expect(parseBoxChannelLine('{"k":"start","offset":1e300}')).toBeNull();
     expect(parseBoxChannelLine('{"k":"start","offset":"3"}')).toBeNull();
   });
 });
