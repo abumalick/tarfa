@@ -210,6 +210,7 @@ function testConfig(home: string, overrides: Partial<AgentConfig> = {}): AgentCo
     dictationKeysPath: join(home, 'dictation-keys.json'),
     clientLogPath: join(home, 'client-log.jsonl'),
     hookEventLogPath: join(home, 'hook-events.jsonl'),
+    boxChannelOffsetsPath: join(home, 'box-channel.json'),
     messageLogPath: join(home, 'messages.jsonl'),
     workspaceLogPath: join(home, 'workspace-log.jsonl'),
     parkedStorePath: join(home, 'parked.json'),

@@ -27,13 +27,14 @@ export class BoxLineSplitter {
       const newline = chunk.indexOf(NEWLINE, start);
       if (newline === -1) break;
       const piece = chunk.subarray(start, newline);
-      if (!this.discarding && this.buffer.length + piece.length <= MAX_BOX_LINE_BYTES) {
-        this.onLine(Buffer.concat([this.buffer, piece]).toString('utf8'));
-      }
+      const keep = !this.discarding && this.buffer.length + piece.length <= MAX_BOX_LINE_BYTES;
+      const line = keep ? Buffer.concat([this.buffer, piece]).toString('utf8') : undefined;
       this.buffer = Buffer.alloc(0);
       this.discarding = false;
       this.offset = this.received + newline + 1;
       start = newline + 1;
+      // `consumed` is already past this line while onLine runs.
+      if (line !== undefined) this.onLine(line);
     }
     this.received += chunk.length;
     const rest = chunk.subarray(start);

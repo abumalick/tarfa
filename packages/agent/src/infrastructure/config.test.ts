@@ -25,6 +25,7 @@ describe('loadConfig', () => {
       dictationKeysPath: '/home/u/.tarfa/dictation-keys.json',
       clientLogPath: '/home/u/.tarfa/client-log.jsonl',
       hookEventLogPath: '/home/u/.tarfa/hook-events.jsonl',
+      boxChannelOffsetsPath: '/home/u/.tarfa/box-channel.json',
       messageLogPath: '/home/u/.tarfa/messages.jsonl',
       workspaceLogPath: '/home/u/.tarfa/workspace-log.jsonl',
       parkedStorePath: '/home/u/.tarfa/parked.json',

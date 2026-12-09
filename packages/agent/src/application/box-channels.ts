@@ -1,0 +1,275 @@
+import { printable } from '@tarfa/box/transfer';
+import type { BoxBackend, BoxChannelStream } from '../ports/box-backend-port';
+import type { BoxChannelOffsetsPort } from '../ports/box-channel-offsets-port';
+import { BoxLineSplitter, BoxRate, parseBoxChannelLine, type BoxChannelEvent } from './box-channel-lines';
+
+export interface BoxChannelsDeps {
+  boxes: Pick<BoxBackend, 'installChannel' | 'readChannel' | 'replyInto'>;
+  offsets: BoxChannelOffsetsPort;
+  onHook(session: string, event: string, claude: Record<string, unknown>): void;
+  /** Resolves to `delivered` or `refused: <reason>`. */
+  onSend(session: string, req: { to: string; body: string }): Promise<string>;
+  now(): number;
+  log(line: string): void;
+  retryMs?: number;
+}
+
+const SAVE_EVERY_MS = 1000;
+const LOG_EVERY_MS = 10_000;
+const MAX_PENDING_REFUSALS = 4;
+const REMEMBERED_SEND_IDS = 100;
+const ERROR_CHARS = 200;
+
+/** One reader per boxed workspace, each tailing its box's channel. */
+export class BoxChannels {
+  private readonly readers = new Map<string, BoxReader>();
+
+  constructor(private readonly deps: BoxChannelsDeps) {}
+
+  async reconcile(sessions: Array<{ name: string; box?: string }>): Promise<void> {
+    const wanted = new Map<string, string>();
+    for (const { name, box } of sessions) if (box !== undefined) wanted.set(name, box);
+    const gone: BoxReader[] = [];
+    for (const [name, reader] of this.readers) {
+      if (wanted.get(name) === reader.box) continue;
+      this.readers.delete(name);
+      reader.stop();
+      gone.push(reader);
+    }
+    for (const [name, box] of wanted) {
+      if (this.readers.has(name)) continue;
+      const reader = new BoxReader(name, box, this.deps);
+      this.readers.set(name, reader);
+      reader.start();
+    }
+    const inUse = new Set([...this.readers.values()].map((r) => r.box));
+    await Promise.all(gone.filter((r) => !inUse.has(r.box)).map((r) => r.forget()));
+  }
+
+  stop(): void {
+    for (const reader of this.readers.values()) reader.stop();
+    this.readers.clear();
+  }
+}
+
+class BoxReader {
+  private stopped = false;
+  private stream: BoxChannelStream | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  // Offsets in the box's event log: past the last line handled, and the start of each accepted
+  // send not yet saved past. A save never goes beyond the oldest of those sends.
+  private handled: number | undefined;
+  private readonly sendStarts: number[] = [];
+  private lastSaved = -1;
+  private saves: Promise<void> = Promise.resolve();
+  private deliveries: Promise<void> = Promise.resolve();
+  // Ids accepted and not yet answered, plus the last REMEMBERED_SEND_IDS answered.
+  private readonly seen = new Set<string>();
+  private readonly answered: string[] = [];
+  private readonly replies: Array<{ id: string; result: string; refusal: boolean }> = [];
+  private replying = false;
+  private readonly hookRate: BoxRate;
+  private readonly sendRate: BoxRate;
+  private readonly logRate: BoxRate;
+
+  constructor(
+    readonly session: string,
+    readonly box: string,
+    private readonly deps: BoxChannelsDeps,
+  ) {
+    this.hookRate = new BoxRate(20, 1000, deps.now);
+    this.sendRate = new BoxRate(6, 60_000, deps.now);
+    this.logRate = new BoxRate(1, LOG_EVERY_MS, deps.now);
+  }
+
+  start(): void {
+    void this.run();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.saveTimer);
+    this.replies.length = 0;
+    const stream = this.stream;
+    this.stream = undefined;
+    stream?.stop();
+  }
+
+  /** After stop: waits for a save under way, then deletes the box's offset. */
+  async forget(): Promise<void> {
+    await this.saves;
+    try {
+      await this.deps.offsets.delete(this.box);
+    } catch {
+      this.deps.log(`box channel ${this.box}: could not forget its offset`);
+    }
+  }
+
+  private async run(): Promise<void> {
+    if (this.stopped) return;
+    let stream: BoxChannelStream;
+    try {
+      await this.deps.boxes.installChannel(this.box);
+      if (this.stopped) return;
+      let from: number | undefined;
+      try {
+        from = await this.deps.offsets.get(this.box);
+      } catch {
+        from = undefined;
+      }
+      if (this.stopped) return;
+      stream = this.deps.boxes.readChannel(this.box, from ?? 'end');
+    } catch (err) {
+      this.note(`could not start: ${printable(err instanceof Error ? err.message : String(err), ERROR_CHARS)}`);
+      this.retry();
+      return;
+    }
+    this.stream = stream;
+    // A file offset is base + splitter.consumed, once the start line has fixed base (ruling P2).
+    let base: number | undefined;
+    const splitter = new BoxLineSplitter((line) => {
+      const event = parseBoxChannelLine(line);
+      if (base === undefined) {
+        if (event?.k !== 'start') return;
+        base = event.offset - splitter.consumed;
+        this.handled = event.offset;
+        this.dirty();
+        return;
+      }
+      this.handle(event, base + splitter.consumed);
+    });
+    stream.onData((chunk) => {
+      if (this.stream === stream) splitter.push(chunk);
+    });
+    stream.onEnd(() => {
+      if (this.stream !== stream) return;
+      this.stream = undefined;
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+      void this.save(this.saveable()).catch(() => {}).then(() => this.retry());
+    });
+  }
+
+  private handle(event: BoxChannelEvent | null, end: number): void {
+    if (event === null) {
+      this.note('dropped an unreadable line');
+    } else if (event.k === 'hook') {
+      if (this.hookRate.take()) {
+        try {
+          this.deps.onHook(this.session, event.event, event.claude);
+        } catch {
+          this.note('a hook event failed');
+        }
+      } else {
+        this.note('dropped hook events past the rate');
+      }
+    } else if (event.k === 'bad-send') {
+      this.reply(event.id, `refused: ${event.reason}`, true);
+    } else if (event.k === 'send' && !this.seen.has(event.id)) {
+      if (this.sendRate.take()) {
+        this.seen.add(event.id);
+        this.sendStarts.push(this.handled!);
+        this.deliver(event.id, { to: event.to, body: event.body }, end);
+      } else {
+        this.reply(event.id, 'refused: rate limited', true);
+      }
+    }
+    this.handled = end;
+    this.dirty();
+  }
+
+  private deliver(id: string, req: { to: string; body: string }, end: number): void {
+    this.deliveries = this.deliveries.then(async () => {
+      if (this.stopped) return;
+      try {
+        await this.save(end);
+      } catch {
+        this.sendStarts.shift();
+        this.answer(id, 'refused: agent error');
+        return;
+      }
+      this.sendStarts.shift();
+      this.dirty();
+      if (this.stopped) return;
+      let result: string;
+      try {
+        result = await this.deps.onSend(this.session, req);
+      } catch {
+        result = 'refused: delivery failed';
+      }
+      this.answer(id, result);
+    });
+  }
+
+  private answer(id: string, result: string): void {
+    this.answered.push(id);
+    if (this.answered.length > REMEMBERED_SEND_IDS) this.seen.delete(this.answered.shift()!);
+    this.reply(id, result, false);
+  }
+
+  // One reply at a time per box, and at most MAX_PENDING_REFUSALS refusals waiting: a box
+  // flooding the channel must never make the agent start ssh without bound. A dropped refusal is
+  // covered by the helper's own timeout. Answers to accepted sends are bounded by the send rate.
+  private reply(id: string, result: string, refusal: boolean): void {
+    if (this.stopped) return;
+    if (refusal && this.replies.filter((r) => r.refusal).length >= MAX_PENDING_REFUSALS) {
+      this.note('dropped refusals past the queue');
+      return;
+    }
+    this.replies.push({ id, result, refusal });
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.replying) return;
+    this.replying = true;
+    while (!this.stopped && this.replies.length > 0) {
+      const { id, result } = this.replies.shift()!;
+      try {
+        await this.deps.boxes.replyInto(this.box, id, result);
+      } catch {
+        this.note('a reply failed');
+      }
+    }
+    this.replying = false;
+  }
+
+  private saveable(): number | undefined {
+    return this.sendStarts[0] ?? this.handled;
+  }
+
+  private dirty(): void {
+    if (this.saveTimer !== undefined || this.stopped) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined;
+      void this.save(this.saveable()).catch(() => {});
+    }, SAVE_EVERY_MS);
+    this.saveTimer.unref?.();
+  }
+
+  // Saves run one after another and never move the offset back.
+  private save(offset: number | undefined): Promise<void> {
+    const run = this.saves.then(async () => {
+      if (this.stopped || offset === undefined || offset <= this.lastSaved) return;
+      await this.deps.offsets.set(this.box, offset);
+      this.lastSaved = offset;
+    });
+    this.saves = run.catch(() => this.note('could not save its offset'));
+    return run;
+  }
+
+  private retry(): void {
+    if (this.stopped) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.run();
+    }, this.deps.retryMs ?? 5000);
+    this.retryTimer.unref?.();
+  }
+
+  private note(what: string): void {
+    if (this.logRate.take()) this.deps.log(`box channel ${this.box} (${this.session}): ${what}`);
+  }
+}

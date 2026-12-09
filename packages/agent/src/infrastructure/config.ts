@@ -27,6 +27,8 @@ export interface AgentConfig {
   dictationKeysPath: string;
   clientLogPath: string;
   hookEventLogPath: string;
+  // How far the agent has read each box channel (box name to a byte offset in its event log).
+  boxChannelOffsetsPath: string;
   messageLogPath: string;
   workspaceLogPath: string;
   parkedStorePath: string;
@@ -97,6 +99,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv, home: string): AgentConfig
     dictationKeysPath: join(stateDir, 'dictation-keys.json'),
     clientLogPath: join(stateDir, 'client-log.jsonl'),
     hookEventLogPath: join(stateDir, 'hook-events.jsonl'),
+    boxChannelOffsetsPath: join(stateDir, 'box-channel.json'),
     messageLogPath: join(stateDir, 'messages.jsonl'),
     workspaceLogPath: join(stateDir, 'workspace-log.jsonl'),
     parkedStorePath: join(stateDir, 'parked.json'),

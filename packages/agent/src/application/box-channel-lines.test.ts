@@ -52,6 +52,13 @@ describe('BoxLineSplitter', () => {
     expect(lines).toEqual(['é€']);
   });
 
+  it('reports the offset past a line while handing it over', () => {
+    const seen: Array<[string, number]> = [];
+    const splitter: BoxLineSplitter = new BoxLineSplitter((line) => seen.push([line, splitter.consumed]));
+    splitter.push(Buffer.from('ab\ncde\nf'));
+    expect(seen).toEqual([['ab', 3], ['cde', 7]]);
+  });
+
   it('a stream that ends mid-line resumes at that line start', () => {
     const { lines, splitter } = collect();
     splitter.push(Buffer.from('a\nbc'));
