@@ -1580,6 +1580,10 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
         list: async () => [],
         branches: async () => [],
         remove: async () => undefined,
+        installChannel: async () => undefined,
+        readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, stop: () => undefined }),
+        deliverInto: async () => ({ ok: true }),
+        replyInto: async () => undefined,
       };
       return { boxes, started };
     }

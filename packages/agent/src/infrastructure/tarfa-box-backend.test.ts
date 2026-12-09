@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,8 +8,9 @@ import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { boxPaths, type GuestTarget } from '@tarfa/box/vm';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import { TarfaBoxBackend } from './tarfa-box-backend';
+import { BOX_CHANNEL_SCRIPT } from './box-channel-script';
 
-type Call = { cmd: string; args: readonly string[]; env?: ShellOptions['env']; timeoutMs?: number };
+type Call = { cmd: string; args: readonly string[]; env?: ShellOptions['env']; timeoutMs?: number; input?: Buffer };
 type Reply = Partial<ShellResult> & { stdout?: Buffer };
 
 class FakeShell implements Shell {
@@ -16,7 +18,7 @@ class FakeShell implements Shell {
   constructor(private readonly respond: (cmd: string, args: readonly string[]) => Reply | undefined = () => undefined) {}
 
   async run(cmd: string, args: readonly string[], opts: ShellOptions = {}): Promise<ShellResult> {
-    this.calls.push({ cmd, args, env: opts.env, timeoutMs: opts.timeoutMs });
+    this.calls.push({ cmd, args, env: opts.env, timeoutMs: opts.timeoutMs, input: opts.input });
     return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...this.respond(cmd, args) };
   }
 
@@ -416,5 +418,135 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     const shell = new FakeShell();
     await backend(shell).remove('feat-1');
     expect(shell.guestCmds()).toEqual([expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
+  });
+});
+
+describe('TarfaBoxBackend channel', () => {
+  const boxCmds = (shell: FakeShell) => shell.guestCmds().filter((c) => c.includes("'docker' 'exec'"));
+
+  it('installChannel sends the script on stdin and runs install, never on argv', async () => {
+    const shell = new FakeShell();
+    await backend(shell).installChannel('feat-1');
+    const call = shell.calls.find((c) => c.cmd === 'ssh')!;
+    expect(call.input?.toString('utf8')).toBe(BOX_CHANNEL_SCRIPT);
+    expect(call.args.join(' ')).not.toContain(BOX_CHANNEL_SCRIPT.slice(0, 200));
+    expect(call.args.at(-1)).toContain('channel.cjs install');
+    expect(call.args.at(-1)).toContain("'-u' 'agent'");
+    expect(call.timeoutMs).toBeLessThanOrEqual(60_000);
+  });
+
+  it('installChannel fails when the install fails', async () => {
+    const shell = new FakeShell(() => ({ code: 1, stderr: 'no node' }));
+    await expect(backend(shell).installChannel('feat-1')).rejects.toThrow(/installing the box channel failed \(exit 1\): no node/);
+  });
+
+  it("deliverInto reads the box's JSON answer", async () => {
+    const shell = new FakeShell(() => ({ stdout: Buffer.from('{"ok":true}\n') }));
+    expect(await backend(shell).deliverInto('feat-1', '{"k":"x"}\n')).toEqual({ ok: true });
+    const call = shell.calls.find((c) => c.cmd === 'ssh')!;
+    expect(call.input?.toString('utf8')).toBe('{"k":"x"}\n');
+    expect(call.args.at(-1)).toContain('channel.cjs deliver');
+    const refused = new FakeShell(() => ({ stdout: Buffer.from('{"ok":false,"reason":"unknown workspace"}\n') }));
+    expect(await backend(refused).deliverInto('feat-1', 'f')).toEqual({ ok: false, reason: 'unknown workspace' });
+  });
+
+  it('turns a garbage answer into a printable failure', async () => {
+    const garbage = new FakeShell(() => ({ stdout: Buffer.from('not json') }));
+    expect(await backend(garbage).deliverInto('feat-1', 'f')).toEqual({ ok: false, reason: 'the box gave no answer' });
+    const escape = new FakeShell(() => ({ stdout: Buffer.from(`{"ok":false,"reason":"\\u001b[31m${'x'.repeat(500)}"}\n`) }));
+    const result = await backend(escape).deliverInto('feat-1', 'f');
+    expect(result.ok).toBe(false);
+    const reason = (result as { reason: string }).reason;
+    expect(reason).not.toContain('\u001b');
+    expect(reason.length).toBeLessThanOrEqual(200);
+  });
+
+  it('deliverInto reports a failed exec without throwing', async () => {
+    const shell = new FakeShell(() => ({ code: 255, stderr: 'down' }));
+    expect(await backend(shell).deliverInto('feat-1', 'f')).toEqual({ ok: false, reason: 'the box gave no answer' });
+  });
+
+  it('replyInto refuses an id that is not 16 hex', async () => {
+    const shell = new FakeShell();
+    await expect(backend(shell).replyInto('feat-1', '../../x', 'delivered')).rejects.toThrow(/reply id/);
+    expect(shell.calls).toEqual([]);
+  });
+
+  it("replyInto writes the script's reply format through stdin", async () => {
+    const id = '0123456789abcdef';
+    const shell = new FakeShell();
+    await backend(shell).replyInto('feat-1', id, 'delivered');
+    await backend(shell).replyInto('feat-1', id, 'refused: not your parent');
+    const [a, b] = shell.calls.filter((c) => c.cmd === 'ssh');
+    expect(JSON.parse(a!.input!.toString('utf8'))).toEqual({ result: 'delivered' });
+    expect(JSON.parse(b!.input!.toString('utf8'))).toEqual({ result: 'refused', reason: 'not your parent' });
+    expect(a!.args.at(-1)).toContain(`replies/${id}.json`);
+    expect(a!.args.at(-1)).toContain('mkdir -p');
+  });
+
+  it('start installs the channel before pushing the launch', async () => {
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') return { code: 128, stderr: 'fatal: bad revision' };
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      return undefined;
+    });
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow();
+    const cmds = shell.guestCmds();
+    const run = cmds.findIndex((c) => c.includes("'docker' 'run'"));
+    const install = cmds.findIndex((c) => c.includes('channel.cjs install'));
+    const push = cmds.findIndex((c) => c.includes('.git ]'));
+    expect(run).toBeLessThan(install);
+    expect(install).toBeLessThan(push);
+  });
+
+  it('removes the box when installing the channel fails', async () => {
+    const shell = new FakeShell((_cmd, args) => (guest(args).includes('channel.cjs install') ? { code: 1, stderr: 'boom' } : undefined));
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(/installing the box channel failed/);
+    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+  });
+
+  describe('readChannel', () => {
+    function fakeSpawn() {
+      const stdout = new EventEmitter();
+      const proc = Object.assign(new EventEmitter(), {
+        stdout,
+        stdin: { end: vi.fn(), on: vi.fn() },
+        kill: vi.fn(),
+      });
+      const spawnFn = vi.fn(() => proc);
+      const stream = (from: number | 'end') =>
+        new TarfaBoxBackend({ target, shell: new FakeShell(), recipesDir, spawn: spawnFn as never }).readChannel('feat-1', from);
+      return { proc, spawnFn, stream };
+    }
+
+    it("execs read with the offset as the agent user, over ssh with the agent's child env", () => {
+      const { spawnFn, stream } = fakeSpawn();
+      stream(42);
+      stream('end');
+      const [cmd, args, options] = spawnFn.mock.calls[0] as unknown as [string, string[], { stdio: unknown; env: Record<string, string> }];
+      expect(cmd).toBe('ssh');
+      expect(args).toContain('ServerAliveInterval=10');
+      expect(args.at(-1)).toContain("'docker' 'exec' '-i' '-u' 'agent' 'box-feat-1' 'node' '/home/agent/.tarfa-box/channel.cjs' 'read' '42'");
+      expect((spawnFn.mock.calls[1] as unknown as [string, string[]])[1].at(-1)).toContain("'read' 'end'");
+      expect(options.stdio).toEqual(['pipe', 'pipe', 'ignore']);
+      expect(Object.keys(options.env).some((k) => k.startsWith('TARFA_'))).toBe(false);
+    });
+
+    it('streams chunks and the end, and stop ends stdin and kills ssh', () => {
+      const { proc, stream } = fakeSpawn();
+      const s = stream(0);
+      const chunks: Buffer[] = [];
+      const ended = vi.fn();
+      s.onData((c) => chunks.push(c));
+      s.onEnd(ended);
+      proc.stdout.emit('data', Buffer.from('a'));
+      expect(chunks.map(String)).toEqual(['a']);
+      expect(proc.stdin.end).not.toHaveBeenCalled();
+      proc.emit('close');
+      expect(ended).toHaveBeenCalledTimes(1);
+      s.stop();
+      expect(proc.stdin.end).toHaveBeenCalled();
+      expect(proc.kill).toHaveBeenCalled();
+    });
   });
 });

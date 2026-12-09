@@ -17,6 +17,12 @@ export interface BoxCollectResult {
   kept?: 'dirty';
 }
 
+export interface BoxChannelStream {
+  onData(cb: (chunk: Buffer) => void): void;
+  onEnd(cb: () => void): void;
+  stop(): void;
+}
+
 /** Workspaces whose Claude Code runs in a box of the machine's box VM. */
 export interface BoxBackend {
   /** The VM's unit is active and its state dir exists. Never starts the VM, never throws. */
@@ -37,4 +43,12 @@ export interface BoxBackend {
   branches(projectPath: string): Promise<string[]>;
   /** Removes the box and whatever is in it. */
   remove(name: string): Promise<void>;
+  /** Puts the channel script into the box and runs its install (hooks, settings); throws when that fails. */
+  installChannel(name: string): Promise<void>;
+  /** Tails the box's event log from a byte offset (or its end), over a connection that dies with the stream. */
+  readChannel(name: string, from: number | 'end'): BoxChannelStream;
+  /** Hands one frame to the box's channel; the answer is what the box says, never trusted. */
+  deliverInto(name: string, frame: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** Writes the host's answer to a box's send (`delivered` or `refused: <reason>`) for the waiting helper. */
+  replyInto(name: string, id: string, result: string): Promise<void>;
 }

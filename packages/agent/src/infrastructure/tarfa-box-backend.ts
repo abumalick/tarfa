@@ -1,16 +1,20 @@
+import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { attachCommand, boxExecFor, createBox, listBoxes, removeBox, shq } from '@tarfa/box/boxes';
 import { loadConfig } from '@tarfa/box/config';
+import { parseBoxName } from '@tarfa/box/name';
 import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
 import { fetchOut, hostEnv, NoNewCommitsError, printable, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
-import { boxPaths, guestExec, vmStatus, type GuestTarget } from '@tarfa/box/vm';
-import type { BoxBackend, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
+import { boxPaths, guestExec, sshArgs, vmStatus, type GuestTarget } from '@tarfa/box/vm';
+import type { BoxBackend, BoxChannelStream, BoxCollectResult, BoxLaunch } from '../ports/box-backend-port';
 import { childEnv } from './child-env';
 import { boxAttachProxyArgv } from './box-attach-proxy-argv';
+import { BOX_CHANNEL_SCRIPT } from './box-channel-script';
+import { BOX_SEND_ID } from '../application/box-channel-rules';
 
 const SSH_FAILED = 255;
 // Asked at agent startup: a wedged systemctl must not hold the agent up.
@@ -19,6 +23,8 @@ const PROBE_TIMEOUT_MS = 5000;
 // close or a spawn for guestExec's 10 minutes. Never the bundle fetch, which a large history can
 // make slow: it keeps only guestExec's 10-minute bound.
 const SHORT_STEP_TIMEOUT_MS = 60_000;
+const CHANNEL_DIR = '~/.tarfa-box';
+const MAX_REASON_CHARS = 200;
 
 /** Gives every command @tarfa/box runs the agent's child environment, whatever env it asked for. */
 class ChildEnvShell implements Shell {
@@ -46,6 +52,7 @@ export interface TarfaBoxBackendOptions {
   recipesDir?: string;
   probeTimeoutMs?: number;
   shortStepTimeoutMs?: number;
+  spawn?: typeof nodeSpawn;
 }
 
 export class TarfaBoxBackend implements BoxBackend {
@@ -55,12 +62,14 @@ export class TarfaBoxBackend implements BoxBackend {
   private readonly target: GuestTarget;
   private readonly recipesDir: string;
   private readonly probeTimeoutMs: number;
+  private readonly spawn: typeof nodeSpawn;
 
   constructor(opts: TarfaBoxBackendOptions) {
     this.shell = new ChildEnvShell(opts.shell ?? new NodeShell());
     this.target = opts.target;
     this.recipesDir = opts.recipesDir ?? RECIPES_DIR;
     this.probeTimeoutMs = opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
+    this.spawn = opts.spawn ?? nodeSpawn;
     const short = opts.shortStepTimeoutMs ?? SHORT_STEP_TIMEOUT_MS;
     this.quick = { run: (cmd, args, o = {}) => this.shell.run(cmd, args, { ...o, timeoutMs: Math.min(o.timeoutMs ?? short, short) }) };
   }
@@ -93,6 +102,7 @@ export class TarfaBoxBackend implements BoxBackend {
     await this.requireImage(recipe);
     await createBox(this.shell, this.target, { name, memMiB: recipe?.memMiB, cpus: recipe?.cpus, image: recipe && recipeImage(recipe) });
     try {
+      await this.installChannel(name);
       const seeded = recipe ? await runSeed(this.shell, recipe, projectPath, childEnv()) : [];
       const notes = recipe?.notes === undefined ? launch.notes : await readFile(recipe.notes, 'utf8');
       await pushIn(this.shell, boxExecFor(this.shell, this.target, name), projectPath, name, 'HEAD', [...extras, ...seeded], {
@@ -134,6 +144,55 @@ export class TarfaBoxBackend implements BoxBackend {
     } catch (error) {
       return { fetched, removed: false, error: clean(error).message };
     }
+  }
+
+  async installChannel(name: string): Promise<void> {
+    const script = `${CHANNEL_DIR}/channel.cjs`;
+    const cmd = `mkdir -p ${CHANNEL_DIR} && cat > ${script}.new && mv ${script}.new ${script} && node ${script} install < ${script}`;
+    const result = await boxExecFor(this.quick, this.target, name).run(cmd, Buffer.from(BOX_CHANNEL_SCRIPT), { login: false });
+    if (result.code !== 0) throw new Error(`installing the box channel failed (exit ${result.code}): ${result.stderr.trim()}`);
+  }
+
+  readChannel(name: string, from: number | 'end'): BoxChannelStream {
+    const remote = ['sudo', 'docker', 'exec', '-i', '-u', 'agent', `box-${parseBoxName(name)}`, 'node', '/home/agent/.tarfa-box/channel.cjs', 'read', String(from)].map(shq).join(' ');
+    // stdin stays open for the stream's life: the in-box reader exits when it closes, so a dead host takes it along.
+    const child = this.spawn('ssh', [...sshArgs(this.target, 5), '-o', 'ServerAliveInterval=10', '--', remote], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      env: childEnv(),
+    });
+    return {
+      onData: (cb) => child.stdout.on('data', cb),
+      onEnd: (cb) => child.once('close', cb),
+      stop: () => {
+        child.stdin.end();
+        child.kill();
+      },
+    };
+  }
+
+  async deliverInto(name: string, frame: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const noAnswer = { ok: false, reason: 'the box gave no answer' } as const;
+    const result = await boxExecFor(this.quick, this.target, name)
+      .run(`node ${CHANNEL_DIR}/channel.cjs deliver`, Buffer.from(frame), { login: false, maxStdoutBytes: 65_536 })
+      .catch(() => undefined);
+    if (result === undefined || result.code !== 0) return noAnswer;
+    try {
+      const answer: unknown = JSON.parse(result.stdout.toString('utf8').split('\n')[0] ?? '');
+      if (typeof answer !== 'object' || answer === null) return noAnswer;
+      const { ok, reason } = answer as { ok?: unknown; reason?: unknown };
+      if (ok === true) return { ok: true };
+      return { ok: false, reason: printable(typeof reason === 'string' ? reason : 'refused', MAX_REASON_CHARS) };
+    } catch {
+      return noAnswer;
+    }
+  }
+
+  async replyInto(name: string, id: string, result: string): Promise<void> {
+    if (!BOX_SEND_ID.test(id)) throw new Error('reply id is not 16 hex characters');
+    const reply = result === 'delivered' ? { result: 'delivered' } : { result: 'refused', reason: result.replace(/^refused: /, '') };
+    const file = `${CHANNEL_DIR}/replies/${id}.json`;
+    const out = await boxExecFor(this.quick, this.target, name).run(`mkdir -p ${CHANNEL_DIR}/replies && cat > ${file}`, Buffer.from(JSON.stringify(reply)), { login: false });
+    if (out.code !== 0) throw new Error(`replying into the box failed (exit ${out.code}): ${out.stderr.trim()}`);
   }
 
   private async unfetchedWork(name: string): Promise<boolean> {

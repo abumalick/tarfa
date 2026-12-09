@@ -29,6 +29,10 @@ function makeDeps(overrides: Partial<SpawnWorkspaceDeps> = {}) {
     list: vi.fn(async () => [] as string[]),
     branches: vi.fn(async (_projectPath: string) => [] as string[]),
     remove: vi.fn(async (_name: string) => {}),
+    installChannel: async () => undefined,
+    readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, stop: () => undefined }),
+    deliverInto: async () => ({ ok: true as const }),
+    replyInto: async () => undefined,
   };
   const deps: SpawnWorkspaceDeps = {
     codex,

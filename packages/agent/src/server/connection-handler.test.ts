@@ -604,6 +604,10 @@ describe('ConnectionHandler control routing', () => {
         list: async () => ['perch-zz'],
         branches: async () => [],
         remove: vi.fn(async () => undefined),
+        installChannel: async () => undefined,
+        readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, stop: () => undefined }),
+        deliverInto: async () => ({ ok: true as const }),
+        replyInto: async () => undefined,
       };
     }
     async function create(message: Record<string, unknown>, opts: { boxes?: ReturnType<typeof boxes>; titleLock?: boolean } = {}) {
@@ -1085,6 +1089,10 @@ describe('ConnectionHandler park/unpark', () => {
       list: async () => [],
       branches: async () => [],
       remove: vi.fn(async () => undefined),
+      installChannel: async () => undefined,
+      readChannel: () => ({ onData: () => undefined, onEnd: () => undefined, stop: () => undefined }),
+      deliverInto: async () => ({ ok: true as const }),
+      replyInto: async () => undefined,
     };
     const { handler, send, tmux, sent, workspaceLog } = makeHandler({ command: 'box', box: 'acme-1', boxes });
     vi.mocked(tmux.killSession).mockImplementation(async () => void order.push('kill'));
