@@ -3,7 +3,9 @@ import type { BoxChannelOffsetsPort } from '../ports/box-channel-offsets-port';
 import { atomicWrite } from './atomic-write';
 
 // ~/.tarfa/box-channel.json: { "<box>": <offset> }. Loaded once and kept in memory; a missing or
-// corrupt file starts empty, which only makes a box's reader start at the end of its log.
+// corrupt file starts empty, which only makes a box's reader start at the end of its log. Any other
+// read error fails the call and is tried again on the next, so the file is never rewritten from
+// an empty map it could not read.
 // Writes go one after another: atomicWrite's temp name is per process, so two at once collide.
 export class FileBoxChannelOffsets implements BoxChannelOffsetsPort {
   private loaded: Promise<Map<string, number>> | undefined;
@@ -34,7 +36,11 @@ export class FileBoxChannelOffsets implements BoxChannelOffsetsPort {
   }
 
   private load(): Promise<Map<string, number>> {
-    this.loaded ??= readFile(this.path, 'utf8').then(parse, () => new Map<string, number>());
+    this.loaded ??= readFile(this.path, 'utf8').then(parse, (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return new Map<string, number>();
+      this.loaded = undefined;
+      throw err;
+    });
     return this.loaded;
   }
 }

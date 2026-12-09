@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileBoxChannelOffsets } from './file-box-channel-offsets';
@@ -44,5 +44,16 @@ describe('FileBoxChannelOffsets', () => {
     const offsets = new FileBoxChannelOffsets(file);
     await Promise.all([offsets.set('acme-1', 1), offsets.set('acme-2', 2), offsets.set('acme-3', 3)]);
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ 'acme-1': 1, 'acme-2': 2, 'acme-3': 3 });
+  });
+
+  it.skipIf(process.getuid?.() === 0)('an unreadable file fails get and is never rewritten from empty', async () => {
+    await writeFile(file, JSON.stringify({ 'acme-1': 9 }), { mode: 0o600 });
+    await chmod(file, 0o000);
+    const offsets = new FileBoxChannelOffsets(file);
+    await expect(offsets.get('acme-1')).rejects.toThrow();
+    await expect(offsets.set('acme-2', 3)).rejects.toThrow();
+    await chmod(file, 0o600);
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ 'acme-1': 9 });
+    expect(await offsets.get('acme-1')).toBe(9);
   });
 });

@@ -299,6 +299,46 @@ describe('BoxChannels', () => {
     t.channels.stop();
   });
 
+  it('refuses a send the host does not deliver in 30 s and moves on', async () => {
+    const t = setup();
+    let n = 0;
+    t.setOnSend(() => (n++ === 0 ? new Promise(() => {}) : Promise.resolve('delivered')));
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    t.stream().emit(start(0) + send(1) + send(2));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(t.replies).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.replies.map((r) => r.result)).toEqual(['refused: the host did not deliver in time', 'delivered']);
+    t.channels.stop();
+  });
+
+  it('retries when the saved offset cannot be read', async () => {
+    const t = setup();
+    vi.mocked(t.offsets.get).mockRejectedValueOnce(new Error('EACCES'));
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    expect(t.boxes.readChannel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.boxes.readChannel).toHaveBeenCalledTimes(1);
+    t.channels.stop();
+  });
+
+  it('a throw while handling a line never escapes into the stream', async () => {
+    const t = setup();
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    t.stream().emit(start(0));
+    vi.spyOn(Date, 'now').mockImplementationOnce(() => {
+      throw new Error('clock');
+    });
+    expect(() => t.stream().emit(hook())).not.toThrow();
+    t.stream().emit(hook());
+    expect(t.hooks).toHaveLength(1);
+    await flush();
+    t.channels.stop();
+  });
+
   it('answers a repeated send id once', async () => {
     const t = setup();
     let release!: (r: string) => void;

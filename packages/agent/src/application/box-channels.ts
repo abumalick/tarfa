@@ -12,6 +12,7 @@ export interface BoxChannelsDeps {
   now(): number;
   log(line: string): void;
   retryMs?: number;
+  sendTimeoutMs?: number;
 }
 
 const SAVE_EVERY_MS = 1000;
@@ -19,6 +20,7 @@ const LOG_EVERY_MS = 10_000;
 const MAX_PENDING_REFUSALS = 4;
 const REMEMBERED_SEND_IDS = 100;
 const ERROR_CHARS = 200;
+const SEND_TIMEOUT_MS = 30_000;
 
 /** One reader per boxed workspace, each tailing its box's channel. */
 export class BoxChannels {
@@ -113,12 +115,7 @@ class BoxReader {
     try {
       await this.deps.boxes.installChannel(this.box);
       if (this.stopped) return;
-      let from: number | undefined;
-      try {
-        from = await this.deps.offsets.get(this.box);
-      } catch {
-        from = undefined;
-      }
+      const from = await this.deps.offsets.get(this.box);
       if (this.stopped) return;
       stream = this.deps.boxes.readChannel(this.box, from ?? 'end');
     } catch (err) {
@@ -141,7 +138,12 @@ class BoxReader {
       this.handle(event, base + splitter.consumed);
     });
     stream.onData((chunk) => {
-      if (this.stream === stream) splitter.push(chunk);
+      if (this.stream !== stream) return;
+      try {
+        splitter.push(chunk);
+      } catch {
+        this.note('a line could not be handled');
+      }
     });
     stream.onEnd(() => {
       if (this.stream !== stream) return;
@@ -193,14 +195,24 @@ class BoxReader {
       this.sendStarts.shift();
       this.dirty();
       if (this.stopped) return;
-      let result: string;
-      try {
-        result = await this.deps.onSend(this.session, req);
-      } catch {
-        result = 'refused: delivery failed';
-      }
-      this.answer(id, result);
+      this.answer(id, await this.send(req));
+    }).catch(() => this.note('a delivery failed'));
+  }
+
+  // A hung delivery would hold every later send and the saved offset, so it gets a deadline.
+  private async send(req: { to: string; body: string }): Promise<string> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<string>((resolve) => {
+      timer = setTimeout(() => resolve('refused: the host did not deliver in time'), this.deps.sendTimeoutMs ?? SEND_TIMEOUT_MS);
+      timer.unref?.();
     });
+    try {
+      return await Promise.race([this.deps.onSend(this.session, req), timeout]);
+    } catch {
+      return 'refused: delivery failed';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private answer(id: string, result: string): void {
