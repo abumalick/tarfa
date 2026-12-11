@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { ABOUT_PATHS } from '../core/about-paths';
   import { LEGAL_PATHS, SOURCE_URL } from '../core/legal-pages';
-  import { msg } from '../i18n.svelte';
+  import { language, msg } from '../i18n.svelte';
 
   let { accept = false }: { accept?: boolean } = $props();
 </script>
@@ -13,6 +14,7 @@
   </p>
 {:else}
   <p class="legal" data-testid="legal-links">
+    <a href={ABOUT_PATHS[language()]}>{msg().legal.about}</a> ·
     <a href={LEGAL_PATHS.terms}>{msg().legal.terms}</a> · <a href={LEGAL_PATHS.privacy}>{msg().legal.privacy}</a> ·
     <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">{msg().legal.source}</a>
   </p>

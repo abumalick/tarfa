@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { TarfaStore } from '../store.svelte';
-  import { msg } from '../i18n.svelte';
+  import { ABOUT_PATHS } from '../core/about-paths';
+  import { language, msg } from '../i18n.svelte';
 
   let {
     store,
@@ -23,6 +24,7 @@
   <section class="install" data-testid="install-first">
     <h1>{msg().app.installFirst.title(store.installFirst.name)}</h1>
     <p class="lead">{msg().app.installFirst.lead}</p>
+    <p class="about"><a href={ABOUT_PATHS[language()]} target="_blank" rel="noopener noreferrer">{msg().legal.about}</a></p>
     <ol>
       <li>
         <button type="button" class="cta" onclick={copyLink}>
@@ -47,7 +49,9 @@
 <style>
   .install { max-width: 32rem; margin: 0 auto; padding: 1.5rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); }
   h1 { margin: 0; font-size: 1.25rem; line-height: 1.3; }
-  .lead { margin: 0.5rem 0 1.25rem; color: var(--text-dim); }
+  .lead { margin: 0.5rem 0 0.5rem; color: var(--text-dim); }
+  .about { margin: 0 0 1.25rem; }
+  .about a { color: var(--accent); }
   ol { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.9rem; }
   li { line-height: 1.45; }
   .cta {

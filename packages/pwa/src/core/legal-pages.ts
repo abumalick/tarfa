@@ -4,6 +4,8 @@
 // a self-hoster's copy names its own operator, and a build with none says so.
 // The text stays English only: one authoritative wording, nothing to keep in sync.
 
+import { escapeHtml, renderStaticPage } from './static-page';
+
 export type Operator = { name: string; email: string; law: string };
 export type LegalPage = 'terms' | 'privacy';
 
@@ -23,10 +25,6 @@ export function readOperator(env: Record<string, string | undefined>): Operator 
   if (missing.length) throw new Error(`set all of ${OPERATOR_VARS.join(', ')} or none (missing ${missing.join(', ')})`);
   if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) throw new Error(`TARFA_OPERATOR_EMAIL is not an email address: ${email}`);
   return { name, email, law };
-}
-
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
 function contact(op: Operator): string {
@@ -136,39 +134,11 @@ ${controller}
 
 const TITLES: Record<LegalPage, string> = { terms: 'Terms of use', privacy: 'Privacy notice' };
 
-// No script: this origin holds every phone's device keys. The policy also refuses what a host
-// injects into the HTML it serves (Cloudflare's analytics beacon), as the app's own CSP does.
-export const LEGAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'";
-
 export function renderLegalPage(page: LegalPage, op: Operator | null): string {
-  const body = page === 'terms' ? terms(op) : privacy(op);
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${LEGAL_CSP}">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tarfa · ${TITLES[page]}</title>
-<style>
-  :root { color-scheme: light dark; --bg: #ffffff; --text: #1b1b1b; --muted: #5d5d5d; --link: #0b62c4; --code: #f0f0f0; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #111111; --text: #e8e8e8; --muted: #a3a3a3; --link: #6cb4ff; --code: #222222; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 -apple-system, system-ui, sans-serif; }
-  main { max-width: 42rem; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) 16px 3rem; }
-  a { color: var(--link); }
-  .back { display: inline-block; padding: 0.6rem 0; min-height: 44px; box-sizing: border-box; }
-  h1 { font-size: 1.6rem; margin: 0.5rem 0 0.25rem; }
-  h2 { font-size: 1.05rem; margin: 1.6rem 0 0.4rem; }
-  .updated, .note { color: var(--muted); }
-  code { background: var(--code); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
-  ul { padding-left: 1.3rem; }
-</style>
-</head>
-<body>
-<main>
-<a class="back" href="/">‹ Back to Tarfa</a>
-${body.trim()}
-</main>
-</body>
-</html>
-`;
+  return renderStaticPage({
+    lang: 'en',
+    title: `Tarfa · ${TITLES[page]}`,
+    backLabel: '‹ Back to Tarfa',
+    body: page === 'terms' ? terms(op) : privacy(op),
+  });
 }

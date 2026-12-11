@@ -22,7 +22,8 @@
   import { effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
   import { risers, urgency, type Ranked } from '../core/risers';
   import { statusAge } from '../core/status-age';
-  import { msg } from '../i18n.svelte';
+  import { language, msg } from '../i18n.svelte';
+  import { ABOUT_PATHS } from '../core/about-paths';
   import { longPress } from './long-press';
 
   const AGE_TICK_MS = 30_000;
@@ -399,6 +400,7 @@
     <p class="empty-title">{msg().home.noMachines}</p>
     <p class="empty-sub">{msg().home.noMachinesSub}</p>
     <button type="button" class="cta" onclick={() => store.goSettings()}>{msg().home.addMachine}</button>
+    <p class="about-link"><a href={ABOUT_PATHS[language()]}>{msg().legal.about}</a></p>
     <LegalLinks accept />
   </div>
 {:else if store.homeView === 'connecting'}
@@ -616,6 +618,8 @@
   }
   .empty-title { margin: 0; font-size: 1.1rem; font-weight: 600; }
   .empty-sub { margin: 0.4rem 0 1.25rem; color: var(--text-dim); }
+  .about-link { margin: 1.25rem 0 0; }
+  .about-link a { color: var(--accent); }
   .cta {
     min-height: 44px;
     padding: 0 1.1rem;

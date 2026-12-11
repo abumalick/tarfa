@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, LEGAL_CSP, readOperator, renderLegalPage, type Operator } from './legal-pages';
+import { readOperator, renderLegalPage, type Operator } from './legal-pages';
+import { escapeHtml, STATIC_PAGE_CSP as LEGAL_CSP } from './static-page';
 
 const op: Operator = { name: 'Jane Doe', email: 'privacy@example.org', law: 'Examplestan' };
 

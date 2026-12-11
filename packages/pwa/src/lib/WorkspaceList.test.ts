@@ -147,6 +147,21 @@ describe('WorkspaceList', () => {
     expect(store.goSettings).toHaveBeenCalled();
   });
 
+  it('links "What is Tarfa?" from the empty home screen, in the app language', () => {
+    render(WorkspaceList, { props: { store: fakeStore([], [], null, 'add-machine') as never } });
+    expect(screen.getByRole('link', { name: 'What is Tarfa?' }).getAttribute('href')).toBe('/about');
+  });
+
+  it('links the French page when the app speaks French', () => {
+    setLanguage('fr');
+    try {
+      render(WorkspaceList, { props: { store: fakeStore([], [], null, 'add-machine') as never } });
+      expect(screen.getByRole('link', { name: 'Qu’est-ce que Tarfa ?' }).getAttribute('href')).toBe('/fr/about');
+    } finally {
+      setLanguage('en');
+    }
+  });
+
   it('says using the app accepts its terms and privacy notice, with links to both', () => {
     render(WorkspaceList, { props: { store: fakeStore([], [], null, 'add-machine') as never } });
     expect(screen.getByTestId('legal-accept')).toHaveTextContent(/by using tarfa you accept/i);

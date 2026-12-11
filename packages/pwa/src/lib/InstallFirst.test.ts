@@ -11,6 +11,13 @@ function fakeStore() {
 }
 
 describe('InstallFirst', () => {
+  it('opens "What is Tarfa?" in a new tab, so the pairing link stays on this screen', () => {
+    render(InstallFirst, { props: { store: fakeStore(), copy: vi.fn() } });
+    const link = screen.getByRole('link', { name: 'What is Tarfa?' });
+    expect(link.getAttribute('href')).toBe('/about');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
   it('names the machine and says the code is still unused', () => {
     render(InstallFirst, { props: { store: fakeStore(), copy: vi.fn() } });
     expect(screen.getByRole('heading').textContent).toMatch(/dev box/);

@@ -10,6 +10,9 @@ import { CONTENT_SECURITY_POLICY } from './src/core/csp';
 import { buildHeadersFile, HEADERS_FILE, SECURITY_HEADERS } from './src/core/security-headers';
 import { appIdentity, parseAppFlavor, type AppIdentity } from './src/core/app-flavor';
 import { LEGAL_FILES, readOperator, renderLegalPage, type LegalPage } from './src/core/legal-pages';
+import { ABOUT_FILES } from './src/core/about-paths';
+import { renderAboutPage } from './src/core/about-page';
+import { LANGUAGES } from './src/core/i18n/language';
 
 const buildLabel = process.env.TARFA_BUILD_LABEL ?? 'main';
 // A per-build id (timestamp) that changes on every build, even a rebuild of the same
@@ -30,7 +33,8 @@ function emitVersionFile(label: string, id: string): Plugin {
   };
 }
 
-// terms.html and privacy.html, with the operator named by the build's TARFA_OPERATOR_* (see legal-pages.ts).
+// terms.html and privacy.html, with the operator named by the build's TARFA_OPERATOR_* (see legal-pages.ts),
+// and the about page in each language (about-page.ts).
 // Emitted in the bundle, so the service worker precaches them like the app shell.
 function emitLegalPages(): Plugin {
   const operator = readOperator(process.env);
@@ -39,6 +43,9 @@ function emitLegalPages(): Plugin {
     generateBundle() {
       for (const page of Object.keys(LEGAL_FILES) as LegalPage[]) {
         this.emitFile({ type: 'asset', fileName: LEGAL_FILES[page], source: renderLegalPage(page, operator) });
+      }
+      for (const lang of LANGUAGES) {
+        this.emitFile({ type: 'asset', fileName: ABOUT_FILES[lang], source: renderAboutPage(lang) });
       }
     },
   };
