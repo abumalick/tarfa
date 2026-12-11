@@ -15,7 +15,12 @@ Where the PWA is served (tarfa.app, the staging origin), what a public origin ca
   `CLOUDFLARE_ACCOUNT_ID` in main's gitignored `deploy/pwa-deploy.env` (or `--env-file`), with `PWA_DEPLOY_TOKEN_CMD` printing the scoped API token wrangler gets (never a wrangler login).
   **The build also emits `/terms` and `/privacy`** (`core/legal-pages.ts`, script-free, precached by
   the service worker), linked from the first-run screen (whose line says using the app accepts them)
-  and Settings. The repo's text names no operator: the name, contact and governing law come from
+  and Settings. It emits `/about` and `/fr/about` the same way (`core/about-page.ts`, the
+  "What is Tarfa?" page for people who have never heard of it), sharing their shell
+  (`core/static-page.ts`); unlike the legal text it is translated, typed in `core/about-text.ts` so a
+  missing French entry fails the typecheck, and the app imports only `core/about-paths.ts`, so the
+  text stays out of its bundle. The install screen opens it in a new tab: its one-use pairing link
+  would not survive a round trip. The repo's text names no operator: the name, contact and governing law come from
   `TARFA_OPERATOR_*` in the env file at build, HTML-escaped, so a self-hoster's copy names its own;
   a production deploy and `--dry-run` refuse without them. Keep personal names out of the repo.
   **Its storage keys are `tarfa.*`** (localStorage), `tarfa-device` (IndexedDB) and

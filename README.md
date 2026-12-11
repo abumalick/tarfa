@@ -1,20 +1,32 @@
 # Tarfa
 
-> **A personal project, actively maintained.** Its author uses it every day and keeps
-> shipping updates. Issues and pull requests are welcome, within the bar set under
-> [Contributing](#contributing).
+**Keep many coding agents organized while they run in parallel.**
 
-Tarfa is a mobile-first PWA for watching and driving [Claude Code](https://claude.com/claude-code)
-sessions running in tmux on several machines, from a phone, over an end-to-end encrypted
-connection to each machine. The app is served at [tarfa.app](https://tarfa.app).
+Tarfa runs your [Claude Code](https://claude.com/claude-code) and Codex sessions on computers you
+own and shows all of them in one list, on your phone, tablet or computer, at
+[tarfa.app](https://tarfa.app).
+
+- **Agents tell you when they need you.** A session waiting on you rises to the top of the list;
+  once it is back at work it drops to the bottom. No more checking each terminal in turn.
+- **Built for many sessions across many projects.** Filter by project, park work that waits on
+  someone else, and always know what each session is about.
+- **Your agents keep working when you leave.** They run on a machine that stays on, not on your
+  laptop: an agent stops only when it needs you.
+- **The same list everywhere.** Phone, tablet or computer, in any modern browser, over an
+  end-to-end encrypted connection to each machine.
+
+From one agent started from your phone, by voice, to an orchestrator running a team of workspaces
+across several machines: see the [guide](docs/GUIDE.md), or [tarfa.app/about](https://tarfa.app/about)
+for the short version. To install it: [`docs/SETUP-MACHINE.md`](docs/SETUP-MACHINE.md).
+
+> **Status:** a personal project, actively maintained and used every day; expect to adapt it to
+> your own setup. Issues and pull requests are welcome, within the bar set under
+> [Contributing](#contributing).
 
 Tarfa was formerly called **Perch**. Its npm package is `@tarfa/cli`, the command
 is `tarfa`, and an agent keeps its state in `~/.tarfa`. A machine set up under the old name
 moves over with `tarfa setup` (`docs/DEPLOY.md`, "A machine set up as Perch"), keeping its
 agent key, so no phone pairs again; `perch` still runs `tarfa` for one release.
-
-It is shaped around one person's machines and habits, so expect to adapt it to your own
-setup; `docs/SETUP-MACHINE.md` walks through running it on a machine of your own.
 
 ## How it works
 
@@ -37,6 +49,7 @@ against fakes, with a Playwright e2e suite driving the PWA against a fake agent.
 
 ## Where to look
 
+- `docs/GUIDE.md` — what you can do with Tarfa, from one agent to an orchestrator across machines.
 - `docs/SETUP-MACHINE.md` — setting up your own machine end to end: preparing Ubuntu, the
   agent, publishing it with Tailscale, the app (tarfa.app or your own), pairing your phone, a second Linux
   user with its own agent on the same machine, and the pitfalls.

@@ -43,7 +43,8 @@ the phone's device key, and streams its terminals. No agent listens off loopback
   (`tarfa.language`); `main.ts` applies it before the pairing prompt. Not translated: what the
   agent sends, commands inside messages, key caps, model and provider names, the default
   dictation presets, the body of the `/terms` and `/privacy` pages (one authoritative English
-  text; their link labels are translated), and anything that only reaches a log. Connection diagnostics stay English
+  text; their link labels are translated, and `/about` is, in `core/about-text.ts`), and anything
+  that only reaches a log. Connection diagnostics stay English
   at the source (the connection log keeps them) and are worded at display
   (`lib/machine-status.ts`).
 
@@ -116,7 +117,7 @@ automatically: open the matching one before changing that area.
   enrolment, pairing codes and links, refusals, push-on-handshake, secret files, `childEnv`,
   session channels and their ack backpressure (media, browser stream), the hooks secret kept off
   argv (`tarfa-hook.sh`), and the PWA's CSP (`core/csp.ts`).
-- `docs/PWA-HOSTING.md` — tarfa.app and `pwa-deploy.sh`, legal pages, the staging (Tarfa Dev)
+- `docs/PWA-HOSTING.md` — tarfa.app and `pwa-deploy.sh`, legal pages and the about page, the staging (Tarfa Dev)
   origin, what a public origin can reach, the cold-launch path.
 - `docs/WORKSPACES.md` — hidden folders, launchers, the create form's `--model` quoting,
   lifecycle log, parking, lost-server recovery, workspace ids, the `tarfa` CLI
