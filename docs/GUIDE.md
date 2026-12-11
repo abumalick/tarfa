@@ -46,11 +46,11 @@ several projects at once. A workspace that needs you in a hidden project is neve
 under the chips counts them.
 
 Some work cannot finish today: it waits on someone's feedback, or you do not have time for it.
-**Park** it. Parking stops the session and frees the machine, but keeps the conversation: the
+**Park** it (Claude Code workspaces). Parking stops the session and frees the machine, but keeps the conversation: the
 workspace stays in the list, under **Parked**, and opening it later resumes the same Claude
 conversation where it left off.
 
-When you are away from the screen (walking, driving, cooking), tap 🔊 to have a reply read aloud,
+When you are away from the screen (walking, driving, cooking), tap 🔊 to have Claude’s last reply read aloud,
 with your device's own voice or with ElevenLabs.
 
 **What you see.** A list that sorts itself by who needs you, colored by project, with the parked
@@ -89,12 +89,12 @@ they work in any project: copy them into `~/.claude/skills/`. Details:
 [`WORKSPACES.md`](WORKSPACES.md) and [`MESSAGING.md`](MESSAGING.md).
 
 **Stages.** Besides what an agent is doing right now (working, needs you), a workspace can record
-where its task stands: in progress, in review, blocked on someone, done. Set it from the phone or
+where its task stands: To do, In progress, Review, Blocked or Done (turn on Settings → Task stages). Set it from the phone or
 with `tarfa stage`, so a long-running piece of work says where it is at a glance.
 
 **Boxed workspaces.** `tarfa spawn --box` runs Claude Code in an isolated container with its own
-copy of the project and no credentials, for work you want kept away from the host. It needs the
-box VM set up first: [`BOXES.md`](BOXES.md).
+copy of the project and no credentials, for work you want kept away from the host. It needs a source
+checkout of Tarfa and its box VM set up first: [`BOXES.md`](BOXES.md).
 
 **Around the terminal.** A keyboard bar with the keys a phone lacks (Esc, Tab, arrows, a cursor
 pad), file and image viewers, attaching a photo or file from the phone to a session, sharing into

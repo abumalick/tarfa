@@ -43,7 +43,7 @@ const en: AboutText = {
     },
     {
       title: 'Built for many sessions across many projects',
-      body: 'Filter the list by project, and park work that waits on someone else or that you will pick up later. You always know what each session is about.',
+      body: 'Filter the list by project, and park Claude Code work that waits on someone else or that you will pick up later. You always know what each session is about.',
     },
     {
       title: 'Your agents keep working when you leave',
@@ -62,7 +62,7 @@ const en: AboutText = {
     },
     {
       title: 'Run many',
-      body: 'Launch several agents on several projects. Answer whichever is on top, filter by project when you focus on one, park what can wait. Have replies read aloud when you are away from the screen.',
+      body: 'Launch several agents on several projects. Answer whichever is on top, filter by project when you focus on one, park what can wait. Have Claude’s replies read aloud when you are away from the screen.',
     },
     {
       title: 'Go further',
@@ -71,11 +71,10 @@ const en: AboutText = {
   ],
   startTitle: 'Get started',
   prerequisites:
-    'You need a Linux or macOS machine that stays on, with Claude Code or Codex installed, and a way for your phone to reach it: Tailscale, or a reverse proxy of your own. Dictation needs an ElevenLabs or OpenRouter key; read-aloud can use your device’s own voice.',
+    'You need a Linux or macOS machine that stays on, with tmux, mise and Claude Code or Codex installed, and a way for your phone to reach it: Tailscale, or a reverse proxy of your own. Dictation needs an ElevenLabs or OpenRouter key; read-aloud can use your device’s own voice.',
   steps: [
-    { text: 'Install the agent on the machine, from the npm package', command: '@tarfa/cli' },
-    { text: 'Set it up', command: 'tarfa setup' },
-    { text: 'Pair this device', command: 'tarfa pair' },
+    { text: 'Install the agent on the machine', command: 'mise use -g node@24 npm:@tarfa/cli' },
+    { text: 'Set it up and pair this device', command: 'tarfa setup --tailscale serve --pair' },
   ],
   setupLink: 'Step-by-step setup guide',
   moreTitle: 'Learn more',
@@ -101,7 +100,7 @@ const fr: AboutText = {
     },
     {
       title: 'Pensé pour de nombreuses sessions sur de nombreux projets',
-      body: 'Filtrez la liste par projet, et mettez de côté le travail qui attend quelqu’un d’autre ou que vous reprendrez plus tard. Vous savez toujours de quoi parle chaque session.',
+      body: 'Filtrez la liste par projet, et mettez de côté le travail Claude Code qui attend quelqu’un d’autre ou que vous reprendrez plus tard. Vous savez toujours de quoi parle chaque session.',
     },
     {
       title: 'Vos agents continuent quand vous partez',
@@ -119,8 +118,8 @@ const fr: AboutText = {
       body: 'Installez Tarfa sur une machine toujours allumée. Depuis votre téléphone, ouvrez un nouvel espace de travail dans un dossier de projet, dites à l’agent quoi faire, et rangez le téléphone. Parlez au lieu de taper : la dictée transforme votre voix en message.',
     },
     {
-      title: 'En lancer beaucoup',
-      body: 'Lancez plusieurs agents sur plusieurs projets. Répondez à celui qui est en haut, filtrez par projet quand vous vous concentrez sur un seul, mettez de côté ce qui peut attendre. Faites-vous lire les réponses à voix haute quand vous êtes loin de l’écran.',
+      title: 'Passer à plusieurs',
+      body: 'Lancez plusieurs agents sur plusieurs projets. Répondez à celui qui est en haut, filtrez par projet quand vous vous concentrez sur un seul, mettez de côté ce qui peut attendre. Faites-vous lire les réponses de Claude à voix haute quand vous êtes loin de l’écran.',
     },
     {
       title: 'Aller plus loin',
@@ -129,18 +128,17 @@ const fr: AboutText = {
   ],
   startTitle: 'Démarrer',
   prerequisites:
-    'Il vous faut une machine Linux ou macOS toujours allumée, avec Claude Code ou Codex installé, et un moyen pour votre téléphone de l’atteindre : Tailscale, ou votre propre reverse proxy. La dictée demande une clé ElevenLabs ou OpenRouter ; la lecture à voix haute peut utiliser la voix de votre appareil.',
+    'Il vous faut une machine Linux ou macOS toujours allumée, avec tmux, mise et Claude Code ou Codex installés, et un moyen pour votre téléphone de l’atteindre : Tailscale, ou votre propre proxy inverse. La dictée demande une clé ElevenLabs ou OpenRouter ; la lecture à voix haute peut utiliser la voix de votre appareil.',
   steps: [
-    { text: 'Installez l’agent sur la machine, depuis le paquet npm', command: '@tarfa/cli' },
-    { text: 'Configurez-le', command: 'tarfa setup' },
-    { text: 'Associez cet appareil', command: 'tarfa pair' },
+    { text: 'Installez l’agent sur la machine', command: 'mise use -g node@24 npm:@tarfa/cli' },
+    { text: 'Configurez-le et associez cet appareil', command: 'tarfa setup --tailscale serve --pair' },
   ],
   setupLink: 'Guide d’installation pas à pas (en anglais)',
   moreTitle: 'En savoir plus',
   guideLink: 'Guide : ce que vous pouvez faire avec Tarfa (en anglais)',
   sourceLink: 'Code source (open source, MIT)',
   terms: 'Conditions d’utilisation (en anglais)',
-  privacy: 'Confidentialité (en anglais)',
+  privacy: 'Politique de confidentialité (en anglais)',
 };
 
 export const ABOUT_TEXT: Record<Language, AboutText> = { en, fr };
