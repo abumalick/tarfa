@@ -28,7 +28,10 @@ export function workspaceState(w: Workspace): string {
 }
 
 function statusCell(w: Workspace): string {
-  const status = workspaceState(w);
+  const state = workspaceState(w);
+  // Only here, not in workspaceState: `tarfa wait` reads that, and a child whose background
+  // tests still run has not stopped.
+  const status = state === 'working' && w.turnEnded ? 'waiting' : state;
   return w.urgent ? `${status} (urgent)` : status;
 }
 

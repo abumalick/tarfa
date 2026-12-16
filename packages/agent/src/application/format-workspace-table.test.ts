@@ -68,4 +68,9 @@ describe('formatWorkspaceTable', () => {
     const out = formatWorkspaceTable([ws({ waiting: true })], { now: NOW, home: '/home/u' });
     expect(out.split('\n')[1]).toMatch(/^perch-aaaaaa +- +waiting +5m /);
   });
+
+  it('shows a turn that ended on pending work as waiting', () => {
+    const out = formatWorkspaceTable([ws({ turnEnded: true })], { now: NOW, home: '/home/u' });
+    expect(out.split('\n')[1]).toMatch(/^perch-aaaaaa +- +waiting +5m /);
+  });
 });

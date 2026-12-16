@@ -112,4 +112,12 @@ describe('WaitTracker', () => {
       { id: 'c', state: 'gone' },
     ]);
   });
+
+  // A child whose tests run in the background resumes by itself: waking its orchestrator is noise.
+  it('keeps waiting through a turn that ended on pending work', () => {
+    const t = new WaitTracker(['a'], T0);
+    const held = ws('a', 'working', { turnEnded: true });
+    expect(t.observe([held], T0)).toEqual([]);
+    expect(t.observe([held], T0 + 3_600_000)).toEqual([]);
+  });
 });

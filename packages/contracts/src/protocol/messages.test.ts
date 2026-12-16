@@ -403,6 +403,12 @@ describe('workspaceSchema', () => {
     expect(workspaceSchema.parse(staged)).toEqual(staged);
   });
 
+  it('keeps turnEnded on the wire and drops a malformed one', () => {
+    const held = { ...sampleWorkspace, turnEnded: true as const };
+    expect(workspaceSchema.parse(held)).toEqual(held);
+    expect(workspaceSchema.parse({ ...sampleWorkspace, turnEnded: 'x' })).toEqual(sampleWorkspace);
+  });
+
   it('drops a malformed stage or stages without failing the workspace', () => {
     const parsed = workspaceSchema.parse({ ...sampleWorkspace, stage: { name: 3 }, stages: 'x', waiting: false });
     expect(parsed).toEqual(sampleWorkspace);

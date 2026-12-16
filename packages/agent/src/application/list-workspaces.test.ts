@@ -557,4 +557,17 @@ describe('listWorkspaces stages', () => {
     expect(byId(result, 'perch-c')).not.toHaveProperty('waiting');
     expect(byId(result, 'perch-p')).not.toHaveProperty('waiting');
   });
+
+  it('marks turnEnded only on a working workspace whose turn ended on pending work', async () => {
+    const status = {
+      ...noStatus,
+      get: (id: string) => (id === 'perch-c' ? ('needs-feedback' as const) : ('working' as const)),
+      getTurnEnded: (id: string) => id !== 'perch-b',
+    };
+    const result = await listWorkspaces({ ...baseDeps, tmux, parked, status });
+    expect(byId(result, 'perch-a')?.turnEnded).toBe(true);
+    expect(byId(result, 'perch-b')).not.toHaveProperty('turnEnded');
+    expect(byId(result, 'perch-c')).not.toHaveProperty('turnEnded');
+    expect(byId(result, 'perch-p')).not.toHaveProperty('turnEnded');
+  });
 });

@@ -96,6 +96,25 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   `status.json` (pruned with its entry), because it is what derives a child's
   `waitingOn: 'parent'` ("Needs orchestrator"), which the PWA and `tarfa ls` both show. Accepted
   cost: a child whose last act was its final report stays `working` until it is closed.
+- **A turn held `working` reads "Waiting" once it is over (`turnEnded`).** The hold keeps a
+  session out of Needs you while a background task runs or another session owes it a reply, but
+  "Working" also claimed the agent was busy, for hours or, behind a loop that never ends, for
+  days. A `Stop` decided `stop-background` or `stop-messaged` sets a durable mark, sent as
+  `Workspace.turnEnded`; a prompt, a main-loop tool event, any other turn end and `SessionStart`
+  (not `compact`) clear it. The status stays `working`. Things not to "simplify": **it is not the
+  deferral**, which outlives the turn that resumes and dies with the agent; **it is not `waiting`**,
+  which `tarfa wait` reports as a stop, and a child whose tests run in the background has not
+  stopped (`tarfa ls` does show both as `waiting`); **OSC `working` does not clear it**, because
+  a poll landing just after the `Stop` can report the turn that has just ended, and the mark would
+  be lost until the next one.
+- **A question in the closing paragraph beats the background hold (`stop-question`).** The turn
+  asks the user, so it ends as needs-feedback with no deferral, whatever still runs. Read from
+  `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a
+  question mark, not only ending on one, since "Should I merge? I recommend yes." is common. A
+  wrong hit costs a glance. It applies to the background hold alone: after a message to another
+  session the question is that session's, and a waiting stage keeps the rule below. Accepted hole:
+  a question left unanswered is hidden again if a later turn ends on background work without
+  repeating it.
 - **Activity and stage are separate; hooks never write the stage.** `status` is the activity
   (hook-driven); the stage (`name`, `kind` active/waiting/done, `since`) is its own field in the
   workspace's `status.json` entry, set only by `tarfa stage` (`set-stage.ts`) or the phone's

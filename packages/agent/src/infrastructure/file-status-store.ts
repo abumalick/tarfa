@@ -16,6 +16,7 @@ interface Entry {
   stage?: WorkspaceStage;
   // Last main-loop tool call was `tarfa stage`. Absent means false.
   stagedLast?: true;
+  turnEnded?: true;
 }
 
 // Durable last-write-wins status store. Mirrors InMemoryStatusStore's semantics
@@ -128,6 +129,19 @@ export class FileStatusStore implements StatusStorePort {
     this.persist();
   }
 
+  getTurnEnded(workspaceId: string): boolean {
+    return this.statuses.get(workspaceId)?.turnEnded === true;
+  }
+
+  setTurnEnded(workspaceId: string, value: boolean): void {
+    if (this.getTurnEnded(workspaceId) === value) {
+      return;
+    }
+    const { turnEnded: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: 'idle' as const };
+    this.statuses.set(workspaceId, value ? { ...current, turnEnded: true } : current);
+    this.persist();
+  }
+
   onChange(listener: (workspaceId: string, status: WorkspaceStatus) => void): void {
     this.listeners.push(listener);
   }
@@ -200,7 +214,7 @@ function parseEntry(value: unknown): Entry | undefined {
     return { status: bare };
   }
   if (typeof value === 'object' && value !== null) {
-    const { status, changedAt, urgent, claudeSessionId, messagedLast, stage, stagedLast } = value as {
+    const { status, changedAt, urgent, claudeSessionId, messagedLast, stage, stagedLast, turnEnded } = value as {
       status?: unknown;
       changedAt?: unknown;
       urgent?: unknown;
@@ -208,6 +222,7 @@ function parseEntry(value: unknown): Entry | undefined {
       messagedLast?: unknown;
       stage?: unknown;
       stagedLast?: unknown;
+      turnEnded?: unknown;
     };
     const migrated = migrateStatus(status);
     if (isWorkspaceStatus(migrated)) {
@@ -219,6 +234,7 @@ function parseEntry(value: unknown): Entry | undefined {
         ...(messagedLast === true ? { messagedLast: true as const } : {}),
         ...(parseStage(stage) ? { stage: parseStage(stage) } : {}),
         ...(stagedLast === true ? { stagedLast: true as const } : {}),
+        ...(turnEnded === true ? { turnEnded: true as const } : {}),
       };
     }
   }

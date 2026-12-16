@@ -184,6 +184,12 @@ export class WsServer {
     delete: (id: string) => this.deps.status.setStagedLast(id, false),
   };
   private readonly stagedDuringTool = new Set<string>();
+  // Sessions whose turn is over while held `working`, in the status store too — see applyHookEvent.
+  private readonly turnEnded = {
+    has: (id: string) => this.deps.status.getTurnEnded(id),
+    add: (id: string) => this.deps.status.setTurnEnded(id, true),
+    delete: (id: string) => this.deps.status.setTurnEnded(id, false),
+  };
   // Codex sessions with a question waiting on the user — see applyHookEvent.
   private readonly questionPending = new Set<string>();
   // Sessions whose needs-feedback an OSC 7501 turn end set — see applyProgramStatus. In-memory:
@@ -483,12 +489,14 @@ export class WsServer {
     const statusBefore = this.deps.status.get(sessionName);
     const messagedBefore = this.messagedLast.has(sessionName);
     const stagedBefore = this.stagedLast.has(sessionName);
+    const endedBefore = this.turnEnded.has(sessionName);
     this.lastReplies.record(sessionName, event, claude);
     applyHookEvent(
       {
         store: this.deps.status,
         deferred: this.deferred,
         dismissed: this.dismissed,
+        turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
         sentDuringTool: this.sentDuringTool,
         stagedLast: this.stagedLast,
@@ -499,9 +507,12 @@ export class WsServer {
       },
       { sessionName, event, claude, agent: typeof agent === 'string' ? agent : undefined },
     );
-    // The marks drive `waitingOn` and `waiting`, and they flip with the status unchanged, so
+    // The marks drive `waitingOn`, `waiting` and `turnEnded`, and they flip with the status unchanged, so
     // onChange (which already pushed any status change) said nothing.
-    const markFlipped = this.messagedLast.has(sessionName) !== messagedBefore || this.stagedLast.has(sessionName) !== stagedBefore;
+    const markFlipped =
+      this.messagedLast.has(sessionName) !== messagedBefore ||
+      this.stagedLast.has(sessionName) !== stagedBefore ||
+      this.turnEnded.has(sessionName) !== endedBefore;
     if (markFlipped && this.deps.status.get(sessionName) === statusBefore) {
       void this.broadcastWorkspace(sessionName).catch(() => undefined);
     }
@@ -761,6 +772,7 @@ export class WsServer {
         store: this.deps.status,
         deferred: this.deferred,
         dismissed: this.dismissed,
+        turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
         stagedLast: this.stagedLast,
         questionPending: this.questionPending,

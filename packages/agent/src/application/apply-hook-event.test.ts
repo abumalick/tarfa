@@ -594,3 +594,66 @@ describe('applyHookEvent on a waiting stage', () => {
     }
   });
 });
+
+describe('applyHookEvent turn-ended mark', () => {
+  const runningShell = { background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] };
+  const setup = (marked = false) => {
+    const f = fakeStore({ 'perch-aa': 'working' });
+    const turnEnded = new Set<string>(marked ? ['perch-aa'] : []);
+    const entries: HookEventEntry[] = [];
+    const deps = { store: f.store, deferred: new Set<string>(), messagedLast: new Set<string>(), sentDuringTool: new Set<string>(), stagedLast: new Set<string>(), stagedDuringTool: new Set<string>(), questionPending: new Set<string>(), turnEnded, log: { append: async (e: HookEventEntry) => void entries.push(e) } };
+    const hook = (event: string, claude: unknown = {}) => applyHookEvent(deps, { sessionName: 'perch-aa', event, claude });
+    return { f, deps, turnEnded, entries, hook };
+  };
+
+  it('is set by a turn that ends on background work, and logged', () => {
+    const { f, turnEnded, entries, hook } = setup();
+    hook('Stop', runningShell);
+    expect(turnEnded.has('perch-aa')).toBe(true);
+    expect(f.sets).toEqual([]);
+    expect(entries[0]).toMatchObject({ before: { turnEnded: false }, after: { turnEnded: true } });
+  });
+
+  it('is set by a turn that ends on a message to another session', () => {
+    const { turnEnded, hook } = setup();
+    hook('PostToolUse', { tool_name: 'SendMessage' });
+    hook('Stop');
+    expect(turnEnded.has('perch-aa')).toBe(true);
+  });
+
+  it('is cleared by whatever starts or really ends a turn', () => {
+    for (const [event, claude] of [
+      ['UserPromptSubmit', {}],
+      ['PreToolUse', { tool_name: 'Bash' }],
+      ['PostToolUse', { tool_name: 'Bash' }],
+      ['Stop', {}],
+      ['Stop', { ...runningShell, last_assistant_message: 'Shall I?' }],
+      ['StopFailure', {}],
+      ['SessionStart', { source: 'resume' }],
+    ] as const) {
+      const { turnEnded, hook } = setup(true);
+      hook(event, claude);
+      expect(turnEnded.has('perch-aa'), event).toBe(false);
+    }
+  });
+
+  it('survives what happens while the turn stays over', () => {
+    for (const [event, claude] of [
+      ['PreToolUse', { tool_name: 'Bash', agent_id: 'a1' }],
+      ['PostToolUse', { tool_name: 'Bash', agent_id: 'a1' }],
+      ['SessionStart', { source: 'compact' }],
+      ['Notification', { notification_type: 'permission_prompt' }],
+    ] as const) {
+      const { turnEnded, hook } = setup(true);
+      hook(event, claude);
+      expect(turnEnded.has('perch-aa'), event).toBe(true);
+    }
+  });
+
+  it('never logs the closing message a question was read from', () => {
+    const { entries, hook } = setup();
+    hook('Stop', { ...runningShell, last_assistant_message: 'private, shall I?' });
+    expect(entries[0]?.reason).toBe('stop-question');
+    expect(JSON.stringify(entries)).not.toContain('private');
+  });
+});

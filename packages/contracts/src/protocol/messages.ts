@@ -41,6 +41,7 @@ export const workspaceSchema = z.object({
     .catch(undefined),
   stages: z.array(z.object({ name: z.string(), kind: stageKindSchema })).optional().catch(undefined),
   waiting: z.literal(true).optional().catch(undefined),
+  turnEnded: z.literal(true).optional().catch(undefined),
   project: z
     .object({
       root: z.string(),

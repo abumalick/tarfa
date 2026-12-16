@@ -21,6 +21,9 @@ export interface ApplyProgramStatusDeps {
   questionPending: Set<string>;
   // The phone's dismissals (attentionDecision): never read here, only ended by a new turn.
   dismissed?: Set<string>;
+  // The turn-ended mark (applyHookEvent), only logged here. An OSC `working` must not clear it: a
+  // late poll can report the turn that has just ended, and a new turn's own hooks clear it.
+  turnEnded?: MarkSet;
   // The last record seen per workspace (state and change time), so only a change is applied.
   seen: Map<string, string>;
   // The sessions this rule moved to needs-feedback at a turn end, so the Stop hook landing just
@@ -37,6 +40,7 @@ function marks(deps: ApplyProgramStatusDeps, status: WorkspaceStatus | undefined
     stagedLast: deps.stagedLast.has(id),
     questionPending: deps.questionPending.has(id),
     ...(deps.dismissed ? { dismissed: deps.dismissed.has(id) } : {}),
+    ...(deps.turnEnded ? { turnEnded: deps.turnEnded.has(id) } : {}),
   } satisfies { status?: WorkspaceStatus } & HookMarks;
 }
 

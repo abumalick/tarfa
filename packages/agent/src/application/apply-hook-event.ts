@@ -1,7 +1,7 @@
 import type { WorkspaceStatus } from '@tarfa/contracts';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { HookEventEntry, HookEventLogPort, HookMarks } from '../ports/hook-event-log-port';
-import { attentionDecision, type AttentionDecision } from './attention-decision';
+import { attentionDecision, type AttentionDecision, type AttentionReason } from './attention-decision';
 
 function field(claude: unknown, key: string): string | undefined {
   if (typeof claude !== 'object' || claude === null) return undefined;
@@ -88,7 +88,20 @@ interface Marks {
   questionPending: Set<string>;
   // The sessions whose needs-feedback the phone dismissed; optional, as only WsServer has a phone.
   dismissed?: Set<string>;
+  // The sessions whose turn is over while their status is held `working`; optional like `dismissed`.
+  turnEnded?: MarkSet;
 }
+
+const HOLDS_ENDED_TURN = new Set<AttentionReason>(['stop-background', 'stop-messaged']);
+// What can happen while the turn stays over: the mark stands.
+const KEEPS_TURN_ENDED = new Set<AttentionReason>([
+  'idle-suppressed',
+  'notification',
+  'permission',
+  'subagent-tool',
+  'compact',
+  'unknown-event',
+]);
 
 // The events after which a dismissal no longer speaks for the session: its idle prompt is a new one.
 const ENDS_DISMISSAL = new Set(['UserPromptSubmit', 'PreToolUse', 'Stop', 'StopFailure', 'SessionStart']);
@@ -127,6 +140,7 @@ function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): H
     stagedLast: marks.stagedLast.has(id),
     questionPending: marks.questionPending.has(id),
     ...(marks.dismissed ? { dismissed: marks.dismissed.has(id) } : {}),
+    ...(marks.turnEnded ? { turnEnded: marks.turnEnded.has(id) } : {}),
   };
 }
 
@@ -138,6 +152,8 @@ function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): H
 // `waitingOn` that `tarfa ls` reads. `stagedLast` holds those whose last one ran `tarfa stage`;
 // durable like `messagedLast`, but it drives nothing else.
 // `questionPending` holds the Codex sessions with a question waiting on the user.
+// `turnEnded` holds those whose turn is over though `working` is held. It is not `deferred`, which
+// outlives the turn that resumes; durable, so the row does not read "Working" again after a restart.
 // `log` records every event and its decision; a failed write never affects the decision.
 // `oscTurnEnded` holds the sessions whose needs-feedback an OSC 7501 turn end set (applyProgramStatus).
 export function applyHookEvent(
@@ -203,6 +219,12 @@ export function applyHookEvent(
     deps.stagedDuringTool.delete(input.sessionName);
   }
   if (decision.reason === 'stop-staged') deps.stagedLast.add(input.sessionName);
+
+  if (HOLDS_ENDED_TURN.has(decision.reason)) {
+    deps.turnEnded?.add(input.sessionName);
+  } else if (!KEEPS_TURN_ENDED.has(decision.reason)) {
+    deps.turnEnded?.delete(input.sessionName);
+  }
 
   if (decision.question === 'set') {
     deps.questionPending.add(input.sessionName);

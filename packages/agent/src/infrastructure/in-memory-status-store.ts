@@ -10,6 +10,7 @@ interface Entry {
   messagedLast?: boolean;
   stage?: WorkspaceStage;
   stagedLast?: boolean;
+  turnEnded?: boolean;
 }
 
 // Last-write-wins, in-memory. Both hook events and the PWA's setStatus message write here;
@@ -109,6 +110,19 @@ export class InMemoryStatusStore implements StatusStorePort {
     const current = this.statuses.get(workspaceId);
     const status = current?.status ?? 'idle';
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, stagedLast: value });
+  }
+
+  getTurnEnded(workspaceId: string): boolean {
+    return this.statuses.get(workspaceId)?.turnEnded ?? false;
+  }
+
+  setTurnEnded(workspaceId: string, value: boolean): void {
+    if (this.getTurnEnded(workspaceId) === value) {
+      return;
+    }
+    const current = this.statuses.get(workspaceId);
+    const status = current?.status ?? 'idle';
+    this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, turnEnded: value });
   }
 
   ids(): string[] {

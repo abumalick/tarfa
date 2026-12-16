@@ -13,7 +13,7 @@ export interface ListWorkspacesDeps {
   machineId: string;
   sessionPrefix: string;
   // The stage reads are optional so non-display call sites can pass a bare fake.
-  status: Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent'> & Partial<Pick<StatusStorePort, 'getStage' | 'getStagedLast'>>;
+  status: Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent'> & Partial<Pick<StatusStorePort, 'getStage' | 'getStagedLast' | 'getTurnEnded'>>;
   // Optional so unit tests and non-display call sites can omit it; when present, each
   // workspace is stamped with its GitHub owner/repo (when the project has a GitHub remote).
   repoRemote?: RepoRemotePort;
@@ -59,6 +59,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
         const waitingOnParent = s.parent !== undefined && status === 'working' && (deps.messagedLast?.has(s.name) ?? false);
         // The same rule for a turn that ended on a waiting stage, with no parent required.
         const waiting = status === 'working' && (deps.status.getStagedLast?.(s.name) ?? false);
+        const turnEnded = status === 'working' && (deps.status.getTurnEnded?.(s.name) ?? false);
         const stages = stagesByPath.get(s.startPath);
         // An old manual status (review, blocked, finished) still stands for its own stage.
         const legacy = status === 'review' || status === 'blocked' || status === 'finished';
@@ -85,6 +86,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
           ...(stage ? { stage } : {}),
           ...(stages ? { stages } : {}),
           ...(waiting ? { waiting: true as const } : {}),
+          ...(turnEnded ? { turnEnded: true as const } : {}),
           ...withProject(projectsByPath, s.startPath),
         };
       }),

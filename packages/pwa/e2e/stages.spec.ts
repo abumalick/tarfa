@@ -88,6 +88,30 @@ test.describe('a turn that ended on a waiting stage', () => {
   });
 });
 
+// A turn that ended with work still running in the background stays `working` with `turnEnded`.
+test.describe('a turn that ended on pending work', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    agent = await startFakeAgent([
+      { ...demo!, status: 'working', turnEnded: true },
+      { ...other!, status: 'working' },
+    ]);
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('reads Waiting, beside a row that is working', async ({ page }) => {
+    await seedMachine(page, agent);
+    await page.goto('/');
+
+    const badge = (name: string) => page.locator('.row').filter({ hasText: name }).locator('.badge');
+    await expect(badge('demo')).toHaveText('Waiting');
+    await expect(badge('other')).toHaveText('Working');
+  });
+});
+
 test.describe('against an agent without stages', () => {
   let agent: FakeAgent;
   test.beforeAll(async () => {

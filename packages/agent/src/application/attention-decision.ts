@@ -8,6 +8,7 @@ type Deferral = 'set' | 'clear' | 'keep';
 export type AttentionReason =
   | 'stop'
   | 'stop-background'
+  | 'stop-question'
   | 'stop-messaged'
   | 'stop-staged'
   | 'stop-failure'
@@ -61,6 +62,18 @@ function hasRunningBackgroundTask(claude: unknown): boolean {
   if (typeof claude !== 'object' || claude === null) return false;
   const tasks = (claude as { background_tasks?: unknown }).background_tasks;
   return Array.isArray(tasks) && tasks.some(isWaitedOnTask);
+}
+
+// Whether the turn's closing paragraph asks something, wherever the question mark sits in it
+// ("Should I merge? I recommend yes."). Code and links are dropped first: their `?` asks nothing.
+// A wrong yes costs a glance; a wrong no hides the question behind a running task.
+function closesOnQuestion(claude: unknown): boolean {
+  if (typeof claude !== 'object' || claude === null) return false;
+  const message = (claude as { last_assistant_message?: unknown }).last_assistant_message;
+  if (typeof message !== 'string') return false;
+  const prose = message.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, 'x').trim();
+  const closing = prose.split(/\n\s*\n/).at(-1) ?? '';
+  return /[?؟？](?=["'»”’)*_\]]*(?:\s|$))/.test(closing);
 }
 
 function isIdlePrompt(claude: unknown): boolean {
@@ -141,6 +154,11 @@ export function attentionDecision(input: {
   switch (input.event) {
     case 'Stop':
       if (hasRunningBackgroundTask(input.claude)) {
+        // After a message to another session or on a waiting stage the question is not the user's,
+        // as for those turns with nothing running.
+        if (!input.messagedLast && !input.stagedLast && closesOnQuestion(input.claude)) {
+          return { reason: 'stop-question', status: 'needs-feedback', deferral: 'clear', ...endsQuestion };
+        }
         return { reason: 'stop-background', status: holdWorking, deferral: 'set', ...endsQuestion };
       }
       if (input.messagedLast) return { reason: 'stop-messaged', status: holdWorking, deferral: 'set', ...endsQuestion };

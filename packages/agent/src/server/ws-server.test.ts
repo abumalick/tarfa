@@ -2968,6 +2968,25 @@ describe('WsServer POST /stage', () => {
     client.close();
   });
 
+  it('pushes the row when a turn ends on background work and when the next prompt resumes it, the status unchanged', async () => {
+    const { status, post } = await stageServer();
+    const client = await phone();
+    const push = async (event: string, claude: unknown) => {
+      const before = client.received.length;
+      await post('/hooks', { sessionName: 'perch-child-1', event, claude });
+      await until(async () => client.received.slice(before).some((m) => m.type === 'workspaceUpdated'));
+      const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+      return updated?.type === 'workspaceUpdated' ? updated.workspace : undefined;
+    };
+    const held = await push('Stop', { background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] });
+    expect(held).toMatchObject({ status: 'working', turnEnded: true });
+    const resumed = await push('UserPromptSubmit', {});
+    expect(resumed).toMatchObject({ status: 'working' });
+    expect(resumed).not.toHaveProperty('turnEnded');
+    expect(status.get('perch-child-1')).toBe('working');
+    client.close();
+  });
+
   it('pushes the row again when a tool call clears the staged mark with the status unchanged', async () => {
     const { status, post } = await stageServer();
     await post('/stage', stage);

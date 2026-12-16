@@ -313,4 +313,19 @@ describe('FileStatusStore', () => {
     expect(store.getStage('perch-b')).toBeUndefined();
     expect(store.getStagedLast('perch-a')).toBe(false);
   });
+
+  it('keeps the turn-ended mark across instances, without onChange, until cleared or forgotten', () => {
+    const store = new FileStatusStore(file);
+    const events: string[] = [];
+    store.set('perch-a', 'working');
+    store.onChange((id) => events.push(id));
+    store.setTurnEnded('perch-a', true);
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(true);
+    expect(events).toEqual([]);
+    store.setTurnEnded('perch-a', false);
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(false);
+    store.setTurnEnded('perch-a', true);
+    store.forget('perch-a');
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(false);
+  });
 });

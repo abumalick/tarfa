@@ -53,6 +53,10 @@ export interface Workspace {
   // waiting stage (the agent's durable `stagedLast` mark): the turn ended waiting on someone
   // outside, not on the user. The PWA reads "Waiting" and keeps the row out of Needs you.
   waiting?: true;
+  // Set while the status is `working` though the turn is over: it ended with background work
+  // still running, or on a message to another session. The PWA reads "Waiting". Kept apart from
+  // `waiting` because `tarfa wait` must go on counting such a workspace as working.
+  turnEnded?: true;
   // The project this workspace belongs to. Absent from an agent without `projectColors`.
   project?: WorkspaceProject;
 }

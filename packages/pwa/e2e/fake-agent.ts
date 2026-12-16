@@ -151,6 +151,7 @@ type FakeWorkspace = {
   waitingOn?: 'parent';
   stage?: { name: string; kind: ProjectStage['kind']; since: number };
   waiting?: true;
+  turnEnded?: true;
   project?: { root: string; color?: string; source?: 'project' | 'company' };
 };
 
