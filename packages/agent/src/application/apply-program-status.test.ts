@@ -144,6 +144,16 @@ describe('applyProgramStatus', () => {
     expect(deps.stagedLast.has('perch-aa')).toBe(true);
   });
 
+  // A poll just after a held Stop can still report the turn that ended.
+  it('a late working keeps the turn-ended mark', () => {
+    const { deps, entries } = setup({ 'perch-aa': 'working' });
+    const turnEnded = new Set(['perch-aa']);
+    applyProgramStatus({ ...deps, turnEnded }, [pane('perch-aa', 'done', 1)]);
+    applyProgramStatus({ ...deps, turnEnded }, [pane('perch-aa', 'working', 2)]);
+    expect(entries[0]).toMatchObject({ reason: 'osc-working', after: { turnEnded: true } });
+    expect(turnEnded.has('perch-aa')).toBe(true);
+  });
+
   it('returns the workspaces whose status it changed', () => {
     const { deps } = setup({ 'perch-aa': 'working' });
     applyProgramStatus(deps, [pane('perch-aa', 'working', 1)]);

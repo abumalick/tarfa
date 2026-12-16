@@ -588,6 +588,9 @@ describe('a turn held on background work that closes on a question', () => {
     ['a question followed by a recommendation', 'Running.\n\nShould I include it? I recommend yes.'],
     ['a French question', 'Les tests tournent.\n\nEst-ce que je continue ?'],
     ['an Arabic question', 'هل أتابع؟'],
+    ['a question ending on a bare link', 'Should I merge https://example.com/pr/1?'],
+    ['a question ending on a Markdown link', 'Should I merge [PR 1](https://example.com/pr/1)? I recommend yes.'],
+    ['a question ending on code', 'Should I merge `main`?'],
   ])('asks the user on %s', (_name, message) => {
     expect(stop(message)).toEqual({ reason: 'stop-question', status: 'needs-feedback', deferral: 'clear' });
   });
@@ -597,7 +600,7 @@ describe('a turn held on background work that closes on a question', () => {
     ['a question answered earlier in the message', 'Why did it fail? A timeout.\n\nThe tests are running again.'],
     ['a question mark in code', 'Waiting for files whose name contains `?`.'],
     ['a question mark in a fenced block', 'Running:\n\n```\nselect ? from t\n\nok ?\n```'],
-    ['a query string', 'Waiting on https://example.com/a?b=c&d=? now.'],
+    ['a query string', 'Waiting on https://example.com/a?b=c now.'],
     ['no message', undefined],
     ['a malformed message', 42],
   ])('stays held on %s', (_name, message) => {

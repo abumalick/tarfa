@@ -111,7 +111,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   asks the user, so it ends as needs-feedback with no deferral, whatever still runs. Read from
   `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a
   question mark, not only ending on one, since "Should I merge? I recommend yes." is common. A
-  wrong hit costs a glance. It applies to the background hold alone: after a message to another
+  wrong hit costs a glance. A question followed by another paragraph or a list of options is missed. It applies to the background hold alone: after a message to another
   session the question is that session's, and a waiting stage keeps the rule below. Accepted hole:
   a question left unanswered is hidden again if a later turn ends on background work without
   repeating it.

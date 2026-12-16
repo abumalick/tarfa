@@ -23,7 +23,8 @@ phone away.
 
 **What you see.** The workspace shows **Working** while the agent works. When it finishes or
 asks a question, it switches to **Needs you** and moves to the top of the list. Open it, read
-what it said, answer by voice, and it goes back to work.
+what it said, answer by voice, and it goes back to work. **Waiting** means it has stopped but
+needs nothing from you yet: a test run or another session will set it going again.
 
 **Why it matters.** The agent runs on the machine that stays on, not on your laptop. Close the
 laptop, lose your connection, go shopping: the work goes on. An agent stops only when it needs

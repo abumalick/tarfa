@@ -643,11 +643,21 @@ describe('applyHookEvent turn-ended mark', () => {
       ['PostToolUse', { tool_name: 'Bash', agent_id: 'a1' }],
       ['SessionStart', { source: 'compact' }],
       ['Notification', { notification_type: 'permission_prompt' }],
+      ['PermissionRequest', {}],
     ] as const) {
       const { turnEnded, hook } = setup(true);
       hook(event, claude);
       expect(turnEnded.has('perch-aa'), event).toBe(true);
     }
+  });
+
+  // Claude Code sends this 60 s after every Stop, so a mark it cleared would last a minute.
+  it('survives the idle prompt that follows its Stop', () => {
+    const { turnEnded, entries, hook } = setup();
+    hook('Stop', runningShell);
+    hook('Notification', idlePrompt);
+    expect(entries.at(-1)?.reason).toBe('idle-suppressed');
+    expect(turnEnded.has('perch-aa')).toBe(true);
   });
 
   it('never logs the closing message a question was read from', () => {

@@ -65,13 +65,14 @@ function hasRunningBackgroundTask(claude: unknown): boolean {
 }
 
 // Whether the turn's closing paragraph asks something, wherever the question mark sits in it
-// ("Should I merge? I recommend yes."). Code and links are dropped first: their `?` asks nothing.
+// ("Should I merge? I recommend yes."). Code and links are dropped first, as their `?` asks
+// nothing, but not the punctuation that closes the sentence behind a link.
 // A wrong yes costs a glance; a wrong no hides the question behind a running task.
 function closesOnQuestion(claude: unknown): boolean {
   if (typeof claude !== 'object' || claude === null) return false;
   const message = (claude as { last_assistant_message?: unknown }).last_assistant_message;
   if (typeof message !== 'string') return false;
-  const prose = message.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, 'x').trim();
+  const prose = message.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S*[^\s?؟？!.,;:"'»”’)*_\]]/g, 'x').trim();
   const closing = prose.split(/\n\s*\n/).at(-1) ?? '';
   return /[?؟？](?=["'»”’)*_\]]*(?:\s|$))/.test(closing);
 }
