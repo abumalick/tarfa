@@ -3016,9 +3016,26 @@ describe('WsServer POST /stage', () => {
     };
     expect(await pick({ status: 'working', waiting: true })).toMatchObject({ status: 'working', turnEnded: true });
     expect(status.getTurnEndedAt('perch-child-1')).toBeTypeOf('number');
+    // Picked again later, the 30 minutes start over.
+    const first = status.getTurnEndedAt('perch-child-1')!;
+    await new Promise((r) => setTimeout(r, 5));
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.getTurnEndedAt('perch-child-1')! > first);
     const working = await pick({ status: 'working' });
     expect(working).toMatchObject({ status: 'working' });
     expect(working).not.toHaveProperty('turnEnded');
+    client.close();
+  });
+
+  it('a phone "Waiting" pick on a row that needs the user outlasts the idle prompt', async () => {
+    const { status, post } = await stageServer();
+    status.set('perch-child-1', 'needs-feedback');
+    const client = await phone();
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.get('perch-child-1') === 'working');
+    await post('/hooks', idlePrompt);
+    expect(status.get('perch-child-1')).toBe('working');
+    expect(status.getTurnEnded('perch-child-1')).toBe(true);
     client.close();
   });
 

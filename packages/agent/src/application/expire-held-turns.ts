@@ -9,7 +9,7 @@ import type { MarkSet } from './apply-hook-event';
 export const HOLD_LIMIT_MS = 30 * 60_000;
 
 export interface ExpireHeldTurnsDeps {
-  store: Pick<StatusStorePort, 'ids' | 'get' | 'set' | 'getTurnEndedAt'>;
+  store: Pick<StatusStorePort, 'ids' | 'get' | 'set' | 'getTurnEndedAt' | 'getStage'>;
   deferred: Set<string>;
   turnEnded: MarkSet;
   messagedLast: MarkSet;
@@ -40,7 +40,9 @@ export function expireHeldTurns(deps: ExpireHeldTurnsDeps, now: number): string[
     const endedAt = deps.store.getTurnEndedAt(id);
     if (endedAt === undefined || now - endedAt < HOLD_LIMIT_MS) continue;
     if (deps.store.get(id) !== 'working') continue;
-    if (deps.messagedLast.has(id) || deps.stagedLast.has(id)) continue;
+    // The stage itself, not only `stagedLast`: the tool call that started the background work
+    // after `tarfa stage` cleared that mark.
+    if (deps.messagedLast.has(id) || deps.stagedLast.has(id) || deps.store.getStage(id)?.kind === 'waiting') continue;
     const before = marks(deps, 'working', id);
     deps.turnEnded.delete(id);
     deps.deferred.delete(id);

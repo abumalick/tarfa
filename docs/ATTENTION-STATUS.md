@@ -113,11 +113,13 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   mark. The poll moves a `working` row whose turn ended on background work 30 minutes ago to
   `needs-feedback` and drops its deferral and mark, logged as a `HoldExpired` event. The store keeps
   when the turn ended (`turnEndedAt` in status.json), so a restart does not start the count over;
-  a new held turn does. A hold on a message to another session (that session owes the reply) or
-  on a waiting stage (the agent chose it) is left alone. Most holds end well before the limit,
+  each held turn end does, even one the session reached with no prompt or tool since the last. A hold on a message to another session (that session owes the reply) or
+  on a waiting stage (the agent chose it; read from the stage itself, since the tool call that
+  starts the background work after `tarfa stage` clears `stagedLast`) is left alone. Most holds end well before the limit,
   when the work finishes and the session resumes; one that resumes after it just goes back to
   `working`. The phone's "Waiting" pick sets the same mark, so it, too, comes back after 30
-  minutes; any other pick clears it.
+  minutes, counted from the last pick; any other pick clears it. On a needs-feedback row it also
+  dismisses, like an Idle pick, or the turn's idle prompt would bring the row straight back.
 - **A question in the closing paragraph beats the background hold (`stop-question`).** The turn
   asks the user, so it ends as needs-feedback with no deferral, whatever still runs. Read from
   `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a

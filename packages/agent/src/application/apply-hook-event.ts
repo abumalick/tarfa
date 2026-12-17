@@ -221,6 +221,8 @@ export function applyHookEvent(
   if (decision.reason === 'stop-staged') deps.stagedLast.add(input.sessionName);
 
   if (HOLDS_ENDED_TURN.has(decision.reason)) {
+    // Each held turn end starts the hold limit over (expireHeldTurns), even one with nothing between.
+    deps.turnEnded?.delete(input.sessionName);
     deps.turnEnded?.add(input.sessionName);
   } else if (!KEEPS_TURN_ENDED.has(decision.reason)) {
     deps.turnEnded?.delete(input.sessionName);

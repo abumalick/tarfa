@@ -33,7 +33,7 @@
       ? ['needs-feedback', 'working', 'waiting', 'idle', 'needs-hands', 'parked']
       : ['needs-feedback', 'working', 'idle', 'needs-hands', 'parked'],
   );
-  const current = $derived<Activity>(status === 'working' && waiting ? 'waiting' : status);
+  const current = $derived<Activity>(status === 'working' && waiting && canWait ? 'waiting' : status);
   const activityLabel = (a: Activity) => (a === 'waiting' ? msg().status.waiting : STATUS_LABELS[a]);
 
   const shown = $derived(label ?? STATUS_LABELS[status]);

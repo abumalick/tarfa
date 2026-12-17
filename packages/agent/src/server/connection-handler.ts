@@ -413,8 +413,9 @@ export class ConnectionHandler {
           }
           return;
         }
-        // An "Idle" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
-        if (message.status === 'idle' && status.get(message.workspaceId) === 'needs-feedback') {
+        // An "Idle" or "Waiting" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
+        const waits = message.status === 'idle' || (message.status === 'working' && message.waiting === true);
+        if (waits && status.get(message.workspaceId) === 'needs-feedback') {
           this.deps.dismiss?.(message.workspaceId);
         }
         this.deps.holdTurn?.(message.workspaceId, message.status === 'working' && message.waiting === true);

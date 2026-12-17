@@ -80,6 +80,20 @@ describe('expireHeldTurns', () => {
     expect(t.store.get('w1')).toBe('working');
   });
 
+  it('starts the limit over at each held turn end, even with no prompt or tool between them', () => {
+    const t = setup();
+    t.heldOnShell();
+    t.advance(HOLD_LIMIT_MS - 5 * 60_000);
+    // One task finished and woke the session, which replied without a tool and held again.
+    t.hook('Stop', {
+      background_tasks: [{ id: 't2', type: 'shell', status: 'running', description: 'second task' }],
+      last_assistant_message: 'The first task is done; the second still runs.',
+    });
+    t.advance(HOLD_LIMIT_MS - 1);
+    expect(t.expire()).toEqual([]);
+    expect(t.store.get('w1')).toBe('working');
+  });
+
   it('then lets the session resume as usual when the background work wakes it', () => {
     const t = setup();
     t.heldOnShell();
@@ -101,10 +115,15 @@ describe('expireHeldTurns', () => {
     expect(t.store.get('w1')).toBe('working');
   });
 
-  it('leaves a turn held on a waiting stage, which the agent chose', () => {
+  it('leaves a turn held on a waiting stage, even one that started its background work after setting it', () => {
     const t = setup();
-    t.heldOnShell();
-    t.deps.stagedLast.add('w1');
+    t.hook('UserPromptSubmit');
+    t.store.setStage('w1', { name: 'Blocked', kind: 'waiting' });
+    // The tool call that starts the background work comes after the stage was set.
+    t.hook('PreToolUse', { tool_name: 'Bash' });
+    t.hook('PostToolUse', { tool_name: 'Bash' });
+    t.hook('Stop', { background_tasks: [{ id: 't1', type: 'shell', status: 'running' }], last_assistant_message: 'Waiting on CI.' });
+    expect(t.store.getTurnEnded('w1')).toBe(true);
     t.advance(HOLD_LIMIT_MS * 4);
     expect(t.expire()).toEqual([]);
     expect(t.store.get('w1')).toBe('working');

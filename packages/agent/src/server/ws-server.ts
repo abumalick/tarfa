@@ -375,10 +375,11 @@ export class WsServer {
       dismiss: (id: string) => this.dismissed.add(id),
       // The mark flips with the status often unchanged, so onChange alone would push nothing.
       holdTurn: (id: string, held: boolean) => {
-        if (this.turnEnded.has(id) === held) return;
+        const was = this.turnEnded.has(id);
+        // A pick of Waiting again starts the hold limit over.
+        this.turnEnded.delete(id);
         if (held) this.turnEnded.add(id);
-        else this.turnEnded.delete(id);
-        void this.broadcastWorkspace(id).catch(() => undefined);
+        if (was !== held) void this.broadcastWorkspace(id).catch(() => undefined);
       },
       clearStaged: (id: string) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
       lastReplies: this.lastReplies,
@@ -722,20 +723,25 @@ export class WsServer {
     this.tickRunning = true;
     // Outside the deadline race: a reader's start awaits the box VM, which must not hold the tick.
     void this.reconcileBoxChannels();
-    // The store's onChange pushes each row it moves.
-    expireHeldTurns(
-      {
-        store: this.deps.status,
-        deferred: this.deferred,
-        dismissed: this.dismissed,
-        turnEnded: this.turnEnded,
-        messagedLast: this.messagedLast,
-        stagedLast: this.stagedLast,
-        questionPending: this.questionPending,
-        log: this.deps.hookEventLog,
-      },
-      this.deps.clock.now(),
-    );
+    // The store's onChange pushes each row it moves. A throw (status.json unwritable) must not
+    // reject the tick, which would leave `tickRunning` set and every later tick skipped.
+    try {
+      expireHeldTurns(
+        {
+          store: this.deps.status,
+          deferred: this.deferred,
+          dismissed: this.dismissed,
+          turnEnded: this.turnEnded,
+          messagedLast: this.messagedLast,
+          stagedLast: this.stagedLast,
+          questionPending: this.questionPending,
+          log: this.deps.hookEventLog,
+        },
+        this.deps.clock.now(),
+      );
+    } catch {
+      // Best-effort, like the polls below.
+    }
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

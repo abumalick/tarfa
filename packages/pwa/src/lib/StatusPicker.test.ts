@@ -49,6 +49,12 @@ describe('StatusPicker without stages', () => {
     expect(onSelect).toHaveBeenCalledWith('waiting');
   });
 
+  it('checks Working on a row that reads Waiting against an agent without the Waiting pick', async () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));
+    expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('checks Waiting, not Working, on a row that reads Waiting', async () => {
     render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, canWait: true, onSelect: vi.fn() } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));
