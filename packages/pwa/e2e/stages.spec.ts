@@ -111,6 +111,11 @@ test.describe('a turn that ended on pending work', () => {
     const badge = (name: string) => page.locator('.row').filter({ hasText: name }).locator('.badge');
     await expect(badge('demo')).toHaveText('Waiting');
     await expect(badge('other')).toHaveText('Working');
+    // Its own colour, so it stands out from the working rows.
+    await expect(badge('demo')).toHaveAttribute('data-status', 'waiting');
+    await expect(page.locator('.row').filter({ hasText: 'demo' })).toHaveAttribute('data-status', 'waiting');
+    const colour = (name: string) => badge(name).evaluate((el) => getComputedStyle(el).color);
+    expect(await colour('demo')).not.toBe(await colour('other'));
   });
 
   test('the activity menu offers Waiting, checks it on a Waiting row, and sets it on another', async ({ page }) => {

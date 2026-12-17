@@ -62,6 +62,11 @@ describe('StatusPicker without stages', () => {
     expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('colours the pill of a row that reads Waiting as Waiting, not as Working', () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, onSelect: vi.fn() } });
+    expect(screen.getByRole('button', { name: 'Activity: Waiting' })).toHaveAttribute('data-status', 'waiting');
+  });
+
   it('checks Waiting, not Working, on a row that reads Waiting', async () => {
     render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, canWait: true, onSelect: vi.fn() } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));

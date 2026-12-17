@@ -100,7 +100,7 @@
     <button
       type="button"
       class="pill"
-      data-status={status}
+      data-status={status === 'working' && waiting ? 'waiting' : status}
       aria-haspopup="listbox"
       aria-expanded={open === 'activity'}
       aria-label={msg().status.activityPill(shown)}
@@ -120,7 +120,7 @@
               onpointerdown={keepFocus}
               onclick={() => choose(option)}
             >
-              <span class="dot" data-status={option === 'waiting' ? 'working' : option} aria-hidden="true">●</span>
+              <span class="dot" data-status={option} aria-hidden="true">●</span>
               {activityLabel(option)}
             </button>
           </li>
@@ -204,6 +204,7 @@
   [data-status='needs-hands'] { color: var(--hands); }
   [data-status='finished'] { color: var(--ok); }
   [data-status='working'] { color: var(--accent); }
+  [data-status='waiting'] { color: var(--waiting); }
   [data-status='review'] { color: var(--warn); }
   [data-status='blocked'] { color: var(--danger); }
   [data-status='idle'] { color: var(--idle); }

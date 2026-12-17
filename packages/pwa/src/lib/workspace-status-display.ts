@@ -20,6 +20,11 @@ type StatusFields = Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEn
 
 export { readsWaiting };
 
+// The status a row is coloured by: a `working` row that reads Waiting gets its own colour.
+export function statusTone(ws: StatusFields): WorkspaceStatus | 'waiting' {
+  return readsWaiting(ws) ? 'waiting' : ws.status;
+}
+
 export function statusLabel(ws: StatusFields): string {
   if (ws.status === 'working' && ws.waitingOn === 'parent') return msg().status.needsOrchestrator;
   if (readsWaiting(ws)) return msg().status.waiting;
