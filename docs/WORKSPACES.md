@@ -205,7 +205,12 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   snapshot, the kill, the `closed-by-user` log line, the state drop, the reply, then the scope reap
   (a boxed workspace's reply waits for the scope reap and the box's collect, above).
   The agent refuses an id that names no workspace, and the CLI the caller's own workspace (the kill
-  would take the command with it). **It is deliberately not limited to the
+  would take the command with it) unless it is asked as **`tarfa close --self`**, alone: a session
+  ends itself that way when the user asks it to ("do this, then close yourself"), as its last
+  action, never on its own judgment. The command never reports: the kill takes the pane, and the
+  Claude process with it, before the agent's answer arrives. The named-id refusal stays, so a
+  session that lists itself by mistake is still stopped. Not for boxed workspaces, whose box
+  channel offers no `close`. **It is deliberately not limited to the
   caller's children:** one Linux user can `tmux kill-session` anything anyway, the phone and
   `unpark` take any id, and a limit would stop the owner closing from a plain shell.
   **`tarfa stage "<name>"` sets the caller's stage** (`POST /stage`, the hooks secret;

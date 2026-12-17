@@ -252,7 +252,7 @@ Workspaces on this machine:
   unpark         reopen parked workspaces
   rename         rename a workspace (without an id: this one)
   link           print a link that opens a workspace in the app (without an id: this one)
-  close          close workspaces
+  close          close workspaces (--self: this one, only when the user asked)
   color          show or set this project's color on the phone (.tarfa.json)
   list, create, recent, browse   the agent's own views, as JSON
 
@@ -273,7 +273,7 @@ const RENAME_USAGE = 'usage: tarfa rename [<workspace id>] <title>   (without an
 const LINK_USAGE = 'usage: tarfa link [<workspace id>] [--pwa <PWA origin>]   (without an id: the workspace this runs in)';
 const SEND_USAGE = 'usage: tarfa send <workspace id> "<message>"   (or the message on stdin)';
 const STAGE_USAGE = 'usage: tarfa stage <stage name>   (the workspace this runs in)';
-const CLOSE_USAGE = 'usage: tarfa close <workspace id>...';
+const CLOSE_USAGE = 'usage: tarfa close <workspace id>... | tarfa close --self   (--self: only when the user asked this session to close itself)';
 const WAIT_USAGE = 'usage: tarfa wait <workspace id>... [--timeout <seconds, at least 10>]';
 
 const COLOR_USAGE = 'usage: tarfa color [<#RRGGBB>] [--company]   (the project of the current folder)';
@@ -535,10 +535,13 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       return workspaceLink(origin ?? pwaOrigin(config.pwaOrigin)!, { agentKey, workspaceId: id });
     }
     case 'close': {
-      if (args.length === 0 || args.some((id) => id.startsWith('-'))) throw new UsageError(CLOSE_USAGE);
-      const self = await callerWorkspace(env, tmux, config.sessionPrefix).catch(() => undefined);
+      const closeSelf = args.length === 1 && args[0] === '--self';
+      if (!closeSelf && (args.length === 0 || args.some((id) => id.startsWith('-')))) throw new UsageError(CLOSE_USAGE);
+      // --self is how a session ends itself on request; the agent's kill takes this command with it.
+      if (closeSelf) args.splice(0, 1, await callerWorkspace(env, tmux, config.sessionPrefix));
+      const self = closeSelf ? undefined : await callerWorkspace(env, tmux, config.sessionPrefix).catch(() => undefined);
       if (self !== undefined && args.includes(self)) {
-        throw new Error(`${self} is this workspace: a close would kill this command; close it from another workspace or the phone`);
+        throw new Error(`${self} is this workspace: a close would kill this command; close it from another workspace or the phone, or, only if the user asked this session to close itself, run \`tarfa close --self\` as its last action`);
       }
       const post = agentPost(config.port, config.stateDir, io.fetch ?? fetch);
       const lines: string[] = [];
