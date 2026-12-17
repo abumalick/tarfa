@@ -101,6 +101,8 @@ export interface ConnectionHandlerDeps {
   // Marks the workspace dismissed in WsServer, so the idle prompt Claude Code sends 60s after a
   // turn ends does not put back the "Needs you" the phone just dismissed.
   dismiss?: (id: string) => void;
+  // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
+  holdTurn?: (id: string, held: boolean) => void;
   // Drops WsServer's staged mark (clearStaged), as a non-waiting `tarfa stage` does: the row
   // must stop reading "Waiting" once the phone moves it out of a waiting stage.
   clearStaged?: (id: string) => void;
@@ -415,6 +417,7 @@ export class ConnectionHandler {
         if (message.status === 'idle' && status.get(message.workspaceId) === 'needs-feedback') {
           this.deps.dismiss?.(message.workspaceId);
         }
+        this.deps.holdTurn?.(message.workspaceId, message.status === 'working' && message.waiting === true);
         // The store's onChange (wired in WsServer) broadcasts the refreshed workspace to
         // every connection, so the sender and other devices both observe the new status.
         status.set(message.workspaceId, message.status);

@@ -231,8 +231,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   waiting and done stages unless they ask for something (a permission prompt, a question, a
   child that needs you), and a stage pill over the project's stages sits before
   the activity pill; off, the list and Next are the ones from before stages, whatever the agent
-  supports. The activity picker is the same either way: Needs you, Working, Idle, Needs hands,
-  Parked, worded as the pill and the list word them. The waiting
+  supports. The activity picker is the same either way: Needs you, Working, Waiting (only against an
+  agent that names `setWaiting`; the pick is `working` with the turn held as over, `turnEnded`),
+  Idle, Needs hands, Parked, worded as the pill and the list word them. The waiting
   hold is the agent's, so it shows either way: a turn ended on a waiting stage stays `working`,
   reads "Waiting", and Next passes over it, as for a child waiting on its orchestrator; the `tarfa-stages` skill
   sets a project up.
@@ -249,7 +250,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   stands from the send until the next tool starts, while the model may be thinking on. A turn that
   ended on a waiting stage (`working` with `waiting`) reads `waiting` in `ls` and `wait`, and takes the 10 s for the same reason.
   A turn that ended with background work running or on a message (`turnEnded`) reads `waiting` in
-  `ls` but still counts as working for `wait`: the child resumes by itself. **`idle` under 60 s old counts as starting**, since a
+  `ls` but still counts as working for `wait`: the child resumes by itself. One held on background
+  work for 30 minutes turns `needs-feedback` (`docs/ATTENTION-STATUS.md`), which `wait` reports. **`idle` under 60 s old counts as starting**, since a
   workspace with no status entry reads `idle` until its first hook; past that it is reported, so a
   child stuck before its first hook cannot hang the wait. **`gone` and `parked` report at once.**
   **tmux listing no session at all on the first look is an error, not `gone`:** tmux says

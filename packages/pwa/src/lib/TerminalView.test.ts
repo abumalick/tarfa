@@ -121,6 +121,7 @@ function fakeStore(
     browserSessionsFor: vi.fn(() => [] as string[]),
     supportsBrowser: vi.fn(() => false),
     supportsStages: vi.fn(() => false),
+    supportsWaiting: vi.fn(() => false),
     projectColorOf: vi.fn((): string | null => null),
     setWorkspaceStage: vi.fn(),
     openBrowserView: vi.fn(),

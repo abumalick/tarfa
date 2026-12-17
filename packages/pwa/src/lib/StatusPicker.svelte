@@ -12,17 +12,29 @@
     stages,
     stage,
     onStage,
+    waiting = false,
+    canWait = false,
   }: {
     status: WorkspaceStatus;
     label?: string;
-    onSelect: (s: WorkspaceStatus) => void;
+    onSelect: (s: WorkspaceStatus | 'waiting') => void;
     stages?: readonly ProjectStage[];
     stage?: WorkspaceStage;
     onStage?: (name: string) => void;
+    // The row reads Waiting (a `working` whose turn is over), and the agent takes that pick.
+    waiting?: boolean;
+    canWait?: boolean;
   } = $props();
 
   // The options read as the pill and the list do, so a pick shows the word it was picked by.
-  const ACTIVITIES: readonly WorkspaceStatus[] = ['needs-feedback', 'working', 'idle', 'needs-hands', 'parked'];
+  type Activity = WorkspaceStatus | 'waiting';
+  const activities = $derived<readonly Activity[]>(
+    canWait
+      ? ['needs-feedback', 'working', 'waiting', 'idle', 'needs-hands', 'parked']
+      : ['needs-feedback', 'working', 'idle', 'needs-hands', 'parked'],
+  );
+  const current = $derived<Activity>(status === 'working' && waiting ? 'waiting' : status);
+  const activityLabel = (a: Activity) => (a === 'waiting' ? msg().status.waiting : STATUS_LABELS[a]);
 
   const shown = $derived(label ?? STATUS_LABELS[status]);
   let open = $state<false | 'stage' | 'activity'>(false);
@@ -32,7 +44,7 @@
 
   const toggle = (menu: 'stage' | 'activity') => (open = open === menu ? false : menu);
 
-  function choose(next: WorkspaceStatus) {
+  function choose(next: Activity) {
     open = false;
     onSelect(next);
   }
@@ -95,18 +107,18 @@
     {#if open === 'activity'}
       <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
       <ul class="menu" role="listbox" aria-label={msg().status.setActivity}>
-        {#each ACTIVITIES as option (option)}
+        {#each activities as option (option)}
           <li>
             <button
               type="button"
               role="option"
-              aria-selected={option === status}
-              class:current={option === status}
+              aria-selected={option === current}
+              class:current={option === current}
               onpointerdown={keepFocus}
               onclick={() => choose(option)}
             >
-              <span class="dot" data-status={option} aria-hidden="true">●</span>
-              {STATUS_LABELS[option]}
+              <span class="dot" data-status={option === 'waiting' ? 'working' : option} aria-hidden="true">●</span>
+              {activityLabel(option)}
             </button>
           </li>
         {/each}

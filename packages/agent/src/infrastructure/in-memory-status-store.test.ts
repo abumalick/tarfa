@@ -147,4 +147,16 @@ describe('InMemoryStatusStore', () => {
     expect(store.getTurnEnded('w1')).toBe(false);
     expect(events).toEqual([]);
   });
+
+  it('stores when the turn ended, keeping the first time while the mark stays set', () => {
+    let now = 1_000;
+    const store = new InMemoryStatusStore(() => now);
+    expect(store.getTurnEndedAt('w1')).toBeUndefined();
+    store.setTurnEnded('w1', true);
+    now = 5_000;
+    store.setTurnEnded('w1', true);
+    expect(store.getTurnEndedAt('w1')).toBe(1_000);
+    store.setTurnEnded('w1', false);
+    expect(store.getTurnEndedAt('w1')).toBeUndefined();
+  });
 });

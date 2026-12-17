@@ -16,9 +16,15 @@ export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
 // A child waiting on its orchestrator stays `working` (it never alarms the user), but
 // "Working" would hide that its orchestrator is the one who must act. A turn that ended on a
 // waiting stage, or with work still pending, is held `working` the same way.
-export function statusLabel(ws: Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>): string {
+type StatusFields = Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>;
+
+export function readsWaiting(ws: StatusFields): boolean {
+  return ws.status === 'working' && ws.waitingOn !== 'parent' && !!(ws.waiting || ws.turnEnded);
+}
+
+export function statusLabel(ws: StatusFields): string {
   if (ws.status === 'working' && ws.waitingOn === 'parent') return msg().status.needsOrchestrator;
-  if (ws.status === 'working' && (ws.waiting || ws.turnEnded)) return msg().status.waiting;
+  if (readsWaiting(ws)) return msg().status.waiting;
   return STATUS_LABELS[ws.status];
 }
 

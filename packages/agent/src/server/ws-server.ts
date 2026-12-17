@@ -51,6 +51,7 @@ import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import type { MessageDelivery } from '../ports/message-delivery-port';
 import type { MessageLog } from '../ports/message-log-port';
 import type { ProcessAncestry } from '../ports/process-ancestry-port';
+import { expireHeldTurns } from '../application/expire-held-turns';
 import { applyProgramStatus } from '../application/apply-program-status';
 import type { HookEventLogPort } from '../ports/hook-event-log-port';
 import type { BoxBackend } from '../ports/box-backend-port';
@@ -372,6 +373,13 @@ export class WsServer {
       broadcastClosed: (id: string) => this.broadcastClosed(id),
       messagedLast: this.messagedLast,
       dismiss: (id: string) => this.dismissed.add(id),
+      // The mark flips with the status often unchanged, so onChange alone would push nothing.
+      holdTurn: (id: string, held: boolean) => {
+        if (this.turnEnded.has(id) === held) return;
+        if (held) this.turnEnded.add(id);
+        else this.turnEnded.delete(id);
+        void this.broadcastWorkspace(id).catch(() => undefined);
+      },
       clearStaged: (id: string) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
       lastReplies: this.lastReplies,
       openRequests: this.openRequests,
@@ -714,6 +722,20 @@ export class WsServer {
     this.tickRunning = true;
     // Outside the deadline race: a reader's start awaits the box VM, which must not hold the tick.
     void this.reconcileBoxChannels();
+    // The store's onChange pushes each row it moves.
+    expireHeldTurns(
+      {
+        store: this.deps.status,
+        deferred: this.deferred,
+        dismissed: this.dismissed,
+        turnEnded: this.turnEnded,
+        messagedLast: this.messagedLast,
+        stagedLast: this.stagedLast,
+        questionPending: this.questionPending,
+        log: this.deps.hookEventLog,
+      },
+      this.deps.clock.now(),
+    );
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

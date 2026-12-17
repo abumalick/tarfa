@@ -16,6 +16,8 @@
     canZoomOut,
     status,
     statusLabel,
+    waiting,
+    canWait,
     stages,
     stage,
     urgent,
@@ -46,6 +48,8 @@
     canZoomOut: boolean;
     status: WorkspaceStatus;
     statusLabel?: string;
+    waiting?: boolean;
+    canWait?: boolean;
     stages?: readonly ProjectStage[];
     stage?: WorkspaceStage;
     urgent: boolean;
@@ -60,7 +64,7 @@
     onNewWorkspace: () => void;
     onOpenBrowser: (name: string) => void;
     onStartBrowser: () => void;
-    onSetStatus: (s: WorkspaceStatus) => void;
+    onSetStatus: (s: WorkspaceStatus | 'waiting') => void;
     onSetStage: (name: string) => void;
     onSetUrgent: (urgent: boolean) => void;
     onNext: () => void;
@@ -150,7 +154,7 @@
 
       {#if showStatus}
         <div class="picker-wrap">
-          <StatusPicker {status} label={statusLabel} onSelect={onSetStatus} {stages} {stage} onStage={onSetStage} />
+          <StatusPicker {status} label={statusLabel} {waiting} {canWait} onSelect={onSetStatus} {stages} {stage} onStage={onSetStage} />
         </div>
       {/if}
 

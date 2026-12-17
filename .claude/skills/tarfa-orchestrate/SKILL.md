@@ -56,7 +56,8 @@ one `<id> <state>` line for each one stopped: `needs-orchestrator`, `needs-feedb
 anything else.
 
 **From Claude Code, run it as `Bash` with `run_in_background: true`:** the harness wakes you when
-it exits, and your tile reads "Waiting" meanwhile, which is right. Name every child you expect to
+it exits, and your tile reads "Waiting" meanwhile, which is right; after 30 minutes it moves to
+"Needs you", so the user can check on a long wait. Name every child you expect to
 keep working, and start a new wait after each wake with the ones still going. Do not run it in the
 foreground (a foreground command is cut off at 10 minutes), and stop a wait you no longer need, or
 your tile stays on "Waiting" after you finish. From Codex it must run as an escalated command, like
@@ -97,7 +98,8 @@ or `waiting` again, wait on it again.
   ended its turn right after messaging you: a question or its final report is waiting.
   `needs-feedback` means it stopped for the user (a permission prompt, an error, a question).
   `waiting` means its turn is over with something pending: a background command it resumes from
-  by itself (`tarfa wait` keeps waiting), or a waiting stage it set (`tarfa wait` returns).
+  by itself (`tarfa wait` keeps waiting, until the hold turns into `needs-feedback` after 30
+  minutes), or a waiting stage it set (`tarfa wait` returns).
 - **Ending your turn right after a `tarfa send` puts your tile on "Waiting"**, which is
   correct while you wait on children (a child's tile in the same case reads "Needs
   orchestrator"). Your tile shows "Needs you" only when a turn ends

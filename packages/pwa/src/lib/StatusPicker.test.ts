@@ -39,6 +39,22 @@ describe('StatusPicker without stages', () => {
     await fireEvent.click(pill);
     expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('offers Waiting after Working to an agent that takes it, sent as its own pick', async () => {
+    const onSelect = vi.fn();
+    render(StatusPicker, { props: { status: 'idle', canWait: true, onSelect } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
+    expect(names()).toEqual(['● Needs you', '● Working', '● Waiting', '● Idle', '● Needs hands', '● Parked']);
+    await fireEvent.click(screen.getByRole('option', { name: /waiting/i }));
+    expect(onSelect).toHaveBeenCalledWith('waiting');
+  });
+
+  it('checks Waiting, not Working, on a row that reads Waiting', async () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, canWait: true, onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));
+    expect(screen.getByRole('option', { name: /waiting/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'false');
+  });
 });
 
 describe('StatusPicker against an agent with stages', () => {

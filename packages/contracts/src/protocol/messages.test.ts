@@ -87,6 +87,20 @@ describe('clientMessageSchema', () => {
     });
   });
 
+  it('parses the Waiting pick, a setStatus `working` with `waiting`, and drops a malformed flag', () => {
+    expect(parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'working', waiting: true })).toEqual({
+      type: 'setStatus',
+      workspaceId: 'perch-ab12cd',
+      status: 'working',
+      waiting: true,
+    });
+    expect(parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'working', waiting: 'yes' })).toEqual({
+      type: 'setStatus',
+      workspaceId: 'perch-ab12cd',
+      status: 'working',
+    });
+  });
+
   it('rejects a setStatus message with an unknown status', () => {
     expect(() =>
       parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'busy' }),

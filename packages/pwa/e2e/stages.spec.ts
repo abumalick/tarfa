@@ -41,7 +41,7 @@ test.describe('against an agent with stages', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await openWorkspaceMenu(page);
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Idle/, /Needs hands/, /Parked/]);
+    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Waiting/, /Idle/, /Needs hands/, /Parked/]);
     await page.getByRole('button', { name: 'Close status menu' }).click();
     await page.getByRole('button', { name: 'Stage: In review' }).click();
     await expect(page.getByRole('option')).toHaveText([/In progress/, /In review/, /Done/]);
@@ -110,6 +110,23 @@ test.describe('a turn that ended on pending work', () => {
     await expect(badge('demo')).toHaveText('Waiting');
     await expect(badge('other')).toHaveText('Working');
   });
+
+  test('the activity menu offers Waiting, checks it on a Waiting row, and sets it on another', async ({ page }) => {
+    await seedMachine(page, agent);
+    await page.goto('/');
+    const badge = (name: string) => page.locator('.row').filter({ hasText: name }).locator('.badge');
+
+    await page.locator('.row').filter({ hasText: 'demo' }).click();
+    await page.getByRole('button', { name: 'Activity: Waiting' }).click();
+    await expect(page.getByRole('option', { name: /waiting/i })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('option', { name: /working/i }).click();
+    await expect(badge('demo')).toHaveText('Working');
+
+    await page.locator('.row').filter({ hasText: 'other' }).click();
+    await page.getByRole('button', { name: 'Activity: Working' }).click();
+    await page.getByRole('option', { name: /waiting/i }).click();
+    await expect(badge('other')).toHaveText('Waiting');
+  });
 });
 
 test.describe('against an agent without stages', () => {
@@ -128,7 +145,7 @@ test.describe('against an agent without stages', () => {
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveCount(5);
+    await expect(page.getByRole('option')).toHaveCount(6);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });
@@ -153,7 +170,7 @@ test.describe('with the stages setting off', () => {
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveCount(5);
+    await expect(page.getByRole('option')).toHaveCount(6);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });

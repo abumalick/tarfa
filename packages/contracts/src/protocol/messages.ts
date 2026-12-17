@@ -145,7 +145,14 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // authResult names `boxes`.
   z.object({ type: z.literal('create'), projectPath: z.string(), command: z.string(), remember: z.boolean().optional(), box: z.boolean().optional() }),
   z.object({ type: z.literal('close'), workspaceId: z.string() }),
-  z.object({ type: z.literal('setStatus'), workspaceId: z.string(), status: workspaceStatusSchema }),
+  // `waiting` with `working` is the "Waiting" pick: the turn reads as over, as after one held on
+  // background work. Sent only to an agent whose authResult names `setWaiting`.
+  z.object({
+    type: z.literal('setStatus'),
+    workspaceId: z.string(),
+    status: workspaceStatusSchema,
+    waiting: z.literal(true).optional().catch(undefined),
+  }),
   // Move a workspace to the named stage of its project's list. Sent only to an agent whose
   // authResult lists AGENT_FEATURES.stages.
   z.object({ type: z.literal('setStage'), workspaceId: z.string(), stage: z.string() }),
@@ -183,6 +190,7 @@ export const AGENT_FEATURES = {
   stages: 'stages',
   projectColors: 'projectColors',
   boxes: 'boxes',
+  setWaiting: 'setWaiting',
 } as const;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [

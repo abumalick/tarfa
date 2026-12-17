@@ -328,4 +328,17 @@ describe('FileStatusStore', () => {
     store.forget('perch-a');
     expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(false);
   });
+
+  it('keeps when the turn ended across instances, and the first time while the mark stays set', () => {
+    let now = 1_000;
+    const store = new FileStatusStore(file, () => now);
+    store.set('perch-a', 'working');
+    expect(store.getTurnEndedAt('perch-a')).toBeUndefined();
+    store.setTurnEnded('perch-a', true);
+    now = 5_000;
+    store.setTurnEnded('perch-a', true);
+    expect(new FileStatusStore(file).getTurnEndedAt('perch-a')).toBe(1_000);
+    store.setTurnEnded('perch-a', false);
+    expect(new FileStatusStore(file).getTurnEndedAt('perch-a')).toBeUndefined();
+  });
 });

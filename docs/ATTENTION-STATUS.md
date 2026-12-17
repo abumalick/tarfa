@@ -107,6 +107,17 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   stopped (`tarfa ls` does show both as `waiting`); **OSC `working` does not clear it**, because
   a poll landing just after the `Stop` can report the turn that has just ended, and the mark would
   be lost until the next one.
+- **A background hold lasts 30 minutes at most (`hold-expired`).** "Waiting" keeps the row out
+  of Needs you, and some holds never end (a loop that cannot finish, a wait on a reply that never
+  comes) or end on a message that needed the user after all, often a decision with no question
+  mark. The poll moves a `working` row whose turn ended on background work 30 minutes ago to
+  `needs-feedback` and drops its deferral and mark, logged as a `HoldExpired` event. The store keeps
+  when the turn ended (`turnEndedAt` in status.json), so a restart does not start the count over;
+  a new held turn does. A hold on a message to another session (that session owes the reply) or
+  on a waiting stage (the agent chose it) is left alone. Most holds end well before the limit,
+  when the work finishes and the session resumes; one that resumes after it just goes back to
+  `working`. The phone's "Waiting" pick sets the same mark, so it, too, comes back after 30
+  minutes; any other pick clears it.
 - **A question in the closing paragraph beats the background hold (`stop-question`).** The turn
   asks the user, so it ends as needs-feedback with no deferral, whatever still runs. Read from
   `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a

@@ -27,9 +27,11 @@ export interface StatusStorePort {
   // False for an unknown id; setting it never fires onChange.
   getStagedLast(workspaceId: string): boolean;
   setStagedLast(workspaceId: string, value: boolean): void;
-  // Whether the session's turn is over while its status is held `working` (see applyHookEvent).
-  // False for an unknown id; setting it never fires onChange.
+  // Whether the session's turn is over while its status is held `working` (see applyHookEvent),
+  // and since when: setting the mark again keeps its first time. False / undefined for an unknown
+  // id; setting it never fires onChange.
   getTurnEnded(workspaceId: string): boolean;
+  getTurnEndedAt(workspaceId: string): number | undefined;
   setTurnEnded(workspaceId: string, value: boolean): void;
   // Every id with an entry. Ids are reused once a workspace is gone, so a new one must not
   // take an id still listed here, and the entry of a workspace that stopped is forgotten.

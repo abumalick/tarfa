@@ -2106,6 +2106,22 @@ describe('TarfaStore update prompt', () => {
     expect(store.active?.status).toBe('blocked');
   });
 
+  it('sends the Waiting pick as setStatus working with waiting, and offers it only to an agent that names setWaiting', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    expect(store.supportsWaiting('mac')).toBe(false);
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true, agent: { protocol: 1, features: ['setWaiting'] } });
+    expect(store.supportsWaiting('mac')).toBe(true);
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    store.open(ws);
+
+    store.setWorkspaceStatus('waiting');
+    const sent = sockets['wss://mac']!.sent.map((s) => JSON.parse(s));
+    expect(sent).toContainEqual({ type: 'setStatus', workspaceId: 'perch-a', status: 'working', waiting: true });
+  });
+
   it('setWorkspaceUrgent sends setUrgent for the active workspace and reflects the synced flag', () => {
     const { store, sockets } = build([mac]);
     store.start();

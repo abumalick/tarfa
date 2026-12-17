@@ -357,6 +357,9 @@ export async function startFakeAgent(
             const ws = workspaces.find((w) => w.id === String(msg.workspaceId));
             if (ws) {
               ws.status = String(msg.status);
+              // As the real agent: the Waiting pick holds the turn as over, any other pick ends that.
+              if (msg.status === 'working' && msg.waiting === true) ws.turnEnded = true;
+              else delete ws.turnEnded;
               broadcast(ws);
             }
             break;
