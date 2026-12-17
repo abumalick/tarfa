@@ -1236,6 +1236,20 @@ describe('TarfaStore', () => {
     expect(store.view).toBe('list');
   });
 
+  it('setStage(ws, name) moves a listed workspace to a stage without opening it', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const before = sockets['wss://mac']!.sent.length;
+    store.setStage({ ...base, id: 'perch-b', name: 'b' }, 'In progress');
+    const parsed = sockets['wss://mac']!.sent.slice(before).map((s) => JSON.parse(s));
+    expect(parsed).toEqual([{ type: 'setStage', workspaceId: 'perch-b', stage: 'In progress' }]);
+    expect(store.active).toBeNull();
+    expect(store.view).toBe('list');
+  });
+
   it('toggleMachine disables a machine and persists the flag', () => {
     const { store, sockets } = build([mac]);
     store.start();

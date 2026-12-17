@@ -47,6 +47,7 @@ export const home: Messages['home'] = {
   noStage: 'Sans étape',
   readyToClose: (name) => `${name} — à fermer`,
   closeRow: (name) => `Fermer ${name}`,
+  resumeRow: (name, stage) => `Passer ${name} en ${stage}`,
   browserSessions: 'Sessions de navigateur',
   projectSection: (project, n) => `${project}, ${n} ${plural(n, 'espace de travail', 'espaces de travail')}`,
   filter: {

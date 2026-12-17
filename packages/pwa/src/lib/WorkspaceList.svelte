@@ -19,7 +19,7 @@
   import { STATUS_LABELS, statusLabel, statusTone } from './workspace-status-display';
   import { nestWorkspaces, type WorkspaceGroup } from '../core/nest-workspaces';
   import { doneBuckets, homeSections, projectSections } from '../core/project-sections';
-  import { closable, effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
+  import { closable, effectiveStage, homeGroups, resumeStage, type StageBucket } from '../core/stage-groups';
   import { risers, urgency, type Ranked } from '../core/risers';
   import { statusAge } from '../core/status-age';
   import { language, msg } from '../i18n.svelte';
@@ -119,6 +119,9 @@
   const done = $derived(store.groupByProject && store.stagesView ? doneBuckets(visibleWorkspaces) : []);
   // Only the done section offers a ✕, on the rows whose own stage is done.
   const canClose = (ws: Workspace, closing: boolean) => closing && closable(ws);
+  // A To do, Review or Blocked row offers a ▶ back to In progress.
+  const resumeTo = (ws: Workspace) => (store.stagesView ? resumeStage(ws) : undefined);
+  const hasAction = (ws: Workspace, closing: boolean) => canClose(ws, closing) || !!resumeTo(ws);
   const size = (groups: readonly WorkspaceGroup[]) => groups.reduce((n, g) => n + 1 + g.children.length, 0);
   const bucketsSize = (buckets: readonly StageBucket[]) => buckets.reduce((n, b) => n + size(b.groups), 0);
   const bucketRows = (buckets: readonly StageBucket[]) => buckets.flatMap((b) => b.groups);
@@ -294,15 +297,25 @@
 {/snippet}
 
 <!-- Beside the row, not inside it, so a tap on it never opens the workspace. -->
-{#snippet closeButton(ws: Workspace)}
-  <button type="button" class="row-close" aria-label={msg().home.closeRow(ws.name)} onclick={() => store.close(ws)}>✕</button>
+{#snippet rowAction(ws: Workspace, closing: boolean)}
+  {@const resume = resumeTo(ws)}
+  {#if canClose(ws, closing)}
+    <button type="button" class="row-action" aria-label={msg().home.closeRow(ws.name)} onclick={() => store.close(ws)}>✕</button>
+  {:else if resume}
+    <button
+      type="button"
+      class="row-action"
+      aria-label={msg().home.resumeRow(ws.name, resume)}
+      onclick={() => store.setStage(ws, resume)}>▶</button
+    >
+  {/if}
 {/snippet}
 
-{#snippet closableRow(ws: Workspace, section: string | null, closing: boolean)}
-  {#if canClose(ws, closing)}
+{#snippet actionRow(ws: Workspace, section: string | null, closing: boolean)}
+  {#if hasAction(ws, closing)}
     <div class="parent">
       {@render workspaceRow(ws, section)}
-      {@render closeButton(ws)}
+      {@render rowAction(ws, closing)}
     </div>
   {:else}
     {@render workspaceRow(ws, section)}
@@ -315,9 +328,7 @@
          orchestrator. Children arrive in list order, so the first is the most urgent. -->
     <div class="parent">
       {@render workspaceRow(ws, section)}
-      {#if canClose(ws, closing)}
-        {@render closeButton(ws)}
-      {/if}
+      {@render rowAction(ws, closing)}
       <button
         type="button"
         class="fold-toggle"
@@ -333,13 +344,13 @@
       <ul class="children" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
         {#each children as child (rowKey(child))}
           <li animate:flip={{ duration: motionDuration(REORDER_MS) }}>
-            {@render closableRow(child, section, closing)}
+            {@render actionRow(child, section, closing)}
           </li>
         {/each}
       </ul>
     {/if}
   {:else}
-    {@render closableRow(ws, section, closing)}
+    {@render actionRow(ws, section, closing)}
   {/if}
 {/snippet}
 
@@ -877,7 +888,7 @@
   .fold-dot[data-status='blocked'] { color: var(--danger); }
   .fold-dot[data-status='idle'] { color: var(--idle); }
   ul.children { margin: 0.5rem 0 0 1.25rem; }
-  .row-close {
+  .row-action {
     flex: 0 0 auto;
     min-width: 44px;
     padding: 0 0.6rem;
@@ -887,7 +898,7 @@
     color: var(--text-dim);
     font-size: 1rem;
   }
-  .row-close:active { background: var(--surface-press); }
+  .row-action:active { background: var(--surface-press); }
 
   /* A project header: the folder in the list's quiet heading style, its workspace count beside it.
      The first one sits where the list's top margin was. */

@@ -1,4 +1,4 @@
-import type { Workspace, WorkspaceStage } from '@tarfa/contracts';
+import { defaultStage, type Workspace, type WorkspaceStage } from '@tarfa/contracts';
 import { nestWorkspaces, type WorkspaceGroup } from './nest-workspaces';
 
 type LegacyStatus = 'review' | 'blocked' | 'finished';
@@ -62,3 +62,11 @@ export const outOfTheWay = (buckets: readonly StageBucket[]): Workspace[] =>
 
 // A row the done section offers to close: its own stage is done, whatever it is doing.
 export const closable = (ws: Workspace): boolean => effectiveStage(ws)?.kind === 'done';
+
+// The stage a row's one-tap ▶ moves it back to: the project's default active stage, for a row on
+// any other stage that is not done (To do, Review, Blocked).
+export function resumeStage(ws: Workspace): string | undefined {
+  if (!ws.stage || ws.stage.kind === 'done') return undefined;
+  const target = defaultStage(ws.stages ?? []);
+  return target && target.name !== ws.stage.name ? target.name : undefined;
+}

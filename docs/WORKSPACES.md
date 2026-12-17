@@ -236,7 +236,10 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   done rows of every project sit in that one section above the projects. In that section, a row
   whose own stage is done has a ✕ beside it (a sibling of the row, so a tap never attaches) that
   closes it, with no confirm, like the terminal menu's ✕; no other row has one, not even a done
-  child filed under an orchestrator's other stage. Next still walks the done rows last. There is no separate needs-you section: a thread (an orchestrator and its
+  child filed under an orchestrator's other stage. A row on any other stage that is not the
+  project's default active one (In progress, else its first active stage: `defaultStage`), so To do,
+  Review or Blocked, has a ▶ in the same place that moves it there in one tap (`setStage`), without
+  attaching it. Next still walks the done rows last. There is no separate needs-you section: a thread (an orchestrator and its
   children) is filed under the orchestrator's stage, so a blocked orchestrator takes a child that
   needs you with it, and rows still sort by urgency inside each stage. Next skips the rows under
   waiting and done stages unless they ask for something (a permission prompt, a question, a

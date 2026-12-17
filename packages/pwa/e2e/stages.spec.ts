@@ -94,6 +94,38 @@ test.describe('the done section', () => {
   });
 });
 
+// A row under a waiting stage has a ▶ that moves it back to In progress, without opening it.
+test.describe('the ▶ back to In progress', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    agent = await startFakeAgent([
+      { ...demo!, stage: { name: 'In review', kind: 'waiting', since: 1 } },
+      { ...other!, stage: { name: 'In progress', kind: 'active', since: 1 } },
+    ]);
+    agent.stages = STAGES;
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('moves a review row to In progress in one tap', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stagesOn(page);
+    await seedMachine(page, agent);
+    await page.goto('/');
+
+    await expect(page.locator('.stage-toggle')).toHaveText([/In progress\s*1/, /In review\s*1/]);
+    await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Move demo to In progress' }).click();
+    await expect(page.locator('.stage-toggle')).toHaveText([/In progress\s*2/]);
+    await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(0);
+    await expect(page.locator('.xterm-rows')).toHaveCount(0);
+    expect(agent.received).toContainEqual({ type: 'setStage', workspaceId: 'perch-demo', stage: 'In progress' });
+    expect(agent.received.some((m) => (m as { type?: string }).type === 'attach')).toBe(false);
+  });
+});
+
 // A turn that ended on `tarfa stage <waiting stage>` stays `working` with `waiting`: it reads
 // "Waiting" and sits under its stage.
 test.describe('a turn that ended on a waiting stage', () => {

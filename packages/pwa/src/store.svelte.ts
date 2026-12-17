@@ -1121,6 +1121,11 @@ export class TarfaStore {
     this.send(ws.machineId, { type: 'close', workspaceId: ws.id });
   }
 
+  // Moves a workspace to a stage from the list, without attaching it.
+  setStage(ws: Workspace, name: string): void {
+    this.send(ws.machineId, { type: 'setStage', workspaceId: ws.id, stage: name });
+  }
+
   get canReadAloud(): boolean {
     const active = this.active;
     const canSpeak = !!this.readAloudPlayer || this.readAloudSource === 'elevenlabs';

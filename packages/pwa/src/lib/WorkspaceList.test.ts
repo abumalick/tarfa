@@ -1045,7 +1045,7 @@ describe('WorkspaceList stages', () => {
     ]);
     expect(headings()[0]).toBe('Done — ready to close 1 ›');
     expect(names(container)[0]).toBe('d1');
-    expect(container.querySelector('section.project .row-close')).toBeNull();
+    expect(container.querySelector('section.project [aria-label^="Close "]')).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Close / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Close d1']);
   });
 
@@ -1066,7 +1066,7 @@ describe('WorkspaceList stages', () => {
       props: { store: { ...stagedStore([child, parent]), expandedParents: new Set(['mac:lead']) } as never },
     });
     expect(names(container)).toEqual(['lead', 'helper']);
-    expect(container.querySelector('.row-close')).toBeNull();
+    expect(container.querySelector('.row-action')).toBeNull();
   });
 
   it('puts a ✕ on a done orchestrator only, not on its children under other stages', () => {
@@ -1078,12 +1078,35 @@ describe('WorkspaceList stages', () => {
     expect(screen.getAllByRole('button', { name: /^Close / }).map((b) => b.getAttribute('aria-label'))).toEqual(['Close lead']);
   });
 
+  it('puts a ▶ on each review row, which moves it to In progress without opening it', async () => {
+    const store = { ...stagedStore(list), setStage: vi.fn() };
+    render(WorkspaceList, { props: { store: store as never } });
+    const resumes = screen.getAllByRole('button', { name: /^Move / });
+    expect(resumes.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Move asks to In progress',
+      'Move r1 to In progress',
+      'Move r2 to In progress',
+    ]);
+    await fireEvent.click(resumes[1]!);
+    expect(store.setStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'In progress');
+    expect(store.open).not.toHaveBeenCalled();
+  });
+
+  it('puts a ▶ on a To do row, toward In progress, and none on an In progress row', () => {
+    const withTodo = [{ name: 'To do', kind: 'active' as const }, ...stages];
+    const row = (id: string, s: (typeof withTodo)[number]) => ({ ...at(id, 'idle'), stages: withTodo, stage: { ...s, since: 0 } });
+    render(WorkspaceList, { props: { store: stagedStore([row('later', withTodo[0]!), row('now', withTodo[1]!)]) as never } });
+    expect(screen.getAllByRole('button', { name: /^Move / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Move later to In progress',
+    ]);
+  });
+
   it('with the setting off, lists rows as before: no needs-you heading, no stage lines, no stage label', () => {
     const { container } = render(WorkspaceList, { props: { store: fakeStore(list) as never } });
     expect(screen.queryByRole('group', { name: /^Needs you/ })).toBeNull();
     expect(container.querySelector('.stage-toggle')).toBeNull();
     expect(container.querySelector('.stage')).toBeNull();
-    expect(container.querySelector('.row-close')).toBeNull();
+    expect(container.querySelector('.row-action')).toBeNull();
     expect(names(container)).toEqual(['asks', 'runs', 'r1', 'r2', 'd1']);
   });
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { closable, effectiveStage, homeGroups, outOfTheWay } from './stage-groups';
+import { closable, effectiveStage, homeGroups, outOfTheWay, resumeStage } from './stage-groups';
 
 const stages = [
   { name: 'To do', kind: 'active' as const },
@@ -114,5 +114,27 @@ describe('closable', () => {
     expect(closable(ws('a', 'idle', { stage: stage('Blocked', 'waiting'), stages }))).toBe(false);
     expect(closable(ws('a', 'review'))).toBe(false);
     expect(closable(ws('a', 'needs-feedback'))).toBe(false);
+  });
+});
+
+describe('resumeStage', () => {
+  it('names the stage a To do, review or blocked row goes back to', () => {
+    expect(resumeStage(ws('a', 'idle', { stage: stage('To do', 'active'), stages }))).toBe('In progress');
+    expect(resumeStage(ws('a', 'idle', { stage: stage('In review', 'waiting'), stages }))).toBe('In progress');
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('Blocked', 'waiting'), stages }))).toBe('In progress');
+  });
+  it('falls back to the first active stage when the list has no In progress', () => {
+    const custom = [
+      { name: 'Doing', kind: 'active' as const },
+      { name: 'Waiting', kind: 'waiting' as const },
+    ];
+    expect(resumeStage(ws('a', 'idle', { stage: stage('Waiting', 'waiting'), stages: custom }))).toBe('Doing');
+  });
+  it('is undefined for a row already in progress, done, with no stage, or with no active stage to go to', () => {
+    expect(resumeStage(ws('a', 'working', { stage: stage('In progress', 'active'), stages }))).toBeUndefined();
+    expect(resumeStage(ws('a', 'idle', { stage: stage('Done', 'done'), stages }))).toBeUndefined();
+    expect(resumeStage(ws('a', 'review'))).toBeUndefined();
+    expect(resumeStage(ws('a', 'idle'))).toBeUndefined();
+    expect(resumeStage(ws('a', 'idle', { stage: stage('Blocked', 'waiting'), stages: [] }))).toBeUndefined();
   });
 });

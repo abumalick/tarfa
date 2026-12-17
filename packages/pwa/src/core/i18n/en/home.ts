@@ -41,6 +41,7 @@ export const home = {
   noStage: 'No stage',
   readyToClose: (name: string) => `${name} — ready to close`,
   closeRow: (name: string) => `Close ${name}`,
+  resumeRow: (name: string, stage: string) => `Move ${name} to ${stage}`,
   browserSessions: 'Browser sessions',
   projectSection: (project: string, n: number) => `${project}, ${n} workspace${n === 1 ? '' : 's'}`,
   filter: {
