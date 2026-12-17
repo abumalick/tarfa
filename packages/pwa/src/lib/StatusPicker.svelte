@@ -73,7 +73,7 @@
         aria-label={msg().status.stagePill(stage?.name ?? msg().status.noStage)}
         onpointerdown={keepFocus}
         onclick={() => toggle('stage')}
-      >{stage?.name ?? msg().status.stageSection}</button>
+      ><span class="label">{stage?.name ?? msg().status.stageSection}</span></button>
       {#if open === 'stage'}
         <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
         <ul class="menu" role="listbox" aria-label={msg().status.setStage}>
@@ -134,7 +134,10 @@
   .picker { position: relative; flex: 0 0 auto; }
   .pair { display: flex; gap: 0.4rem; flex: 0 0 auto; }
   .pill.unset { color: var(--text-dim); font-weight: 400; }
-  .stage .pill { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 44px; }
+  /* Centred like the activity pill (a line-height of 44px inside the border sat its text 1px
+     lower); the label inside carries the ellipsis, which a grid's bare text cannot. */
+  .stage .pill { max-width: 12rem; grid-template-columns: minmax(0, auto); }
+  .stage .label { display: block; overflow: hidden; text-overflow: ellipsis; }
   /* The stage pill is the left one: its menu opens rightward, so the drawer never clips it. */
   .stage .menu { right: auto; left: 0; }
   .pill {

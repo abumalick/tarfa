@@ -136,6 +136,43 @@ test.describe('a turn that ended on pending work', () => {
   });
 });
 
+// The two pills sit side by side in the terminal header on a wide screen: same box, same text line.
+test.describe('the stage and activity pills', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    const long = 'A stage name far too long to fit in its pill';
+    agent = await startFakeAgent([{ ...demo!, stage: { name: long, kind: 'active', since: 1 } }, other!]);
+    agent.stages = [{ name: long, kind: 'active' }, ...STAGES];
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('line up their text, and a long stage name is cut, not wrapped', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await stagesOn(page);
+    await seedMachine(page, agent);
+    await page.goto('/');
+    await page.getByText('demo', { exact: true }).click();
+    const box = (name: RegExp) =>
+      page.getByRole('button', { name }).evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const pill = el.getBoundingClientRect();
+        return { top: pill.top, height: pill.height, width: pill.width, textMiddle: text.top + text.height / 2, textHeight: text.height };
+      });
+    const stage = await box(/^stage:/i);
+    const activity = await box(/^activity:/i);
+    expect(stage.top).toBe(activity.top);
+    expect(stage.height).toBe(activity.height);
+    expect(stage.textMiddle).toBe(activity.textMiddle);
+    expect(stage.textHeight).toBe(activity.textHeight);
+    expect(stage.width).toBeLessThanOrEqual(12 * 16 + 1);
+  });
+});
+
 test.describe('against an agent without stages', () => {
   let agent: FakeAgent;
   test.beforeAll(async () => {
