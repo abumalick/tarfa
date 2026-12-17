@@ -152,8 +152,8 @@ describe('WorkspaceMenu', () => {
     const p = props();
     render(WorkspaceMenu, { props: p as never });
     await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
-    await fireEvent.click(screen.getByRole('option', { name: /needs hands/i }));
-    expect(p.onSetStatus).toHaveBeenCalledWith('needs-hands');
+    await fireEvent.click(screen.getByRole('option', { name: /working/i }));
+    expect(p.onSetStatus).toHaveBeenCalledWith('working');
   });
 
   it('sets a stage through the picker when the agent offers stages', async () => {

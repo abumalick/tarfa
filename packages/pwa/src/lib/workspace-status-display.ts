@@ -1,4 +1,4 @@
-import { type Workspace, type WorkspaceStatus } from '@tarfa/contracts';
+import { readsWaiting, type Workspace, type WorkspaceStatus } from '@tarfa/contracts';
 import { msg } from '../i18n.svelte';
 
 // Getters, so each read at a call site takes the current language.
@@ -18,9 +18,7 @@ export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
 // waiting stage, or with work still pending, is held `working` the same way.
 type StatusFields = Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>;
 
-export function readsWaiting(ws: StatusFields): boolean {
-  return ws.status === 'working' && ws.waitingOn !== 'parent' && !!(ws.waiting || ws.turnEnded);
-}
+export { readsWaiting };
 
 export function statusLabel(ws: StatusFields): string {
   if (ws.status === 'working' && ws.waitingOn === 'parent') return msg().status.needsOrchestrator;

@@ -1,4 +1,4 @@
-import { WORKSPACE_STATUSES, type Workspace } from '@tarfa/contracts';
+import { statusRank, type Workspace } from '@tarfa/contracts';
 
 export type Ranked = { key: string; score: number };
 
@@ -30,6 +30,6 @@ export function risers(before: Map<string, Ranked[]>, after: Map<string, Ranked[
 // urgent first); lower is more urgent.
 export function urgency(workspaces: readonly Workspace[]): number {
   return Math.min(
-    ...workspaces.map((ws) => WORKSPACE_STATUSES.indexOf(ws.status) * 2 + (ws.urgent ? 0 : 1)),
+    ...workspaces.map((ws) => statusRank(ws) * 2 + (ws.urgent ? 0 : 1)),
   );
 }

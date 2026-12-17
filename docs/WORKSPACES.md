@@ -231,9 +231,13 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   waiting and done stages unless they ask for something (a permission prompt, a question, a
   child that needs you), and a stage pill over the project's stages sits before
   the activity pill; off, the list and Next are the ones from before stages, whatever the agent
-  supports. The activity picker is the same either way: Needs you, Working, Waiting (only against an
-  agent that names `setWaiting`; the pick is `working` with the turn held as over, `turnEnded`),
-  Idle, Needs hands, Parked, worded as the pill and the list word them. The waiting
+  supports. The activity picker is the same either way, in the list's order: Needs you, Parked, Waiting
+  (only against an agent that names `setWaiting`; the pick is `working` with the turn held as
+  over, `turnEnded`), Working, worded as the pill and the list word them. It offers the agent's
+  own states and the park gesture only: what the task waits on (later, someone else) is its
+  stage, so Idle and Needs hands are not offered, though a row set to one keeps its label.
+  The list sorts a row that reads Waiting just above the working ones (`statusRank`), so a
+  session nothing works on is seen before those still busy. The waiting
   hold is the agent's, so it shows either way: a turn ended on a waiting stage stays `working`,
   reads "Waiting", and Next passes over it, as for a child waiting on its orchestrator; the `tarfa-stages` skill
   sets a project up.

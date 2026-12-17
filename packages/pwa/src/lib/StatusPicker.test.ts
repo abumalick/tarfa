@@ -13,23 +13,30 @@ describe('StatusPicker without stages', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('offers the five activities, named as the pill names them, the current one checked', async () => {
+  // Only the agent's own states, and the park gesture: what the task waits on is its stage.
+  it('offers the agent states and Parked in the order of the list, named as the pill names them, the current one checked', async () => {
+    render(StatusPicker, { props: { status: 'parked', onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Parked' }));
+    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
+    expect(names()).toEqual(['● Needs you', '● Parked', '● Working']);
+    expect(screen.getByRole('option', { name: /parked/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('checks nothing on a row an older status left Idle or Needs hands, whose pill still names it', async () => {
     render(StatusPicker, { props: { status: 'idle', onSelect: vi.fn() } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
-    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
-    expect(names()).toEqual(['● Needs you', '● Working', '● Idle', '● Needs hands', '● Parked']);
-    expect(screen.getByRole('option', { name: /idle/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option').filter((o) => o.getAttribute('aria-selected') === 'true')).toEqual([]);
   });
 
   it('sends each activity as its status and closes', async () => {
     const onSelect = vi.fn();
     render(StatusPicker, { props: { status: 'needs-feedback', onSelect } });
-    for (const name of [/needs you/i, /working/i, /idle/i, /needs hands/i, /parked/i]) {
+    for (const name of [/needs you/i, /working/i, /parked/i]) {
       await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
       await fireEvent.click(screen.getByRole('option', { name }));
       expect(screen.queryByRole('listbox')).toBeNull();
     }
-    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'idle', 'needs-hands', 'parked']);
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'parked']);
   });
 
   it('shows a given label on the pill while the options keep naming statuses', async () => {
@@ -40,11 +47,11 @@ describe('StatusPicker without stages', () => {
     expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('offers Waiting after Working to an agent that takes it, sent as its own pick', async () => {
+  it('offers Waiting just above Working to an agent that takes it, sent as its own pick', async () => {
     const onSelect = vi.fn();
     render(StatusPicker, { props: { status: 'idle', canWait: true, onSelect } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
-    expect(names()).toEqual(['● Needs you', '● Working', '● Waiting', '● Idle', '● Needs hands', '● Parked']);
+    expect(names()).toEqual(['● Needs you', '● Parked', '● Waiting', '● Working']);
     await fireEvent.click(screen.getByRole('option', { name: /waiting/i }));
     expect(onSelect).toHaveBeenCalledWith('waiting');
   });

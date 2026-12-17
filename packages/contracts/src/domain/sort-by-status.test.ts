@@ -46,6 +46,18 @@ describe('sortByStatus', () => {
     ]);
   });
 
+  it('lists a row that reads Waiting just above the working ones, even an urgent working one', () => {
+    const input = [
+      ws('working', 'working', 10, true),
+      { ...ws('held', 'working', 30), turnEnded: true as const },
+      { ...ws('staged', 'working', 20), waiting: true as const },
+      // A child waiting on its orchestrator reads Needs orchestrator, not Waiting.
+      { ...ws('child', 'working', 5), turnEnded: true as const, waitingOn: 'parent' as const },
+      ws('review', 'review', 40),
+    ];
+    expect(sortByStatus(input).map((w) => w.id)).toEqual(['review', 'staged', 'held', 'working', 'child']);
+  });
+
   it('breaks ties by oldest activity first (drain top-to-bottom)', () => {
     const input = [
       ws('old', 'finished', 10),
