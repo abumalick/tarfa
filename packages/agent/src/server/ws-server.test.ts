@@ -2765,7 +2765,7 @@ describe('WsServer lost-workspace tracking', () => {
 });
 
 describe('WsServer POST /stage', () => {
-  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; program?: { current: { state: string; changedAt: number } } } = {}) {
+  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; program?: { current: { state: string; changedAt: number } }; clock?: { now: () => number } } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'perch-stage-'));
     dirs.push(home);
     const tmux: TmuxPort = {
@@ -2779,12 +2779,13 @@ describe('WsServer POST /stage', () => {
       panePid: async () => 4000,
       pidOfPane: async (pane) => (pane === '%3' ? 4000 : null),
     };
-    const status = new InMemoryStatusStore();
+    const status = new InMemoryStatusStore(opts.clock ? () => opts.clock!.now() : undefined);
     status.set('perch-child-1', 'working');
     const asked: string[] = [];
     server = new WsServer({
       ...makeServerDeps(testConfig(home), noClientLog),
-      ...(opts.program ? { titlePollMs: 30 } : {}),
+      ...(opts.program || opts.clock ? { titlePollMs: 30 } : {}),
+      ...(opts.clock ? { clock: opts.clock } : {}),
       tmux,
       status,
       messaging: {
@@ -2968,6 +2969,76 @@ describe('WsServer POST /stage', () => {
     client.close();
   });
 
+  it('pushes the row when a turn ends on background work and when the next prompt resumes it, the status unchanged', async () => {
+    const { status, post } = await stageServer();
+    const client = await phone();
+    const push = async (event: string, claude: unknown) => {
+      const before = client.received.length;
+      await post('/hooks', { sessionName: 'perch-child-1', event, claude });
+      await until(async () => client.received.slice(before).some((m) => m.type === 'workspaceUpdated'));
+      const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+      return updated?.type === 'workspaceUpdated' ? updated.workspace : undefined;
+    };
+    const held = await push('Stop', { background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] });
+    expect(held).toMatchObject({ status: 'working', turnEnded: true });
+    const resumed = await push('UserPromptSubmit', {});
+    expect(resumed).toMatchObject({ status: 'working' });
+    expect(resumed).not.toHaveProperty('turnEnded');
+    expect(status.get('perch-child-1')).toBe('working');
+    client.close();
+  });
+
+  it('moves a turn held on background work to Needs you once it has been held 30 minutes', async () => {
+    let now = 1_000_000;
+    const { status, post } = await stageServer({ clock: { now: () => now } });
+    const client = await phone();
+    await post('/hooks', { sessionName: 'perch-child-1', event: 'Stop', claude: { background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] } });
+    expect(status.get('perch-child-1')).toBe('working');
+    now += 30 * 60_000;
+    await until(async () => client.received.some((m) => m.type === 'workspaceUpdated' && m.workspace.status === 'needs-feedback'));
+    const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+    expect(updated?.type === 'workspaceUpdated' && updated.workspace).not.toHaveProperty('turnEnded');
+    // The idle prompt of a turn no longer deferred raises nothing new, and leaves it asking.
+    await post('/hooks', idlePrompt);
+    expect(status.get('perch-child-1')).toBe('needs-feedback');
+    client.close();
+  });
+
+  it('a phone "Waiting" pick holds the turn as over, and a "Working" pick takes it back', async () => {
+    const { status } = await stageServer();
+    const client = await phone();
+    const pick = async (m: Record<string, unknown>) => {
+      const before = client.received.length;
+      client.send({ type: 'setStatus', workspaceId: 'perch-child-1', ...m });
+      await until(async () => client.received.slice(before).some((r) => r.type === 'workspaceUpdated'));
+      const updated = client.received.filter((r) => r.type === 'workspaceUpdated').at(-1);
+      return updated?.type === 'workspaceUpdated' ? updated.workspace : undefined;
+    };
+    expect(await pick({ status: 'working', waiting: true })).toMatchObject({ status: 'working', turnEnded: true });
+    expect(status.getTurnEndedAt('perch-child-1')).toBeTypeOf('number');
+    // Picked again later, the 30 minutes start over.
+    const first = status.getTurnEndedAt('perch-child-1')!;
+    await new Promise((r) => setTimeout(r, 5));
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.getTurnEndedAt('perch-child-1')! > first);
+    const working = await pick({ status: 'working' });
+    expect(working).toMatchObject({ status: 'working' });
+    expect(working).not.toHaveProperty('turnEnded');
+    client.close();
+  });
+
+  it('a phone "Waiting" pick on a row that needs the user outlasts the idle prompt', async () => {
+    const { status, post } = await stageServer();
+    status.set('perch-child-1', 'needs-feedback');
+    const client = await phone();
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.get('perch-child-1') === 'working');
+    await post('/hooks', idlePrompt);
+    expect(status.get('perch-child-1')).toBe('working');
+    expect(status.getTurnEnded('perch-child-1')).toBe(true);
+    client.close();
+  });
+
   it('pushes the row again when a tool call clears the staged mark with the status unchanged', async () => {
     const { status, post } = await stageServer();
     await post('/stage', stage);
@@ -3007,6 +3078,7 @@ describe('WsServer POST /stage', () => {
       return reply.agent.features;
     };
     expect(await features({})).toContain('stages');
+    expect(await features({})).toContain('setWaiting');
     expect(await features({ stageConfig: false })).not.toContain('stages');
     expect(await features({})).toContain('projectColors');
     expect(await features({ projectIdentity: false })).not.toContain('projectColors');

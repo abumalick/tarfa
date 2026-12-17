@@ -1069,12 +1069,13 @@ export class TarfaStore {
     if (this.active) this.send(this.active.machineId, { type: 'resize', workspaceId: this.active.id, cols, rows });
   }
 
-  setWorkspaceStatus(status: WorkspaceStatus): void {
+  // `waiting` is the "Waiting" pick: `working` with the turn held as over (supportsWaiting).
+  setWorkspaceStatus(status: WorkspaceStatus | 'waiting'): void {
     if (this.active) {
       this.send(this.active.machineId, {
         type: 'setStatus',
         workspaceId: this.active.id,
-        status,
+        ...(status === 'waiting' ? { status: 'working', waiting: true } : { status }),
       });
     }
   }
@@ -1085,6 +1086,10 @@ export class TarfaStore {
 
   supportsStages(machineId: string): boolean {
     return this.stagesView && (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.stages);
+  }
+
+  supportsWaiting(machineId: string): boolean {
+    return (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.setWaiting);
   }
 
   supportsBoxes(machineId: string): boolean {

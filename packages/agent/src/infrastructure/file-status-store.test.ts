@@ -313,4 +313,32 @@ describe('FileStatusStore', () => {
     expect(store.getStage('perch-b')).toBeUndefined();
     expect(store.getStagedLast('perch-a')).toBe(false);
   });
+
+  it('keeps the turn-ended mark across instances, without onChange, until cleared or forgotten', () => {
+    const store = new FileStatusStore(file);
+    const events: string[] = [];
+    store.set('perch-a', 'working');
+    store.onChange((id) => events.push(id));
+    store.setTurnEnded('perch-a', true);
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(true);
+    expect(events).toEqual([]);
+    store.setTurnEnded('perch-a', false);
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(false);
+    store.setTurnEnded('perch-a', true);
+    store.forget('perch-a');
+    expect(new FileStatusStore(file).getTurnEnded('perch-a')).toBe(false);
+  });
+
+  it('keeps when the turn ended across instances, and the first time while the mark stays set', () => {
+    let now = 1_000;
+    const store = new FileStatusStore(file, () => now);
+    store.set('perch-a', 'working');
+    expect(store.getTurnEndedAt('perch-a')).toBeUndefined();
+    store.setTurnEnded('perch-a', true);
+    now = 5_000;
+    store.setTurnEnded('perch-a', true);
+    expect(new FileStatusStore(file).getTurnEndedAt('perch-a')).toBe(1_000);
+    store.setTurnEnded('perch-a', false);
+    expect(new FileStatusStore(file).getTurnEndedAt('perch-a')).toBeUndefined();
+  });
 });

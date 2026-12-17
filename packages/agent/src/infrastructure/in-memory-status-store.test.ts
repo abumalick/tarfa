@@ -135,4 +135,28 @@ describe('InMemoryStatusStore', () => {
     expect(store.getStagedLast('w1')).toBe(false);
     expect(events).toEqual([]);
   });
+
+  it('stores the turn-ended mark, false by default, without notifying', () => {
+    const store = new InMemoryStatusStore();
+    const events: string[] = [];
+    store.onChange((id) => events.push(id));
+    expect(store.getTurnEnded('w1')).toBe(false);
+    store.setTurnEnded('w1', true);
+    expect(store.getTurnEnded('w1')).toBe(true);
+    store.setTurnEnded('w1', false);
+    expect(store.getTurnEnded('w1')).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  it('stores when the turn ended, keeping the first time while the mark stays set', () => {
+    let now = 1_000;
+    const store = new InMemoryStatusStore(() => now);
+    expect(store.getTurnEndedAt('w1')).toBeUndefined();
+    store.setTurnEnded('w1', true);
+    now = 5_000;
+    store.setTurnEnded('w1', true);
+    expect(store.getTurnEndedAt('w1')).toBe(1_000);
+    store.setTurnEnded('w1', false);
+    expect(store.getTurnEndedAt('w1')).toBeUndefined();
+  });
 });

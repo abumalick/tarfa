@@ -7,6 +7,8 @@ export interface HookMarks {
   questionPending: boolean;
   // Present where the phone's dismissal mark is kept (WsServer).
   dismissed?: boolean;
+  // Present where the turn-ended mark is kept (WsServer).
+  turnEnded?: boolean;
 }
 
 // One hook event as the agent received and decided it: enough to tell, for any workspace, which

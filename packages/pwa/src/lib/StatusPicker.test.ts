@@ -13,23 +13,30 @@ describe('StatusPicker without stages', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  it('offers the five activities, named as the pill names them, the current one checked', async () => {
+  // Only the agent's own states, and the park gesture: what the task waits on is its stage.
+  it('offers the agent states and Parked in the order of the list, named as the pill names them, the current one checked', async () => {
+    render(StatusPicker, { props: { status: 'parked', onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Parked' }));
+    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
+    expect(names()).toEqual(['● Needs you', '● Working', '● Parked']);
+    expect(screen.getByRole('option', { name: /parked/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('checks nothing on a row an older status left Idle or Needs hands, whose pill still names it', async () => {
     render(StatusPicker, { props: { status: 'idle', onSelect: vi.fn() } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
-    expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
-    expect(names()).toEqual(['● Needs you', '● Working', '● Idle', '● Needs hands', '● Parked']);
-    expect(screen.getByRole('option', { name: /idle/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option').filter((o) => o.getAttribute('aria-selected') === 'true')).toEqual([]);
   });
 
   it('sends each activity as its status and closes', async () => {
     const onSelect = vi.fn();
     render(StatusPicker, { props: { status: 'needs-feedback', onSelect } });
-    for (const name of [/needs you/i, /working/i, /idle/i, /needs hands/i, /parked/i]) {
+    for (const name of [/needs you/i, /working/i, /parked/i]) {
       await fireEvent.click(screen.getByRole('button', { name: /^activity:/i }));
       await fireEvent.click(screen.getByRole('option', { name }));
       expect(screen.queryByRole('listbox')).toBeNull();
     }
-    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'idle', 'needs-hands', 'parked']);
+    expect(onSelect.mock.calls.map((c) => c[0])).toEqual(['needs-feedback', 'working', 'parked']);
   });
 
   it('shows a given label on the pill while the options keep naming statuses', async () => {
@@ -38,6 +45,33 @@ describe('StatusPicker without stages', () => {
     expect(pill.textContent).toBe('Needs orchestrator');
     await fireEvent.click(pill);
     expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('offers Waiting just above Working to an agent that takes it, sent as its own pick', async () => {
+    const onSelect = vi.fn();
+    render(StatusPicker, { props: { status: 'idle', canWait: true, onSelect } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
+    expect(names()).toEqual(['● Needs you', '● Waiting', '● Working', '● Parked']);
+    await fireEvent.click(screen.getByRole('option', { name: /waiting/i }));
+    expect(onSelect).toHaveBeenCalledWith('waiting');
+  });
+
+  it('checks Working on a row that reads Waiting against an agent without the Waiting pick', async () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));
+    expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('colours the pill of a row that reads Waiting as Waiting, not as Working', () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, onSelect: vi.fn() } });
+    expect(screen.getByRole('button', { name: 'Activity: Waiting' })).toHaveAttribute('data-status', 'waiting');
+  });
+
+  it('checks Waiting, not Working, on a row that reads Waiting', async () => {
+    render(StatusPicker, { props: { status: 'working', label: 'Waiting', waiting: true, canWait: true, onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Waiting' }));
+    expect(screen.getByRole('option', { name: /waiting/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /working/i })).toHaveAttribute('aria-selected', 'false');
   });
 });
 

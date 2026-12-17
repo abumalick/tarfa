@@ -87,6 +87,20 @@ describe('clientMessageSchema', () => {
     });
   });
 
+  it('parses the Waiting pick, a setStatus `working` with `waiting`, and drops a malformed flag', () => {
+    expect(parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'working', waiting: true })).toEqual({
+      type: 'setStatus',
+      workspaceId: 'perch-ab12cd',
+      status: 'working',
+      waiting: true,
+    });
+    expect(parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'working', waiting: 'yes' })).toEqual({
+      type: 'setStatus',
+      workspaceId: 'perch-ab12cd',
+      status: 'working',
+    });
+  });
+
   it('rejects a setStatus message with an unknown status', () => {
     expect(() =>
       parseClientMessage({ type: 'setStatus', workspaceId: 'perch-ab12cd', status: 'busy' }),
@@ -401,6 +415,12 @@ describe('workspaceSchema', () => {
       waiting: true as const,
     };
     expect(workspaceSchema.parse(staged)).toEqual(staged);
+  });
+
+  it('keeps turnEnded on the wire and drops a malformed one', () => {
+    const held = { ...sampleWorkspace, turnEnded: true as const };
+    expect(workspaceSchema.parse(held)).toEqual(held);
+    expect(workspaceSchema.parse({ ...sampleWorkspace, turnEnded: 'x' })).toEqual(sampleWorkspace);
   });
 
   it('drops a malformed stage or stages without failing the workspace', () => {

@@ -64,6 +64,12 @@ describe('urgency', () => {
     expect(urgency([w('working', true)])).toBeLessThan(urgency([w('working')]));
   });
 
+  it('ranks a row that reads Waiting above every working row and below review', () => {
+    const waiting = { ...w('working'), turnEnded: true } as Workspace;
+    expect(urgency([waiting])).toBeLessThan(urgency([w('working', true)]));
+    expect(urgency([w('review')])).toBeLessThan(urgency([waiting]));
+  });
+
   it('takes the most urgent of several', () => {
     expect(urgency([w('working'), w('needs-feedback')])).toBe(urgency([w('needs-feedback')]));
   });

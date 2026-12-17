@@ -12,17 +12,32 @@
     stages,
     stage,
     onStage,
+    waiting = false,
+    canWait = false,
   }: {
     status: WorkspaceStatus;
     label?: string;
-    onSelect: (s: WorkspaceStatus) => void;
+    onSelect: (s: WorkspaceStatus | 'waiting') => void;
     stages?: readonly ProjectStage[];
     stage?: WorkspaceStage;
     onStage?: (name: string) => void;
+    // The row reads Waiting (a `working` whose turn is over), and the agent takes that pick.
+    waiting?: boolean;
+    canWait?: boolean;
   } = $props();
 
-  // The options read as the pill and the list do, so a pick shows the word it was picked by.
-  const ACTIVITIES: readonly WorkspaceStatus[] = ['needs-feedback', 'working', 'idle', 'needs-hands', 'parked'];
+  // The agent's own states, and the park gesture: what the task waits on is its stage, so Idle
+  // and Needs hands are not offered (a row an agent still sets to one keeps its label on the pill).
+  // The options read as the pill and the list do, so a pick shows the word it was picked by, and
+  // come in the order the list shows them: by rank (sortByStatus), parked rows folded at the end.
+  type Activity = WorkspaceStatus | 'waiting';
+  const activities = $derived<readonly Activity[]>(
+    canWait
+      ? ['needs-feedback', 'waiting', 'working', 'parked']
+      : ['needs-feedback', 'working', 'parked'],
+  );
+  const current = $derived<Activity>(status === 'working' && waiting && canWait ? 'waiting' : status);
+  const activityLabel = (a: Activity) => (a === 'waiting' ? msg().status.waiting : STATUS_LABELS[a]);
 
   const shown = $derived(label ?? STATUS_LABELS[status]);
   let open = $state<false | 'stage' | 'activity'>(false);
@@ -32,7 +47,7 @@
 
   const toggle = (menu: 'stage' | 'activity') => (open = open === menu ? false : menu);
 
-  function choose(next: WorkspaceStatus) {
+  function choose(next: Activity) {
     open = false;
     onSelect(next);
   }
@@ -58,7 +73,7 @@
         aria-label={msg().status.stagePill(stage?.name ?? msg().status.noStage)}
         onpointerdown={keepFocus}
         onclick={() => toggle('stage')}
-      >{stage?.name ?? msg().status.stageSection}</button>
+      ><span class="label">{stage?.name ?? msg().status.stageSection}</span></button>
       {#if open === 'stage'}
         <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
         <ul class="menu" role="listbox" aria-label={msg().status.setStage}>
@@ -85,7 +100,7 @@
     <button
       type="button"
       class="pill"
-      data-status={status}
+      data-status={status === 'working' && waiting ? 'waiting' : status}
       aria-haspopup="listbox"
       aria-expanded={open === 'activity'}
       aria-label={msg().status.activityPill(shown)}
@@ -95,18 +110,18 @@
     {#if open === 'activity'}
       <button type="button" class="backdrop" aria-label={msg().status.closeMenu} onclick={() => (open = false)}></button>
       <ul class="menu" role="listbox" aria-label={msg().status.setActivity}>
-        {#each ACTIVITIES as option (option)}
+        {#each activities as option (option)}
           <li>
             <button
               type="button"
               role="option"
-              aria-selected={option === status}
-              class:current={option === status}
+              aria-selected={option === current}
+              class:current={option === current}
               onpointerdown={keepFocus}
               onclick={() => choose(option)}
             >
               <span class="dot" data-status={option} aria-hidden="true">●</span>
-              {STATUS_LABELS[option]}
+              {activityLabel(option)}
             </button>
           </li>
         {/each}
@@ -119,7 +134,10 @@
   .picker { position: relative; flex: 0 0 auto; }
   .pair { display: flex; gap: 0.4rem; flex: 0 0 auto; }
   .pill.unset { color: var(--text-dim); font-weight: 400; }
-  .stage .pill { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 44px; }
+  /* Centred like the activity pill (a line-height of 44px inside the border sat its text 1px
+     lower); the label inside carries the ellipsis, which a grid's bare text cannot. */
+  .stage .pill { max-width: 12rem; grid-template-columns: minmax(0, auto); }
+  .stage .label { display: block; overflow: hidden; text-overflow: ellipsis; }
   /* The stage pill is the left one: its menu opens rightward, so the drawer never clips it. */
   .stage .menu { right: auto; left: 0; }
   .pill {
@@ -189,6 +207,7 @@
   [data-status='needs-hands'] { color: var(--hands); }
   [data-status='finished'] { color: var(--ok); }
   [data-status='working'] { color: var(--accent); }
+  [data-status='waiting'] { color: var(--waiting); }
   [data-status='review'] { color: var(--warn); }
   [data-status='blocked'] { color: var(--danger); }
   [data-status='idle'] { color: var(--idle); }

@@ -121,6 +121,7 @@ function fakeStore(
     browserSessionsFor: vi.fn(() => [] as string[]),
     supportsBrowser: vi.fn(() => false),
     supportsStages: vi.fn(() => false),
+    supportsWaiting: vi.fn(() => false),
     projectColorOf: vi.fn((): string | null => null),
     setWorkspaceStage: vi.fn(),
     openBrowserView: vi.fn(),
@@ -178,8 +179,8 @@ describe('TerminalView', () => {
     await openMenu();
     await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
     // Choosing a status from the picker routes through the store.
-    await fireEvent.click(screen.getByRole('option', { name: /needs hands/i }));
-    expect(store.setWorkspaceStatus).toHaveBeenCalledWith('needs-hands');
+    await fireEvent.click(screen.getByRole('option', { name: /needs you/i }));
+    expect(store.setWorkspaceStatus).toHaveBeenCalledWith('needs-feedback');
   });
 
   it('names a child waiting on its orchestrator in the drawer status picker', async () => {

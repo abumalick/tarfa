@@ -56,10 +56,11 @@ one `<id> <state>` line for each one stopped: `needs-orchestrator`, `needs-feedb
 anything else.
 
 **From Claude Code, run it as `Bash` with `run_in_background: true`:** the harness wakes you when
-it exits, and your tile stays `working` meanwhile, which is right. Name every child you expect to
+it exits, and your tile reads "Waiting" meanwhile, which is right; after 30 minutes it moves to
+"Needs you", so the user can check on a long wait. Name every child you expect to
 keep working, and start a new wait after each wake with the ones still going. Do not run it in the
 foreground (a foreground command is cut off at 10 minutes), and stop a wait you no longer need, or
-your tile stays `working` after you finish. From Codex it must run as an escalated command, like
+your tile stays on "Waiting" after you finish. From Codex it must run as an escalated command, like
 `tarfa send`. From Pi run it in the foreground with a `--timeout`, and look again after each one.
 
 Starting one right after `tarfa spawn` or `tarfa send` is safe: it gives the child's turn time to
@@ -70,7 +71,7 @@ It reads the status the child reports. A Codex child whose hooks are not trusted
 stock tmux it reports nothing else), or a Pi child without the Tarfa extension, reads `idle` while
 it works, so `idle` a minute in may mean that: check with `tarfa peek`. `needs-orchestrator` can
 also come from a child still thinking on after a message: if `tarfa ls --mine` shows it `working`
-again, wait on it again.
+or `waiting` again, wait on it again.
 
 ## While they work
 
@@ -95,8 +96,11 @@ again, wait on it again.
   asked is what they told you; ask them when unsure.
 - **`tarfa ls --mine` shows every child and its state.** `needs-orchestrator` means the child
   ended its turn right after messaging you: a question or its final report is waiting.
-  `needs-feedback` means it stopped for the user (a permission prompt, an error).
-- **Ending your turn right after a `tarfa send` keeps your tile at `working`**, which is
+  `needs-feedback` means it stopped for the user (a permission prompt, an error, a question).
+  `waiting` means its turn is over with something pending: a background command it resumes from
+  by itself (`tarfa wait` keeps waiting, until the hold turns into `needs-feedback` after 30
+  minutes), or a waiting stage it set (`tarfa wait` returns).
+- **Ending your turn right after a `tarfa send` puts your tile on "Waiting"**, which is
   correct while you wait on children (a child's tile in the same case reads "Needs
   orchestrator"). Your tile shows "Needs you" only when a turn ends
   without one, or when you call `AskUserQuestion`; use that only when you really need the
@@ -141,7 +145,7 @@ names no workspace. From Codex it must run as an escalated command, like `tarfa 
 - A Codex child takes messages only when `tarfa spawn --cli codex` made it (and spawn refuses
   when the Codex CLI and daemon versions differ: update Codex first); one created from the phone
   cannot send or receive.
-- A child whose orchestrator dies waits on it ("Needs orchestrator" or `working` on the phone)
+- A child whose orchestrator dies waits on it ("Needs orchestrator" or "Waiting" on the phone)
   until it is closed by hand.
 - A child spawned without `--child` can still block on `AskUserQuestion`; you cannot
   answer it by message.

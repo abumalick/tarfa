@@ -13,7 +13,7 @@
   import { displayProjectPath } from '../core/resolve-path';
   import KeyboardBar from './KeyboardBar.svelte';
   import StatusPicker from './StatusPicker.svelte';
-  import { statusLabel } from './workspace-status-display';
+  import { readsWaiting, statusLabel } from './workspace-status-display';
   import BrowserPicker from './BrowserPicker.svelte';
   import WorkspaceMenu from './WorkspaceMenu.svelte';
   import SharedFileConfirm from './SharedFileConfirm.svelte';
@@ -478,6 +478,8 @@
       <StatusPicker
         status={store.active.status}
         label={statusLabel(store.active)}
+        waiting={readsWaiting(store.active)}
+        canWait={store.supportsWaiting(store.active.machineId)}
         onSelect={(s) => store.setWorkspaceStatus(s)}
         {stages}
         stage={store.active.stage}
@@ -564,6 +566,8 @@
     canZoomOut={store.terminalFontSize > TERMINAL_FONT_MIN}
     status={store.active?.status ?? 'idle'}
     statusLabel={store.active ? statusLabel(store.active) : undefined}
+    waiting={store.active ? readsWaiting(store.active) : false}
+    canWait={store.active ? store.supportsWaiting(store.active.machineId) : false}
     {stages}
     stage={store.active?.stage}
     urgent={store.active?.urgent ?? false}

@@ -577,3 +577,39 @@ describe('attentionDecision after the phone dismissed a row', () => {
     });
   });
 });
+
+describe('a turn held on background work that closes on a question', () => {
+  const stop = (last_assistant_message: unknown, flags: Partial<Parameters<typeof decide>[0]> = {}) =>
+    decide({ event: 'Stop', claude: { ...runningShell, last_assistant_message }, wasDeferred: false, ...flags });
+
+  it.each([
+    ['a closing question', 'The tests are running.\n\nShould I include the change?'],
+    ['a question inside emphasis', 'Running.\n\n**Should I include it?**'],
+    ['a question followed by a recommendation', 'Running.\n\nShould I include it? I recommend yes.'],
+    ['a French question', 'Les tests tournent.\n\nEst-ce que je continue ?'],
+    ['an Arabic question', 'هل أتابع؟'],
+    ['a question ending on a bare link', 'Should I merge https://example.com/pr/1?'],
+    ['a question ending on a Markdown link', 'Should I merge [PR 1](https://example.com/pr/1)? I recommend yes.'],
+    ['a question ending on code', 'Should I merge `main`?'],
+  ])('asks the user on %s', (_name, message) => {
+    expect(stop(message)).toEqual({ reason: 'stop-question', status: 'needs-feedback', deferral: 'clear' });
+  });
+
+  it.each([
+    ['a statement', 'The tests are running.'],
+    ['a question answered earlier in the message', 'Why did it fail? A timeout.\n\nThe tests are running again.'],
+    ['a question mark in code', 'Waiting for files whose name contains `?`.'],
+    ['a question mark in a fenced block', 'Running:\n\n```\nselect ? from t\n\nok ?\n```'],
+    ['a query string', 'Waiting on https://example.com/a?b=c now.'],
+    ['no message', undefined],
+    ['a malformed message', 42],
+  ])('stays held on %s', (_name, message) => {
+    expect(stop(message)).toEqual({ reason: 'stop-background', status: null, deferral: 'set' });
+  });
+
+  // The question is then for the orchestrator, or parked under the stage.
+  it('stays held when the turn ended on a message to a session or on a waiting stage', () => {
+    expect(stop('Can I merge?', { messagedLast: true })).toMatchObject({ reason: 'stop-background', deferral: 'set' });
+    expect(stop('Can I merge?', { stagedLast: true })).toMatchObject({ reason: 'stop-background', deferral: 'set' });
+  });
+});

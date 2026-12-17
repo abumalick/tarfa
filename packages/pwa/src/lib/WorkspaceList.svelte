@@ -16,7 +16,7 @@
   import { isConnectable } from '../core/settings-store';
   import { deriveProjectFolders, filterWorkspaces, projectFolderLabel, pruneStaleFilter } from '../core/project-folders';
   import { motionDuration, prefersReducedMotion, reorderDuration, REORDER_MS, ENTER_LEAVE_MS } from './motion';
-  import { STATUS_LABELS, statusLabel } from './workspace-status-display';
+  import { STATUS_LABELS, statusLabel, statusTone } from './workspace-status-display';
   import { nestWorkspaces, type WorkspaceGroup } from '../core/nest-workspaces';
   import { homeSections, projectSections } from '../core/project-sections';
   import { effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
@@ -251,7 +251,7 @@
   <button
     type="button"
     class="row"
-    data-status={ws.status}
+    data-status={statusTone(ws)}
     aria-current={ws.machineId === store.active?.machineId && ws.id === store.active?.id ? 'true' : undefined}
     onclick={() => store.open(ws)}
     use:longPress={() => copyId(ws.id)}
@@ -273,7 +273,7 @@
         {#if store.stagesView && ws.stage}
           <span class="stage">{ws.stage.name}</span>
         {/if}
-        <span class="badge" data-status={ws.status}>{statusLabel(ws)}</span>
+        <span class="badge" data-status={statusTone(ws)}>{statusLabel(ws)}</span>
         <span class="chev" aria-hidden="true">›</span>
       </span>
       <span class="name-line">
@@ -300,7 +300,7 @@
         aria-label={msg().home.toggleChildren(expanded(ws), children.length)}
         onclick={() => store.toggleChildren(rowKey(ws))}
       >
-        <span class="fold-dot" data-status={children[0]!.status} aria-hidden="true">●</span>
+        <span class="fold-dot" data-status={statusTone(children[0]!)} aria-hidden="true">●</span>
         <span>⧉ {children.length}</span>
       </button>
     </div>
@@ -696,6 +696,7 @@
   .row[data-status='needs-hands'] { border-left-color: var(--hands); }
   .row[data-status='finished'] { border-left-color: var(--ok); }
   .row[data-status='working'] { border-left-color: var(--accent); }
+  .row[data-status='waiting'] { border-left-color: var(--waiting); }
   .row[data-status='review'] { border-left-color: var(--warn); }
   .row[data-status='blocked'] { border-left-color: var(--danger); }
   .row[data-status='idle'] { border-left-color: var(--idle); }
@@ -779,6 +780,7 @@
   .stage + .badge { margin-left: 0; }
   .badge[data-status='finished'] { color: var(--ok); }
   .badge[data-status='working'] { color: var(--accent); }
+  .badge[data-status='waiting'] { color: var(--waiting); }
   .badge[data-status='review'] { color: var(--warn); }
   .badge[data-status='blocked'] { color: var(--danger); }
   .badge[data-status='idle'] { color: var(--idle); }
@@ -842,6 +844,7 @@
   .fold-dot[data-status='needs-hands'] { color: var(--hands); }
   .fold-dot[data-status='finished'] { color: var(--ok); }
   .fold-dot[data-status='working'] { color: var(--accent); }
+  .fold-dot[data-status='waiting'] { color: var(--waiting); }
   .fold-dot[data-status='review'] { color: var(--warn); }
   .fold-dot[data-status='blocked'] { color: var(--danger); }
   .fold-dot[data-status='idle'] { color: var(--idle); }

@@ -41,7 +41,7 @@ test.describe('against an agent with stages', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await openWorkspaceMenu(page);
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Working/, /Idle/, /Needs hands/, /Parked/]);
+    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Waiting/, /Working/, /Parked/]);
     await page.getByRole('button', { name: 'Close status menu' }).click();
     await page.getByRole('button', { name: 'Stage: In review' }).click();
     await expect(page.getByRole('option')).toHaveText([/In progress/, /In review/, /Done/]);
@@ -88,6 +88,91 @@ test.describe('a turn that ended on a waiting stage', () => {
   });
 });
 
+// A turn that ended with work still running in the background stays `working` with `turnEnded`.
+test.describe('a turn that ended on pending work', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    agent = await startFakeAgent([
+      { ...demo!, status: 'working', turnEnded: true },
+      // Pinned, so it would lead the working rows: the Waiting row still sits above it.
+      { ...other!, status: 'working', urgent: true },
+    ]);
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('reads Waiting, above a row that is working', async ({ page }) => {
+    await seedMachine(page, agent);
+    await page.goto('/');
+    await expect(page.locator('.row .name')).toHaveText(['demo', 'other']);
+
+    const badge = (name: string) => page.locator('.row').filter({ hasText: name }).locator('.badge');
+    await expect(badge('demo')).toHaveText('Waiting');
+    await expect(badge('other')).toHaveText('Working');
+    // Its own colour, so it stands out from the working rows.
+    await expect(badge('demo')).toHaveAttribute('data-status', 'waiting');
+    await expect(page.locator('.row').filter({ hasText: 'demo' })).toHaveAttribute('data-status', 'waiting');
+    const colour = (name: string) => badge(name).evaluate((el) => getComputedStyle(el).color);
+    expect(await colour('demo')).not.toBe(await colour('other'));
+  });
+
+  test('the activity menu offers Waiting, checks it on a Waiting row, and sets it on another', async ({ page }) => {
+    await seedMachine(page, agent);
+    await page.goto('/');
+    const badge = (name: string) => page.locator('.row').filter({ hasText: name }).locator('.badge');
+
+    await page.locator('.row').filter({ hasText: 'demo' }).click();
+    await page.getByRole('button', { name: 'Activity: Waiting' }).click();
+    await expect(page.getByRole('option', { name: /waiting/i })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('option', { name: /working/i }).click();
+    await expect(badge('demo')).toHaveText('Working');
+
+    await page.locator('.row').filter({ hasText: 'other' }).click();
+    await page.getByRole('button', { name: 'Activity: Working' }).click();
+    await page.getByRole('option', { name: /waiting/i }).click();
+    await expect(badge('other')).toHaveText('Waiting');
+  });
+});
+
+// The two pills sit side by side in the terminal header on a wide screen: same box, same text line.
+test.describe('the stage and activity pills', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    const long = 'A stage name far too long to fit in its pill';
+    agent = await startFakeAgent([{ ...demo!, stage: { name: long, kind: 'active', since: 1 } }, other!]);
+    agent.stages = [{ name: long, kind: 'active' }, ...STAGES];
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('line up their text, and a long stage name is cut, not wrapped', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await stagesOn(page);
+    await seedMachine(page, agent);
+    await page.goto('/');
+    await page.getByText('demo', { exact: true }).click();
+    const box = (name: RegExp) =>
+      page.getByRole('button', { name }).evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const pill = el.getBoundingClientRect();
+        return { top: pill.top, height: pill.height, width: pill.width, textMiddle: text.top + text.height / 2, textHeight: text.height };
+      });
+    const stage = await box(/^stage:/i);
+    const activity = await box(/^activity:/i);
+    expect(stage.top).toBe(activity.top);
+    expect(stage.height).toBe(activity.height);
+    expect(stage.textMiddle).toBe(activity.textMiddle);
+    expect(stage.textHeight).toBe(activity.textHeight);
+    expect(stage.width).toBeLessThanOrEqual(12 * 16 + 1);
+  });
+});
+
 test.describe('against an agent without stages', () => {
   let agent: FakeAgent;
   test.beforeAll(async () => {
@@ -104,7 +189,7 @@ test.describe('against an agent without stages', () => {
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveCount(5);
+    await expect(page.getByRole('option')).toHaveCount(4);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });
@@ -129,7 +214,7 @@ test.describe('with the stages setting off', () => {
     await page.getByText('demo', { exact: true }).click();
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveCount(5);
+    await expect(page.getByRole('option')).toHaveCount(4);
     await expect(page.getByRole('button', { name: /^stage:/i })).toHaveCount(0);
   });
 });

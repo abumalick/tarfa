@@ -209,6 +209,9 @@
     /* Idle: a calm teal so a live-but-quiet session reads as present, distinct from the
        royal-blue accent (working) and the muted gray of the parked status. */
     --idle: #4fb0c6;
+    /* Waiting: a light periwinkle, the working blue's family (nothing is wrong) but brighter, so
+       a session nothing works on stands out from the busy ones without calling for attention. */
+    --waiting: #9db4ff;
     --radius: 8px;
   }
   /* The staging build ("Tarfa Dev") sits on a faint teal, after its icon, so it is never taken for tarfa.app. */

@@ -51,6 +51,7 @@ import type { ProjectIdentityPort } from '../ports/project-identity-port';
 import type { MessageDelivery } from '../ports/message-delivery-port';
 import type { MessageLog } from '../ports/message-log-port';
 import type { ProcessAncestry } from '../ports/process-ancestry-port';
+import { expireHeldTurns } from '../application/expire-held-turns';
 import { applyProgramStatus } from '../application/apply-program-status';
 import type { HookEventLogPort } from '../ports/hook-event-log-port';
 import type { BoxBackend } from '../ports/box-backend-port';
@@ -184,6 +185,12 @@ export class WsServer {
     delete: (id: string) => this.deps.status.setStagedLast(id, false),
   };
   private readonly stagedDuringTool = new Set<string>();
+  // Sessions whose turn is over while held `working`, in the status store too — see applyHookEvent.
+  private readonly turnEnded = {
+    has: (id: string) => this.deps.status.getTurnEnded(id),
+    add: (id: string) => this.deps.status.setTurnEnded(id, true),
+    delete: (id: string) => this.deps.status.setTurnEnded(id, false),
+  };
   // Codex sessions with a question waiting on the user — see applyHookEvent.
   private readonly questionPending = new Set<string>();
   // Sessions whose needs-feedback an OSC 7501 turn end set — see applyProgramStatus. In-memory:
@@ -366,6 +373,14 @@ export class WsServer {
       broadcastClosed: (id: string) => this.broadcastClosed(id),
       messagedLast: this.messagedLast,
       dismiss: (id: string) => this.dismissed.add(id),
+      // The mark flips with the status often unchanged, so onChange alone would push nothing.
+      holdTurn: (id: string, held: boolean) => {
+        const was = this.turnEnded.has(id);
+        // A pick of Waiting again starts the hold limit over.
+        this.turnEnded.delete(id);
+        if (held) this.turnEnded.add(id);
+        if (was !== held) void this.broadcastWorkspace(id).catch(() => undefined);
+      },
       clearStaged: (id: string) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
       lastReplies: this.lastReplies,
       openRequests: this.openRequests,
@@ -483,12 +498,14 @@ export class WsServer {
     const statusBefore = this.deps.status.get(sessionName);
     const messagedBefore = this.messagedLast.has(sessionName);
     const stagedBefore = this.stagedLast.has(sessionName);
+    const endedBefore = this.turnEnded.has(sessionName);
     this.lastReplies.record(sessionName, event, claude);
     applyHookEvent(
       {
         store: this.deps.status,
         deferred: this.deferred,
         dismissed: this.dismissed,
+        turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
         sentDuringTool: this.sentDuringTool,
         stagedLast: this.stagedLast,
@@ -499,9 +516,12 @@ export class WsServer {
       },
       { sessionName, event, claude, agent: typeof agent === 'string' ? agent : undefined },
     );
-    // The marks drive `waitingOn` and `waiting`, and they flip with the status unchanged, so
+    // The marks drive `waitingOn`, `waiting` and `turnEnded`, and they flip with the status unchanged, so
     // onChange (which already pushed any status change) said nothing.
-    const markFlipped = this.messagedLast.has(sessionName) !== messagedBefore || this.stagedLast.has(sessionName) !== stagedBefore;
+    const markFlipped =
+      this.messagedLast.has(sessionName) !== messagedBefore ||
+      this.stagedLast.has(sessionName) !== stagedBefore ||
+      this.turnEnded.has(sessionName) !== endedBefore;
     if (markFlipped && this.deps.status.get(sessionName) === statusBefore) {
       void this.broadcastWorkspace(sessionName).catch(() => undefined);
     }
@@ -703,6 +723,25 @@ export class WsServer {
     this.tickRunning = true;
     // Outside the deadline race: a reader's start awaits the box VM, which must not hold the tick.
     void this.reconcileBoxChannels();
+    // The store's onChange pushes each row it moves. A throw (status.json unwritable) must not
+    // reject the tick, which would leave `tickRunning` set and every later tick skipped.
+    try {
+      expireHeldTurns(
+        {
+          store: this.deps.status,
+          deferred: this.deferred,
+          dismissed: this.dismissed,
+          turnEnded: this.turnEnded,
+          messagedLast: this.messagedLast,
+          stagedLast: this.stagedLast,
+          questionPending: this.questionPending,
+          log: this.deps.hookEventLog,
+        },
+        this.deps.clock.now(),
+      );
+    } catch {
+      // Best-effort, like the polls below.
+    }
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -761,6 +800,7 @@ export class WsServer {
         store: this.deps.status,
         deferred: this.deferred,
         dismissed: this.dismissed,
+        turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
         stagedLast: this.stagedLast,
         questionPending: this.questionPending,
