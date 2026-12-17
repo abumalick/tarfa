@@ -1243,8 +1243,8 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     it('closes the workspace it runs in with --self', async () => {
       const { home, env, calls, fetch } = await closing();
       const inside = { ...env, TMUX_PANE: '%1' };
-      expect(await run(['close', '--self'], inside, home, io(fakeTmux({ '%1': 'perch-aaaaaa' }).tmux, { fetch }))).toBe('perch-aaaaaa: closed');
-      expect(calls.map((c) => c.body)).toEqual(['{"id":"perch-aaaaaa"}']);
+      expect(await run(['close', '--self'], inside, home, io(fakeTmux({ '%1': 'perch-bbbbbb' }).tmux, { fetch }))).toBe('perch-bbbbbb: closed');
+      expect(calls.map((c) => c.body)).toEqual(['{"id":"perch-bbbbbb"}']);
     });
 
     it('refuses --self outside any workspace', async () => {
@@ -1256,7 +1256,9 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     it('refuses --self with ids', async () => {
       const { home, env, calls, fetch } = await closing();
       const inside = { ...env, TMUX_PANE: '%1' };
-      await expect(run(['close', '--self', 'perch-bbbbbb'], inside, home, io(fakeTmux({ '%1': 'perch-aaaaaa' }).tmux, { fetch }))).rejects.toThrow(/usage: tarfa close/);
+      for (const args of [['--self', 'perch-bbbbbb'], ['perch-bbbbbb', '--self'], ['--self', '--self']]) {
+        await expect(run(['close', ...args], inside, home, io(fakeTmux({ '%1': 'perch-aaaaaa' }).tmux, { fetch }))).rejects.toThrow(/usage: tarfa close/);
+      }
       expect(calls).toEqual([]);
     });
 
