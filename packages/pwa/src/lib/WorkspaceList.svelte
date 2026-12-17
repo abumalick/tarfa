@@ -18,8 +18,8 @@
   import { motionDuration, prefersReducedMotion, reorderDuration, REORDER_MS, ENTER_LEAVE_MS } from './motion';
   import { STATUS_LABELS, statusLabel, statusTone } from './workspace-status-display';
   import { nestWorkspaces, type WorkspaceGroup } from '../core/nest-workspaces';
-  import { homeSections, projectSections } from '../core/project-sections';
-  import { effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
+  import { doneBuckets, homeSections, projectSections } from '../core/project-sections';
+  import { closable, effectiveStage, homeGroups, type StageBucket } from '../core/stage-groups';
   import { risers, urgency, type Ranked } from '../core/risers';
   import { statusAge } from '../core/status-age';
   import { language, msg } from '../i18n.svelte';
@@ -115,6 +115,10 @@
         ? homeSections(visibleWorkspaces, labelOf)
         : projectSections(visibleWorkspaces, labelOf).map((s) => ({ label: s.label, buckets: plain(s.groups) })),
   );
+  // Grouped by project, the done rows of every project sit in one section above the projects.
+  const done = $derived(store.groupByProject && store.stagesView ? doneBuckets(visibleWorkspaces) : []);
+  // Only the done section offers a ✕, on the rows whose own stage is done.
+  const canClose = (ws: Workspace, closing: boolean) => closing && closable(ws);
   const size = (groups: readonly WorkspaceGroup[]) => groups.reduce((n, g) => n + 1 + g.children.length, 0);
   const bucketsSize = (buckets: readonly StageBucket[]) => buckets.reduce((n, b) => n + size(b.groups), 0);
   const bucketRows = (buckets: readonly StageBucket[]) => buckets.flatMap((b) => b.groups);
@@ -122,7 +126,8 @@
   const bucketLabel = (bucket: StageBucket) => {
     if (bucket.kind === 'none') return msg().home.noStage;
     const legacy = effectiveStage(bucket.groups[0]!.workspace)?.legacy;
-    return legacy ? STATUS_LABELS[legacy] : bucket.name;
+    const name = legacy ? STATUS_LABELS[legacy] : bucket.name;
+    return bucket.kind === 'done' ? msg().home.readyToClose(name) : name;
   };
   // Rows with no stage need no heading when nothing else is listed beside them.
   const headed = (buckets: readonly StageBucket[]) => !(buckets.length === 1 && buckets[0]!.kind === 'none');
@@ -171,6 +176,7 @@
             s.buckets.map((b): [string, Ranked[]] => [s.label + '§' + b.kind + ':' + b.name, b.groups.map(rankedGroup)]),
           ),
     );
+    for (const b of done) order.set('done§' + b.name, b.groups.map(rankedGroup));
     if (store.groupByProject) {
       order.set(
         '§',
@@ -287,12 +293,31 @@
   </button>
 {/snippet}
 
-{#snippet groupItem(ws: Workspace, children: Workspace[], section: string | null = null)}
+<!-- Beside the row, not inside it, so a tap on it never opens the workspace. -->
+{#snippet closeButton(ws: Workspace)}
+  <button type="button" class="row-close" aria-label={msg().home.closeRow(ws.name)} onclick={() => store.close(ws)}>✕</button>
+{/snippet}
+
+{#snippet closableRow(ws: Workspace, section: string | null, closing: boolean)}
+  {#if canClose(ws, closing)}
+    <div class="parent">
+      {@render workspaceRow(ws, section)}
+      {@render closeButton(ws)}
+    </div>
+  {:else}
+    {@render workspaceRow(ws, section)}
+  {/if}
+{/snippet}
+
+{#snippet groupItem(ws: Workspace, children: Workspace[], section: string | null, closing: boolean)}
   {#if children.length > 0}
     <!-- The toggle sits beside the row, not inside it, so a tap on it never opens the
          orchestrator. Children arrive in list order, so the first is the most urgent. -->
     <div class="parent">
       {@render workspaceRow(ws, section)}
+      {#if canClose(ws, closing)}
+        {@render closeButton(ws)}
+      {/if}
       <button
         type="button"
         class="fold-toggle"
@@ -308,17 +333,17 @@
       <ul class="children" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
         {#each children as child (rowKey(child))}
           <li animate:flip={{ duration: motionDuration(REORDER_MS) }}>
-            {@render workspaceRow(child, section)}
+            {@render closableRow(child, section, closing)}
           </li>
         {/each}
       </ul>
     {/if}
   {:else}
-    {@render workspaceRow(ws, section)}
+    {@render closableRow(ws, section, closing)}
   {/if}
 {/snippet}
 
-{#snippet groupList(groups: WorkspaceGroup[], section: string | null = null)}
+{#snippet groupList(groups: WorkspaceGroup[], section: string | null = null, closing = false)}
   <ul>
     {#each groups as { workspace: ws, children } (rowKey(ws))}
       <li
@@ -327,7 +352,7 @@
         in:slide={{ duration: ready ? motionDuration(ENTER_LEAVE_MS) : 0 }}
         out:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}
       >
-        {@render groupItem(ws, children, section)}
+        {@render groupItem(ws, children, section, closing)}
       </li>
     {/each}
   </ul>
@@ -353,7 +378,7 @@
       </button>
       {#if !store.collapsedStages.has(bucket.name)}
         <div class="stage-fold" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
-          {@render groupList(bucket.groups, section)}
+          {@render groupList(bucket.groups, section, bucket.kind === 'done')}
         </div>
       {/if}
     {/each}
@@ -467,6 +492,9 @@
     </div>
   {/if}
   {#if store.groupByProject}
+    {#if done.length > 0}
+      {@render stageBuckets(done)}
+    {/if}
     {#each sections as section (section.label)}
       <section
         class="project"
@@ -849,6 +877,17 @@
   .fold-dot[data-status='blocked'] { color: var(--danger); }
   .fold-dot[data-status='idle'] { color: var(--idle); }
   ul.children { margin: 0.5rem 0 0 1.25rem; }
+  .row-close {
+    flex: 0 0 auto;
+    min-width: 44px;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text-dim);
+    font-size: 1rem;
+  }
+  .row-close:active { background: var(--surface-press); }
 
   /* A project header: the folder in the list's quiet heading style, its workspace count beside it.
      The first one sits where the list's top margin was. */

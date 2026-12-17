@@ -45,6 +45,8 @@ export const home: Messages['home'] = {
   parked: (n) => `En veille · ${n}`,
   stageSection: (name, n) => `${name} · ${n}`,
   noStage: 'Sans étape',
+  readyToClose: (name) => `${name} — à fermer`,
+  closeRow: (name) => `Fermer ${name}`,
   browserSessions: 'Sessions de navigateur',
   projectSection: (project, n) => `${project}, ${n} ${plural(n, 'espace de travail', 'espaces de travail')}`,
   filter: {

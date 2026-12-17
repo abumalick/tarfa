@@ -228,9 +228,15 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   The waiting/needs-you rules are in `docs/ATTENTION-STATUS.md`. With Settings → Task stages
   on (`tarfa.stagesView`, off by default, per device and origin), the phone's home list puts
   every stage under its own heading, coloured by its kind, that folds it (open until folded):
-  the active stages first, the furthest along first (In progress before To do), then the rows
-  with no stage (an agent without stages; headed only when another stage is listed), then the waiting and done stages in
-  their list's order. There is no separate needs-you section: a thread (an orchestrator and its
+  the done stages first, headed "<name> — ready to close", then the active stages, the furthest
+  along first (In progress before To do), then the rows with no stage (an agent without stages;
+  headed only when another stage is listed), then the waiting stages in their list's order. Done
+  leads because agents set it when nothing is left for the user, and a done turn still reads
+  Needs you: on top, a finished task no longer looks like a question. Grouped by project, the
+  done rows of every project sit in that one section above the projects. In that section, a row
+  whose own stage is done has a ✕ beside it (a sibling of the row, so a tap never attaches) that
+  closes it, with no confirm, like the terminal menu's ✕; no other row has one, not even a done
+  child filed under an orchestrator's other stage. Next still walks the done rows last. There is no separate needs-you section: a thread (an orchestrator and its
   children) is filed under the orchestrator's stage, so a blocked orchestrator takes a child that
   needs you with it, and rows still sort by urgency inside each stage. Next skips the rows under
   waiting and done stages unless they ask for something (a permission prompt, a question, a

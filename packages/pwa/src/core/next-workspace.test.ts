@@ -83,6 +83,14 @@ describe('nextWorkspace', () => {
     expect(nextWorkspace(list, list[2]!)?.id).toBe('a');
   });
 
+  it('starts from a row that needs you, not a done one, though the done section is listed first', () => {
+    const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
+    const list = [{ ...ws('d', 'needs-feedback'), ...done }, ws('n', 'needs-feedback')];
+    const gone = ws('closed', 'idle');
+    expect(nextWorkspace(list, gone)?.id).toBe('n');
+    expect(nextWorkspace(list, gone, (w) => w.projectPath)?.id).toBe('n');
+  });
+
   it('visits a row under a waiting or done stage when stages are off', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
     const list = [ws('a', 'needs-feedback'), { ...ws('d', 'idle'), ...done }, ws('i', 'idle')];

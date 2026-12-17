@@ -1218,6 +1218,24 @@ describe('TarfaStore', () => {
     expect(parsed.some((m: unknown) => typeof m === 'object' && m !== null && (m as Record<string, unknown>).type === 'detach')).toBe(false);
   });
 
+  it('close(ws) closes a listed workspace without opening it, the active one left alone', () => {
+    const { store, sockets } = build([mac]);
+    store.start();
+    sockets['wss://mac']!.open();
+    sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
+    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    store.open({ ...base, id: 'perch-a', name: 'a' });
+    const before = sockets['wss://mac']!.sent.length;
+    store.close({ ...base, id: 'perch-b', name: 'b' });
+    const parsed = sockets['wss://mac']!.sent.slice(before).map((s) => JSON.parse(s));
+    expect(parsed).toEqual([{ type: 'close', workspaceId: 'perch-b' }]);
+    expect(store.active?.id).toBe('perch-a');
+    expect(store.view).toBe('terminal');
+    store.close({ ...base, id: 'perch-a', name: 'a' });
+    expect(store.active).toBeNull();
+    expect(store.view).toBe('list');
+  });
+
   it('toggleMachine disables a machine and persists the flag', () => {
     const { store, sockets } = build([mac]);
     store.start();

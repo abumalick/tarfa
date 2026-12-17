@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { homeSections, listOrder, projectSections } from './project-sections';
+import { doneBuckets, homeSections, listOrder, projectSections } from './project-sections';
 
 const ws = (id: string, status: WorkspaceStatus, projectPath: string, extra: Partial<Workspace> = {}): Workspace => ({
   id,
@@ -26,7 +26,7 @@ describe('listOrder', () => {
     ws('p', 'parked', 'a'),
   ];
 
-  it('reads the stage buckets in order, then parked, when not grouped', () => {
+  it('reads the stage buckets in order, done last, then parked, when not grouped', () => {
     expect(listOrder(list, null).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'b1', 'p']);
   });
 
@@ -35,8 +35,9 @@ describe('listOrder', () => {
     expect(listOrder(nested, null).map((w) => w.id)).toEqual(['q', 'c', 'i']);
   });
 
-  it('reads project by project, each with its stage buckets, then parked, when grouped', () => {
-    expect(listOrder(list, labelOf).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'b1', 'p']);
+  it('reads project by project with their stage buckets, then the done rows, then parked, when grouped', () => {
+    const more = [ws('c1', 'idle', 'c', done), ...list];
+    expect(listOrder(more, labelOf).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'c1', 'b1', 'p']);
   });
 });
 
@@ -47,7 +48,7 @@ describe('homeSections', () => {
   ];
   const staged = (name: string, kind: 'waiting' | 'done') => ({ stage: { name, kind, since: 1 }, stages });
 
-  it('splits each project into its stage buckets, a row needing you included', () => {
+  it('splits each project into its stage buckets, a row needing you included, done left out', () => {
     const list = [
       ws('a1', 'needs-feedback', 'a'),
       ws('b1', 'needs-hands', 'b', staged('In review', 'waiting')),
@@ -58,7 +59,7 @@ describe('homeSections', () => {
     expect(
       homeSections(list, labelOf).map((s) => [s.label, s.buckets.map((b) => [b.name, b.groups.map((g) => g.workspace.id)])]),
     ).toEqual([
-      ['a', [['', ['a1', 'a2']], ['Done', ['a3']]]],
+      ['a', [['', ['a1', 'a2']]]],
       ['b', [['In review', ['b1', 'b2']]]],
     ]);
   });
@@ -85,11 +86,16 @@ describe('homeSections', () => {
 
   it('places a section where its first group sits, whatever its stage', () => {
     const list = [
-      ws('f1', 'idle', 'done-only', staged('Done', 'done')),
+      ws('f1', 'idle', 'review-only', staged('In review', 'waiting')),
       ws('x1', 'working', 'active'),
-      ws('f2', 'idle', 'done-only', staged('Done', 'done')),
+      ws('f2', 'idle', 'review-only', staged('In review', 'waiting')),
     ];
-    expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['done-only', 'active']);
+    expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['review-only', 'active']);
+  });
+
+  it('leaves out a project whose rows are all done', () => {
+    const list = [ws('f1', 'idle', 'done-only', staged('Done', 'done')), ws('x1', 'working', 'active')];
+    expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['active']);
   });
 
   it('orders stage buckets by each project own stage list', () => {
@@ -104,6 +110,30 @@ describe('homeSections', () => {
     ];
     const names = homeSections(list, labelOf).map((s) => s.buckets.map((b) => b.name));
     expect(names).toEqual([['Alpha', 'Beta'], ['Beta', 'Alpha']]);
+  });
+});
+
+describe('doneBuckets', () => {
+  const stages = [{ name: 'Done', kind: 'done' as const }];
+  const done = { stage: { name: 'Done', kind: 'done' as const, since: 1 }, stages };
+
+  it('gathers the done rows of every project, threads kept whole, in list order', () => {
+    const list = [
+      ws('b1', 'needs-feedback', 'b', done),
+      ws('a1', 'working', 'a'),
+      ws('c', 'working', 'x', { parentId: 'a2' }),
+      ws('a2', 'idle', 'a', done),
+      ws('f', 'finished', 'c'),
+      ws('p', 'parked', 'a', done),
+    ];
+    expect(doneBuckets(list).map((b) => [b.name, b.groups.map((g) => [g.workspace.id, g.children.map((c) => c.id)])])).toEqual([
+      ['Done', [['b1', []], ['a2', ['c']]]],
+      ['finished', [['f', []]]],
+    ]);
+  });
+
+  it('is empty when nothing is done', () => {
+    expect(doneBuckets([ws('a', 'needs-feedback', 'a')])).toEqual([]);
   });
 });
 

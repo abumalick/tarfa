@@ -50,12 +50,47 @@ test.describe('against an agent with stages', () => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Back' }).click();
 
-    const line = page.getByRole('button', { name: 'Done · 1' });
+    const line = page.getByRole('button', { name: 'Done — ready to close · 1' });
     await expect(line).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('.row .name')).toHaveText(['other', 'demo']);
+    await expect(page.locator('.row .name')).toHaveText(['demo', 'other']);
     await line.click();
     await expect(page.locator('.row .name')).toHaveText(['other']);
     expect(agent.received).toContainEqual({ type: 'setStage', workspaceId: 'perch-demo', stage: 'Done' });
+  });
+});
+
+// Done rows sit at the top, above whatever needs you, each with its own ✕ that closes it
+// without opening it. Rows under other stages have no ✕.
+test.describe('the done section', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));
+    agent = await startFakeAgent([
+      { ...demo!, status: 'needs-feedback', stage: { name: 'In progress', kind: 'active', since: 1 } },
+      { ...other!, status: 'needs-feedback', stage: { name: 'Done', kind: 'done', since: 1 } },
+    ]);
+    agent.stages = STAGES;
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('lists done rows first, and a row ✕ closes it without opening it', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stagesOn(page);
+    await seedMachine(page, agent);
+    await page.goto('/');
+
+    await expect(page.locator('.stage-toggle')).toHaveText([/Done — ready to close\s*1/, /In progress\s*1/]);
+    await expect(page.locator('.row .name')).toHaveText(['other', 'demo']);
+    await expect(page.getByRole('button', { name: /^Close / })).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Close other' }).click();
+    await expect(page.locator('.row .name')).toHaveText(['demo']);
+    await expect(page.locator('.stage-toggle')).toHaveText([/In progress\s*1/]);
+    await expect(page.locator('.xterm-rows')).toHaveCount(0);
+    expect(agent.received).toContainEqual({ type: 'close', workspaceId: 'perch-other' });
+    expect(agent.received.some((m) => (m as { type?: string }).type === 'attach')).toBe(false);
   });
 });
 

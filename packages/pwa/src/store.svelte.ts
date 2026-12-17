@@ -1115,6 +1115,12 @@ export class TarfaStore {
     }
   }
 
+  // Closes a workspace from the list, without attaching it.
+  close(ws: Workspace): void {
+    if (ws.machineId === this.active?.machineId && ws.id === this.active.id) return this.closeActive();
+    this.send(ws.machineId, { type: 'close', workspaceId: ws.id });
+  }
+
   get canReadAloud(): boolean {
     const active = this.active;
     const canSpeak = !!this.readAloudPlayer || this.readAloudSource === 'elevenlabs';

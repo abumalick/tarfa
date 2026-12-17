@@ -39,6 +39,8 @@ export const home = {
   parked: (n: number) => `Parked · ${n}`,
   stageSection: (name: string, n: number) => `${name} · ${n}`,
   noStage: 'No stage',
+  readyToClose: (name: string) => `${name} — ready to close`,
+  closeRow: (name: string) => `Close ${name}`,
   browserSessions: 'Browser sessions',
   projectSection: (project: string, n: number) => `${project}, ${n} workspace${n === 1 ? '' : 's'}`,
   filter: {

@@ -1,6 +1,6 @@
 import type { Workspace } from '@tarfa/contracts';
 import { nestWorkspaces, nestedOrder, type WorkspaceGroup } from './nest-workspaces';
-import { homeGroups, splitGroups, type StageBucket } from './stage-groups';
+import { closable, homeGroups, splitGroups, type StageBucket } from './stage-groups';
 
 export type ProjectSection = { label: string; groups: WorkspaceGroup[] };
 
@@ -25,21 +25,26 @@ export function projectSections(
 
 export type StageSection = { label: string; buckets: StageBucket[] };
 
-// The home list with stages, grouped by project: each project's stage buckets. A section takes
-// the place of its first group.
+// The home list with stages, grouped by project: each project's stage buckets, the done ones left
+// to `doneBuckets`. A section takes the place of its first group.
 export function homeSections(sorted: readonly Workspace[], labelOf: (ws: Workspace) => string): StageSection[] {
   const byLabel = new Map<string, WorkspaceGroup[]>();
   for (const group of nestWorkspaces(sorted)) {
-    if (group.workspace.status === 'parked') continue;
+    if (group.workspace.status === 'parked' || closable(group.workspace)) continue;
     const label = labelOf(group.workspace);
     byLabel.set(label, [...(byLabel.get(label) ?? []), group]);
   }
   return [...byLabel].map(([label, members]) => ({ label, buckets: splitGroups(members) }));
 }
 
-// The order the home list reads in, folded stages included: the stage buckets (project by
-// project when `labelOf` is given), then parked. Without stages: the rows, project by project
-// when grouped, then parked.
+// The done stages of every project, listed once above the project sections.
+export const doneBuckets = (sorted: readonly Workspace[]): StageBucket[] =>
+  homeGroups(sorted).filter((b) => b.kind === 'done');
+
+// The order Next walks, folded stages included: the stage buckets (project by project when
+// `labelOf` is given), the done ones last, then parked. Without stages: the rows, project by
+// project when grouped, then parked. The list shows the done section first; Next keeps it last,
+// since a done row's "Needs you" is not a question.
 export function listOrder(
   sorted: readonly Workspace[],
   labelOf: ((ws: Workspace) => string) | null,
@@ -55,6 +60,7 @@ export function listOrder(
   const rows = (buckets: readonly StageBucket[]) =>
     buckets.flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]));
   const parked = sorted.filter((ws) => ws.status === 'parked');
-  if (!labelOf) return [...rows(homeGroups(sorted)), ...parked];
-  return [...homeSections(sorted, labelOf).flatMap((s) => rows(s.buckets)), ...parked];
+  const done = rows(doneBuckets(sorted));
+  if (!labelOf) return [...rows(homeGroups(sorted).filter((b) => b.kind !== 'done')), ...done, ...parked];
+  return [...homeSections(sorted, labelOf).flatMap((s) => rows(s.buckets)), ...done, ...parked];
 }

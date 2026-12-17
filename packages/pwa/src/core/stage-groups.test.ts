@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { effectiveStage, homeGroups, outOfTheWay } from './stage-groups';
+import { closable, effectiveStage, homeGroups, outOfTheWay } from './stage-groups';
 
 const stages = [
   { name: 'To do', kind: 'active' as const },
@@ -57,7 +57,7 @@ describe('homeGroups', () => {
 
   it('files a legacy status by its name and mapped kind', () => {
     const h = homeGroups([ws('a', 'review'), ws('b', 'finished')]);
-    expect(h.map((b) => [b.name, b.kind])).toEqual([['review', 'waiting'], ['finished', 'done']]);
+    expect(h.map((b) => [b.name, b.kind])).toEqual([['finished', 'done'], ['review', 'waiting']]);
   });
 
   it('puts the rows with no stage in one unnamed bucket', () => {
@@ -67,7 +67,7 @@ describe('homeGroups', () => {
     expect(ids(h[0]!.groups)).toEqual(['a', 'b']);
   });
 
-  it('orders active stages furthest along first, then no stage, then waiting by list index, then done', () => {
+  it('orders done first, then active stages furthest along first, then no stage, then waiting by list index', () => {
     const h = homeGroups([
       ws('d', 'needs-feedback', { stage: stage('Done', 'done'), stages }),
       ws('b', 'idle', { stage: stage('Blocked', 'waiting'), stages }),
@@ -78,13 +78,13 @@ describe('homeGroups', () => {
       ws('l1', 'review'),
     ]);
     expect(buckets(h)).toEqual([
+      ['Done', ['d']],
       ['In progress', ['i']],
       ['To do', ['t']],
       ['', ['n']],
       ['In review', ['r']],
       ['Blocked', ['b']],
       ['review', ['l1']],
-      ['Done', ['d']],
     ]);
   });
 
@@ -100,5 +100,19 @@ describe('homeGroups', () => {
     const r = (id: string) => ws(id, 'idle', { stage: stage('In review', 'waiting'), stages });
     const h = homeGroups([r('x'), ws('pk', 'parked'), r('y'), r('z')]);
     expect(buckets(h)).toEqual([['In review', ['x', 'y', 'z']]]);
+  });
+});
+
+describe('closable', () => {
+  it('is true for a row on a done stage, whatever its activity', () => {
+    expect(closable(ws('a', 'needs-feedback', { stage: stage('Done', 'done'), stages }))).toBe(true);
+    expect(closable(ws('a', 'working', { stage: stage('Done', 'done'), stages }))).toBe(true);
+    expect(closable(ws('a', 'finished'))).toBe(true);
+  });
+  it('is false for any other stage or none', () => {
+    expect(closable(ws('a', 'needs-feedback', { stage: stage('In progress', 'active'), stages }))).toBe(false);
+    expect(closable(ws('a', 'idle', { stage: stage('Blocked', 'waiting'), stages }))).toBe(false);
+    expect(closable(ws('a', 'review'))).toBe(false);
+    expect(closable(ws('a', 'needs-feedback'))).toBe(false);
   });
 });

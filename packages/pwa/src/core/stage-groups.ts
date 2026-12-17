@@ -22,9 +22,9 @@ const stageIndex = (ws: Workspace, name: string): number => {
 
 export const homeGroups = (sorted: readonly Workspace[]): StageBucket[] => splitGroups(nestWorkspaces(sorted));
 
-// One bucket per stage, filed by the orchestrator's stage so a thread stays together. Active
-// stages come first, the furthest along first (In progress before To do), then the rows with no
-// stage, then the waiting stages and the done ones in their list's order. `sorted` order is kept
+// One bucket per stage, filed by the orchestrator's stage so a thread stays together. Done stages
+// come first, ready to close, then the active stages, the furthest along first (In progress before
+// To do), then the rows with no stage, then the waiting stages in their list's order. `sorted` order is kept
 // within every bucket; parked groups are left out.
 export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
   const buckets = new Map<string, StageBucket & { rank: number; order: number }>();
@@ -43,7 +43,7 @@ export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
     }
     bucket.groups.push(group);
   }
-  const kindRank = { active: 0, none: 1, waiting: 2, done: 3 };
+  const kindRank = { done: 0, active: 1, none: 2, waiting: 3 };
   return [...buckets.values()]
     .sort((a, b) => kindRank[a.kind] - kindRank[b.kind] || a.rank - b.rank || a.order - b.order)
     .map(({ name, kind, groups }) => ({ name, kind, groups }));
@@ -59,3 +59,6 @@ export const outOfTheWay = (buckets: readonly StageBucket[]): Workspace[] =>
     .filter((b) => b.kind === 'waiting' || b.kind === 'done')
     .flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]))
     .filter((ws) => !needsYou(ws));
+
+// A row the done section offers to close: its own stage is done, whatever it is doing.
+export const closable = (ws: Workspace): boolean => effectiveStage(ws)?.kind === 'done';
