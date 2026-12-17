@@ -38,6 +38,7 @@ function fakeStore(
         listsPending: false,
       }),
     open: vi.fn(),
+    supportsStages: () => false,
     goCreate: vi.fn(),
     goSettings: vi.fn(),
     reconnectAll: vi.fn(),
@@ -948,7 +949,11 @@ describe('WorkspaceList stages', () => {
     at('r2', 'working', 'In review', { waiting: true }),
     at('d1', 'idle', 'Done'),
   ];
-  const stagedStore = (...args: Parameters<typeof fakeStore>) => ({ ...fakeStore(...args), stagesView: true });
+  const stagedStore = (...args: Parameters<typeof fakeStore>) => ({
+    ...fakeStore(...args),
+    stagesView: true,
+    supportsStages: () => true,
+  });
   const names = (root: Element | null) => [...(root?.querySelectorAll('.name') ?? [])].map((n) => n.textContent);
   // jsdom has no Web Animations API; reduced motion makes the fold's slide a no-op.
   beforeEach(() => {
@@ -1090,6 +1095,23 @@ describe('WorkspaceList stages', () => {
     await fireEvent.click(resumes[1]!);
     expect(store.setStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'In progress');
     expect(store.open).not.toHaveBeenCalled();
+  });
+
+  it('puts a ▶ on an orchestrator under review, and on its review child, each moving its own row', async () => {
+    const parent = at('lead', 'idle', 'In review');
+    const child = at('helper', 'idle', 'In review', { parentId: 'lead' });
+    const store = { ...stagedStore([child, parent]), expandedParents: new Set(['mac:lead']), setStage: vi.fn() };
+    render(WorkspaceList, { props: { store: store as never } });
+    const resumes = screen.getAllByRole('button', { name: /^Move / });
+    expect(resumes.map((b) => b.getAttribute('aria-label'))).toEqual(['Move lead to In progress', 'Move helper to In progress']);
+    await fireEvent.click(resumes[0]!);
+    expect(store.setStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'lead' }), 'In progress');
+    expect(store.open).not.toHaveBeenCalled();
+  });
+
+  it('puts no ▶ on a row whose agent cannot take a stage', () => {
+    render(WorkspaceList, { props: { store: { ...stagedStore(list), supportsStages: () => false } as never } });
+    expect(screen.queryAllByRole('button', { name: /^Move / })).toEqual([]);
   });
 
   it('puts a ▶ on a To do row, toward In progress, and none on an In progress row', () => {

@@ -120,7 +120,7 @@
   // Only the done section offers a ✕, on the rows whose own stage is done.
   const canClose = (ws: Workspace, closing: boolean) => closing && closable(ws);
   // A To do, Review or Blocked row offers a ▶ back to In progress.
-  const resumeTo = (ws: Workspace) => (store.stagesView ? resumeStage(ws) : undefined);
+  const resumeTo = (ws: Workspace) => (store.supportsStages(ws.machineId) ? resumeStage(ws) : undefined);
   const hasAction = (ws: Workspace, closing: boolean) => canClose(ws, closing) || !!resumeTo(ws);
   const size = (groups: readonly WorkspaceGroup[]) => groups.reduce((n, g) => n + 1 + g.children.length, 0);
   const bucketsSize = (buckets: readonly StageBucket[]) => buckets.reduce((n, b) => n + size(b.groups), 0);
