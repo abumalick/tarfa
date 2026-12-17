@@ -41,7 +41,7 @@ test.describe('against an agent with stages', () => {
     await expect(page.locator('.xterm-rows').filter({ hasText: 'TARFA_READY' })).toBeVisible();
     await openWorkspaceMenu(page);
     await page.getByRole('button', { name: 'Activity: Needs you' }).click();
-    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Parked/, /Waiting/, /Working/]);
+    await expect(page.getByRole('option')).toHaveText([/Needs you/, /Waiting/, /Working/, /Parked/]);
     await page.getByRole('button', { name: 'Close status menu' }).click();
     await page.getByRole('button', { name: 'Stage: In review' }).click();
     await expect(page.getByRole('option')).toHaveText([/In progress/, /In review/, /Done/]);

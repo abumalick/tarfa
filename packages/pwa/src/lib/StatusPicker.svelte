@@ -29,12 +29,12 @@
   // The agent's own states, and the park gesture: what the task waits on is its stage, so Idle
   // and Needs hands are not offered (a row an agent still sets to one keeps its label on the pill).
   // The options read as the pill and the list do, so a pick shows the word it was picked by, and
-  // come in the list's order (sortByStatus).
+  // come in the order the list shows them: by rank (sortByStatus), parked rows folded at the end.
   type Activity = WorkspaceStatus | 'waiting';
   const activities = $derived<readonly Activity[]>(
     canWait
-      ? ['needs-feedback', 'parked', 'waiting', 'working']
-      : ['needs-feedback', 'parked', 'working'],
+      ? ['needs-feedback', 'waiting', 'working', 'parked']
+      : ['needs-feedback', 'working', 'parked'],
   );
   const current = $derived<Activity>(status === 'working' && waiting && canWait ? 'waiting' : status);
   const activityLabel = (a: Activity) => (a === 'waiting' ? msg().status.waiting : STATUS_LABELS[a]);

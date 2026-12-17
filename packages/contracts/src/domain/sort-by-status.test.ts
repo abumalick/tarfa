@@ -54,8 +54,10 @@ describe('sortByStatus', () => {
       // A child waiting on its orchestrator reads Needs orchestrator, not Waiting.
       { ...ws('child', 'working', 5), turnEnded: true as const, waitingOn: 'parent' as const },
       ws('review', 'review', 40),
+      ws('idle', 'idle', 50),
+      ws('blocked', 'blocked', 60),
     ];
-    expect(sortByStatus(input).map((w) => w.id)).toEqual(['review', 'staged', 'held', 'working', 'child']);
+    expect(sortByStatus(input).map((w) => w.id)).toEqual(['idle', 'blocked', 'review', 'staged', 'held', 'working', 'child']);
   });
 
   it('breaks ties by oldest activity first (drain top-to-bottom)', () => {

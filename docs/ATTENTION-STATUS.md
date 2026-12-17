@@ -159,7 +159,8 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
 - **An "Idle" pick and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
   only suppressed it for a deferred session, so a phone "Idle" pick (manual `idle`, once labelled
-  "Seen") flipped back to needs-feedback. The phone's Idle, and a waiting/done stage pick on a row that is in
+  "Seen") flipped back to needs-feedback. The phone's Idle (an older app; the picker now offers Waiting instead, which dismisses the
+  same way), and a waiting/done stage pick on a row that is in
   needs-feedback (never on `working` or `needs-hands`), set an in-memory `dismissed` mark
   instead of the deferral. It suppresses every `idle_prompt` until it is cleared, by
   `UserPromptSubmit`, `PreToolUse`, `Stop`/`StopFailure`, `SessionStart`, OSC `working` or the

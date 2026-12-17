@@ -18,7 +18,7 @@ describe('StatusPicker without stages', () => {
     render(StatusPicker, { props: { status: 'parked', onSelect: vi.fn() } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Parked' }));
     expect(screen.getByRole('listbox', { name: 'Set activity' })).toBeTruthy();
-    expect(names()).toEqual(['● Needs you', '● Parked', '● Working']);
+    expect(names()).toEqual(['● Needs you', '● Working', '● Parked']);
     expect(screen.getByRole('option', { name: /parked/i })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -51,7 +51,7 @@ describe('StatusPicker without stages', () => {
     const onSelect = vi.fn();
     render(StatusPicker, { props: { status: 'idle', canWait: true, onSelect } });
     await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
-    expect(names()).toEqual(['● Needs you', '● Parked', '● Waiting', '● Working']);
+    expect(names()).toEqual(['● Needs you', '● Waiting', '● Working', '● Parked']);
     await fireEvent.click(screen.getByRole('option', { name: /waiting/i }));
     expect(onSelect).toHaveBeenCalledWith('waiting');
   });
