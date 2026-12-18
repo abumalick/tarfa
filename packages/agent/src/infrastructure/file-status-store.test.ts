@@ -299,7 +299,7 @@ describe('FileStatusStore', () => {
   });
 
   // Agents up to 0.1.18 held a turn ended on a waiting stage at `working` with this mark.
-  it('loads a row the old staged mark held as needing the user, unless something else holds it', async () => {
+  it('loads a row the old staged mark held as needing the user, unless its turn ended on something pending', async () => {
     await mkdir(dirname(file), { recursive: true });
     const stage = { name: 'Review', kind: 'waiting', since: 1 };
     const held = { status: 'working', stage, stagedLast: true, claudeSessionId: 's1' };
@@ -308,18 +308,20 @@ describe('FileStatusStore', () => {
       JSON.stringify({
         'perch-a': held,
         'perch-b': { ...held, messagedLast: true },
-        'perch-c': { ...held, turnEndedAt: 5 },
+        'perch-c': { ...held, messagedLast: true, turnEndedAt: 5 },
         'perch-d': { status: 'working', stage },
         'perch-e': { ...held, status: 'finished' },
+        'perch-f': { ...held, turnEndedAt: 5 },
       }),
     );
     const store = new FileStatusStore(file);
     expect(store.ids().map((id) => [id, store.get(id)])).toEqual([
       ['perch-a', 'needs-feedback'],
-      ['perch-b', 'working'],
+      ['perch-b', 'needs-feedback'],
       ['perch-c', 'working'],
       ['perch-d', 'working'],
       ['perch-e', 'finished'],
+      ['perch-f', 'working'],
     ]);
     expect(store.getStage('perch-a')).toEqual(stage);
     expect(store.getClaudeSessionId('perch-a')).toBe('s1');
