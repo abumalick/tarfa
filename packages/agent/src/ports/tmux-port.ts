@@ -54,6 +54,10 @@ export interface TmuxPort {
   lockPaneTitle?(name: string): Promise<void>;
   // The pane's text from `historyLines` lines of scrollback to the bottom, wrapped lines joined.
   capturePane?(name: string, historyLines: number): Promise<string>;
+  // Types into the session's pane without a client attached: `text` literally, or named keys
+  // (`Enter`, `C-x`) in order. Optional for the same reason.
+  sendText?(name: string, text: string): Promise<void>;
+  sendKeys?(name: string, keys: string[]): Promise<void>;
   // The session holding a pane (e.g. `$TMUX_PANE`), or null when tmux cannot find it.
   sessionOfPane?(paneId: string): Promise<string | null>;
   // The pid of the pane with that id (`%N`), or null when tmux cannot find it.

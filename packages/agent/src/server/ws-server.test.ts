@@ -2765,7 +2765,7 @@ describe('WsServer lost-workspace tracking', () => {
 });
 
 describe('WsServer POST /stage', () => {
-  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; program?: { current: { state: string; changedAt: number } }; clock?: { now: () => number } } = {}) {
+  async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; voiceCall?: boolean; program?: { current: { state: string; changedAt: number } }; clock?: { now: () => number } } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'perch-stage-'));
     dirs.push(home);
     const tmux: TmuxPort = {
@@ -2784,6 +2784,7 @@ describe('WsServer POST /stage', () => {
     const asked: string[] = [];
     server = new WsServer({
       ...makeServerDeps(testConfig(home), noClientLog),
+      ...(opts.voiceCall ? { voiceCall: { start: () => null } } : {}),
       ...(opts.program || opts.clock ? { titlePollMs: 30 } : {}),
       ...(opts.clock ? { clock: opts.clock } : {}),
       tmux,
@@ -3054,7 +3055,7 @@ describe('WsServer POST /stage', () => {
   });
 
   it('names stages among the features of a phone session only with a stage config', async () => {
-    const features = async (opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean }) => {
+    const features = async (opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; voiceCall?: boolean }) => {
       await stageServer(opts);
       const keys = generateAgentKeys();
       const known = generateDeviceKeys();
@@ -3085,6 +3086,8 @@ describe('WsServer POST /stage', () => {
     expect(await features({ boxes: true })).toContain('boxes');
     expect(await features({ boxes: false })).not.toContain('boxes');
     expect(await features({})).not.toContain('boxes');
+    expect(await features({ voiceCall: true })).toContain('voiceCall');
+    expect(await features({})).not.toContain('voiceCall');
   });
 
   it('401 without the secret, 400 for a malformed body, 404 without a stage config', async () => {

@@ -21,6 +21,7 @@
   import OpenUrlCard from './OpenUrlCard.svelte';
   import { isOpenableUrl } from '@tarfa/contracts';
   import UpdateBar from './UpdateBar.svelte';
+  import CallControls from './CallControls.svelte';
   import ReadAloudPlayer from './ReadAloudPlayer.svelte';
   import { READ_ALOUD_BADGES, elevenLabsVoice } from '../core/read-aloud-voice';
   import VoiceHelp from './VoiceHelp.svelte';
@@ -499,8 +500,9 @@
   <div class="term" class:android={androidDevice} class:selecting={selectMode} bind:this={container}>
     <!-- Over the terminal's top, never in the header or in the flow: the header keeps its buttons
          and the terminal keeps its size. A wide screen shows it in the sidebar instead. -->
-    {#if (!wide && store.updateReady) || store.openRequest}
+    {#if (!wide && store.updateReady) || store.openRequest || store.call}
       <div class="overlays">
+        {#if store.call}<CallControls call={store.call} onMute={() => store.toggleCallMute()} onHangUp={() => store.hangUp()} />{/if}
         {#if !wide && store.updateReady}<UpdateBar {store} />{/if}
         {#if store.openRequest}
           {@const request = store.openRequest}
@@ -607,7 +609,9 @@
     onAddPreset={() => store.addDictationPreset()}
     onSetupDictation={() => (dictationSetupOpen = true)}
     onPickFile={pickFile}
-    onReadAloud={store.canReadAloud ? () => store.startReadAloud() : undefined}
+    onCall={store.canCall ? () => store.startCall() : undefined}
+    calling={store.call !== null}
+    onReadAloud={store.canReadAloud && !store.call ? () => store.startReadAloud() : undefined}
     readAloudBadge={READ_ALOUD_BADGES[store.readAloudSource]}
     readAloudMenu={store.canReadWithElevenLabs
       ? {

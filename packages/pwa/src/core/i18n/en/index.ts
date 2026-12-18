@@ -16,9 +16,10 @@ import { dictation } from './dictation';
 import { errors } from './errors';
 import { readAloud } from './read-aloud';
 import { legal } from './legal';
+import { call } from './call';
 
 // The source of truth: every other language is typed against it, so a missing or misshapen
 // entry fails the typecheck. An entry is a string, or a function when it takes values.
-export const en = { app, home, load, status, settings, pairing, refusal, presets, create, files, viewer, browser, terminal, keyboard, dictation, errors, readAloud, legal };
+export const en = { app, home, load, status, settings, pairing, refusal, presets, create, files, viewer, browser, terminal, keyboard, dictation, errors, readAloud, legal, call };
 
 export type Messages = typeof en;

@@ -131,6 +131,10 @@ export interface FakeAgent {
   // Whether its authResult names `boxes` (mutable, for sessions opened after; false). A `create`
   // with `box` then makes a boxed workspace, as the real agent does.
   boxes: boolean;
+  // Whether its authResult names `voiceCall` (mutable, for sessions opened after; false). A call is
+  // then picked up at once, or refused with `callError`.
+  voiceCall: boolean;
+  callError: string | null;
   close: () => Promise<void>;
 }
 
@@ -196,6 +200,8 @@ export async function startFakeAgent(
   let takesKeys = true;
   let stages: ProjectStage[] | undefined;
   let boxes = false;
+  let voiceCall = false;
+  let callError: string | null = null;
   const sessions = new Set<NoiseClientConnection>();
   {
     const browserReceived: Array<{ session: string; message: Record<string, unknown> }> = [];
@@ -504,6 +510,14 @@ export async function startFakeAgent(
             send({ type: 'dictationKeySet', id: String(msg.id), provider, ok: error === null, ...(error === null ? {} : { error }) });
             break;
           }
+          case 'callStart':
+            send(callError ? { type: 'callEnded', id: String(msg.id), error: callError } : { type: 'callStarted', id: String(msg.id) });
+            // 40 ms of Claude's voice, which the phone must acknowledge.
+            if (!callError) send({ type: 'callAudio', id: String(msg.id), data: Buffer.alloc(1920, 40).toString('base64') });
+            break;
+          case 'callEnd':
+            send({ type: 'callEnded', id: String(msg.id) });
+            break;
           case 'lastReply':
             send({ type: 'lastReply', workspaceId: String(msg.workspaceId), text: lastReplies[String(msg.workspaceId)] ?? null });
             break;
@@ -532,7 +546,7 @@ export async function startFakeAgent(
         const features = takesKeys ? (options.features ?? FEATURES) : ['lastReply', 'dictationKeys'];
         const conn = new NoiseClientConnection(socket, staticPrivate, {
           ...options,
-          features: [...features, ...(stages ? [AGENT_FEATURES.stages] : []), ...(boxes ? [AGENT_FEATURES.boxes] : [])],
+          features: [...features, ...(stages ? [AGENT_FEATURES.stages] : []), ...(boxes ? [AGENT_FEATURES.boxes] : []), ...(voiceCall ? [AGENT_FEATURES.voiceCall] : [])],
         });
         sessions.add(conn);
         conn.onClose(() => sessions.delete(conn));
@@ -606,6 +620,18 @@ export async function startFakeAgent(
       },
       set boxes(on: boolean) {
         boxes = on;
+      },
+      get voiceCall() {
+        return voiceCall;
+      },
+      set voiceCall(on: boolean) {
+        voiceCall = on;
+      },
+      get callError() {
+        return callError;
+      },
+      set callError(error: string | null) {
+        callError = error;
       },
       created,
       received,

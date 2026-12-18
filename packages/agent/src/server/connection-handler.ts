@@ -44,6 +44,7 @@ import { browseDir } from '../application/browse-dir';
 import { makeDir } from '../application/make-dir';
 import { readFile } from '../application/read-file';
 import { storePastedFile } from '../application/store-pasted-file';
+import type { CallPane, CallSession, VoiceCall } from '../application/voice-call';
 import { CANCEL_KEY, claudeVoiceListening, type ClaudeVoice, type VoiceSession } from '../application/claude-voice';
 import type { LastReplies } from '../application/last-replies';
 import { runsClaude } from '@tarfa/contracts';
@@ -115,6 +116,8 @@ export interface ConnectionHandlerDeps {
   sleep?: (ms: number) => Promise<void>;
   // Shared by every connection (one virtual mic per machine); absent where it can't work.
   claudeVoice?: Pick<ClaudeVoice, 'start' | 'available'>;
+  // Absent where this machine cannot carry a call (no TARFA_CALL_DEVICE).
+  voiceCall?: Pick<VoiceCall, 'start'>;
   // WsServer's record of each workspace's last reply, read aloud on the phone.
   lastReplies?: Pick<LastReplies, 'get'>;
   // The pages workspaces asked to open (tarfa-open.sh), shown to the device viewing each.
@@ -124,10 +127,15 @@ export interface ConnectionHandlerDeps {
 // `cancelled` stops a dictation still in its checks, before it has a session to abort.
 type PendingVoice = { id: string; workspaceId: string; session: VoiceSession | null; queue: Uint8Array[]; ended: boolean; cancelled: string | null; discarded: boolean };
 
+// `ended` stops a call still in its checks, before it has a session to end: null on purpose, or why.
+type PendingCall = { id: string; session: CallSession | null; ended?: string | null };
+
 export class ConnectionHandler {
   private authed = false;
   // The dictation this phone is streaming; chunks that arrive before its checks pass wait in `queue`.
   private voice: PendingVoice | null = null;
+  // The call this phone carries.
+  private call: PendingCall | null = null;
   private attachment:
     | { workspaceId: string; session: PtySession; terminated: boolean; viewer: Viewer }
     | null = null;
@@ -203,7 +211,7 @@ export class ConnectionHandler {
   }
 
   protected onClose(): void {
-    this.cancelVoice('The phone disconnected');
+    this.dropAudio('The phone disconnected');
     this.media.stop();
     this.browsers.closeAll();
     const att = this.attachment;
@@ -560,6 +568,18 @@ export class ConnectionHandler {
         voice.session?.end();
         return;
       }
+      case 'callStart':
+        await this.startCall(message.workspaceId, message.id);
+        return;
+      case 'callAudio':
+        if (this.call?.id === message.id) this.call.session?.write(new Uint8Array(Buffer.from(message.data, 'base64')));
+        return;
+      case 'callAck':
+        if (this.call?.id === message.id) this.call.session?.ack();
+        return;
+      case 'callEnd':
+        if (this.call?.id === message.id) this.endCall(null);
+        return;
       case 'openUrlDone': {
         this.deps.openRequests?.done(message.workspaceId, message.id);
         return;
@@ -708,7 +728,8 @@ export class ConnectionHandler {
 
   private attach(workspaceId: string, cols: number, rows: number, boxed: boolean): void {
     if (this.attachment) {
-      this.teardownAttachment('closed');
+      // The phone came back to the terminal (from a file, or a refresh): its call goes on.
+      this.teardownAttachment('closed', this.attachment.workspaceId === workspaceId);
     }
     const session = this.deps.pty.spawn({
       command: 'tmux',
@@ -719,7 +740,7 @@ export class ConnectionHandler {
     const viewer: Viewer = {
       detach: () => {
         if (this.attachment?.session !== session) return;
-        this.cancelVoice('The workspace was opened on another device');
+        this.dropAudio('The workspace was opened on another device');
         this.attachment.terminated = true;
         session.kill();
         this.attachment = null;
@@ -743,7 +764,7 @@ export class ConnectionHandler {
     session.onExit(() => {
       if (att.terminated) return;
       if (this.attachment === att) {
-        this.cancelVoice('The workspace closed');
+        this.dropAudio('The workspace closed');
         this.attachment = null;
       }
       this.deps.registry.release(workspaceId, viewer);
@@ -767,6 +788,52 @@ export class ConnectionHandler {
     }
   }
 
+  private dropAudio(reason: string): void {
+    this.cancelVoice(reason);
+    this.endCall(reason);
+  }
+
+  private endCall(reason: string | null): void {
+    const call = this.call;
+    if (!call) return;
+    this.call = null;
+    call.ended = reason;
+    call.session?.end(reason);
+  }
+
+  private async startCall(workspaceId: string, id: string): Promise<void> {
+    this.endCall('Superseded by a newer call');
+    const call: PendingCall = { id, session: null };
+    this.call = call;
+    const reply = (error: string | null) => {
+      if (this.call === call) this.call = null;
+      this.conn.send(error ? { type: 'callEnded', id, error } : { type: 'callEnded', id });
+    };
+    const { voiceCall, tmux } = this.deps;
+    const { capturePane, sendText, sendKeys } = tmux;
+    if (!voiceCall || !capturePane || !sendText || !sendKeys) return reply('This machine is not set up for voice calls');
+    if (this.attachment?.workspaceId !== workspaceId) return reply('Open the workspace before calling');
+    const sessions = await tmux.listSessions(this.deps.config.sessionPrefix).catch(() => []);
+    const tmuxSession = sessions.find((s) => s.name === workspaceId);
+    // A box has no sound devices.
+    if (!tmuxSession || !runsClaude(tmuxSession.command) || tmuxSession.box) return reply('Calls work only in a Claude Code workspace outside a box');
+    if (tmuxSession.program?.state === 'blocked') return reply('Answer Claude’s question first, then call');
+    if (call.ended !== undefined) return reply(call.ended);
+    const paneOf = (name: string): CallPane => ({
+      screen: () => capturePane.call(tmux, name, 0),
+      text: (text) => sendText.call(tmux, name, text),
+      keys: (keys) => sendKeys.call(tmux, name, keys),
+    });
+    const others = async () => sessions.filter((s) => s.name !== workspaceId && !s.box && runsClaude(s.command)).map((s) => paneOf(s.name));
+    const session = voiceCall.start(paneOf(workspaceId), others, {
+      onStarted: () => this.conn.send({ type: 'callStarted', id }),
+      onAudio: (pcm) => this.conn.send({ type: 'callAudio', id, data: Buffer.from(pcm).toString('base64') }),
+    });
+    if (!session) return reply('The machine’s microphone is in use: a dictation or a call is still running');
+    call.session = session;
+    void session.done.then(reply);
+  }
+
   // A dictation lives only as long as its attachment: without one the held spaces go nowhere,
   // and the machine's one dictation slot would stay taken.
   private cancelVoice(reason: string): void {
@@ -777,10 +844,11 @@ export class ConnectionHandler {
     voice.session?.abort(reason);
   }
 
-  private teardownAttachment(reason: 'closed'): void {
+  private teardownAttachment(reason: 'closed', keepCall = false): void {
     const att = this.attachment;
     if (!att) return;
-    this.cancelVoice('The workspace was closed');
+    if (keepCall) this.cancelVoice('The workspace was closed');
+    else this.dropAudio('The workspace was closed');
     att.terminated = true;
     att.session.kill();
     this.deps.registry.release(att.workspaceId, att.viewer);

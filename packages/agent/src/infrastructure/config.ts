@@ -53,6 +53,9 @@ export interface AgentConfig {
   // The ALSA device Claude voice plays into (default plughw:Loopback,0). Users sharing a machine
   // each take their own loopback subdevice, paired with the capture side of their ~/.asoundrc.
   voiceDevice?: string;
+  // The ALSA device a voice call's reply is recorded from: the capture side of the loopback
+  // subdevice Claude Code plays into. Unset, this machine offers no calls.
+  callDevice?: string;
 }
 
 export function loadConfig(rawEnv: NodeJS.ProcessEnv, home: string): AgentConfig {
@@ -118,6 +121,7 @@ export function loadConfig(rawEnv: NodeJS.ProcessEnv, home: string): AgentConfig
     ...(env.TARFA_DEFAULT_PATH ? { defaultPath: env.TARFA_DEFAULT_PATH } : {}),
     ...(['off', '0', 'false'].includes(env.TARFA_STATS?.trim().toLowerCase() ?? '') ? { stats: false as const } : {}),
     ...(env.TARFA_VOICE_DEVICE?.trim() ? { voiceDevice: env.TARFA_VOICE_DEVICE.trim() } : {}),
+    ...(env.TARFA_CALL_DEVICE?.trim() ? { callDevice: env.TARFA_CALL_DEVICE.trim() } : {}),
   };
 }
 

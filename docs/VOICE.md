@@ -1,6 +1,6 @@
-# Dictation, Claude voice and read-aloud
+# Dictation, Claude voice, calls and read-aloud
 
-The 🎤 presets and their keys, Claude voice on Linux, and 🔊 read-aloud with the phone's voice or ElevenLabs. Each bullet records a decision; read it before changing that code.
+The 🎤 presets and their keys, Claude voice on Linux, 📞 voice calls with Claude Code, and 🔊 read-aloud with the phone's voice or ElevenLabs. Each bullet records a decision; read it before changing that code.
 
 - **Dictation presets are on-device config; the keys live only on the machines.** The 🎤 records in the PWA
   and sends the audio straight from the phone, either to ElevenLabs Scribe or to an OpenRouter
@@ -168,6 +168,41 @@ The 🎤 presets and their keys, Claude voice on Linux, and 🔊 read-aloud with
   (`docs/SETUP-MACHINE.md`, step 11): `alsa-utils`, the user in `audio`, `snd-aloop` loaded at
   boot, a `~/.asoundrc` whose default capture is `plughw:Loopback,1` (Claude records from the
   default device), and `/voice` on in hold mode.
+- **📞 is Claude Code's own `/voice call`, heard and spoken through the phone (Linux).** The agent
+  types the command in the workspace, plays the phone's microphone into the loopback Claude Code
+  records from, and records Claude's voice from the one it plays into (`application/voice-call.ts`,
+  `infrastructure/alsa-call-audio.ts`; the phone's side is `core/phone-call.ts`). Claude Code holds
+  the connection to Anthropic itself, so the call is the open session: same context, transcript in
+  the terminal, permission prompts answered on screen. Measured on 2.1.352, where the terminal's
+  `/voice call` is not announced: it can change, and then a call fails with what Claude answered.
+  Offered where the agent names `voiceCall`, which takes `TARFA_CALL_DEVICE`. Things not to
+  "simplify":
+  - **The microphone and the speaker are two loopback subdevices** (`docs/SETUP-MACHINE.md`, step
+    11). On one pair, Claude's playback holds the side the agent must play into.
+  - **The command is read back from the prompt box before Enter** (`promptText`). A question can
+    open at any moment of a turn, and takes whatever is typed as its answer (seen: "Tea or coffee?
+    → /voice call"). A draft is stashed with ctrl+s first; Claude restores it after the command.
+  - **Every way out hangs Claude up:** 📞's Hang up, leaving the workspace, another device taking
+    it, the phone disconnecting, no audio for `IDLE_MS`, a sound device failing. The chord
+    (`ctrl+x h`) goes through `tmux send-keys`, since the phone's attachment is often what is gone,
+    and **only while Claude's call line is on screen**: outside a call its `h` would be typed. A call
+    that connects after the phone gave up is still hung up, and the microphone stays taken until then.
+    Keys leave tmux's copy mode first (`typeInto`): a scrolled-back pane swallowed the chord (measured).
+  - **A narrow terminal cuts the call line to `✔ Call · listening`** (38 columns), and it starts as
+    `… Call · connecting…`: `callState` relies on nothing more. It stays the last line under a
+    question or a permission prompt.
+  - **Opening a file or a form does not end the call:** the same phone attaching the same workspace
+    again keeps it, and `App.svelte` shows the controls over every view but the terminal.
+  - **An agent restarted during a call leaves Claude on it**, deaf: the next call hangs up any
+    call it finds in the user's other workspaces first, or joins the one in its own.
+  - **Late audio is dropped, never queued** (`MAX_LAG_MS` towards Claude, `MAX_IN_FLIGHT`
+    unacknowledged frames towards the phone, whose player drops what it would play over a second late
+    or while iOS has its sound suspended): after a stall a backlog would delay the rest of the
+    call for good. The reply's silence is not sent at all.
+  - **Mute sends silence** rather than nothing, so `IDLE_MS` still tells a phone that is gone.
+  - **A dictation and a call share one microphone** (`MicSlot`): the second is refused.
+  - **The controls sit at the terminal's top**: Claude's questions are answered at its bottom.
+  - The page must stay open: a locked phone or a suspended app stops the microphone.
 - **🔊 reads Claude's last reply with the phone's own voice (free), or with ElevenLabs.** The agent
   keeps each workspace's `last_assistant_message` from the `Stop`/`StopFailure` payload in memory
   (`application/last-replies.ts`, capped at 64 000 characters, dropped with the workspace's state,

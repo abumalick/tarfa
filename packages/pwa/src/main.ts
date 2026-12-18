@@ -26,6 +26,7 @@ import { scribeOptions } from './core/dictation-presets';
 import { ClaudeVoiceRecorder, ClaudeVoiceTranscriber } from './core/claude-voice';
 import { PresetRecorder } from './core/preset-recorder';
 import { WakeLockRecorder } from './core/wake-lock-recorder';
+import { WebAudioPlayer } from './adapters/web-audio-player';
 import { WebAudioPcm } from './adapters/web-audio-pcm';
 import { VERSION_FILE, parseVersionJson } from './core/version-file';
 import { acceptPairingLink, outsideInstalledApp, pairingPlan, takePairingFragment, type PairingPrompts } from './core/pairing';
@@ -146,9 +147,8 @@ const recorder = new PresetRecorder(() => store.currentPreset, {
   clip: new MediaRecorderAudio(),
   claude: new ClaudeVoiceRecorder(new WebAudioPcm(), voiceLink),
 });
-const screenAwakeRecorder = new WakeLockRecorder(recorder, () =>
-  'wakeLock' in navigator ? navigator.wakeLock.request('screen') : Promise.reject(new Error('no wake lock')),
-);
+const keepAwake = () => ('wakeLock' in navigator ? navigator.wakeLock.request('screen') : Promise.reject(new Error('no wake lock')));
+const screenAwakeRecorder = new WakeLockRecorder(recorder, keepAwake);
 // The preset the current dictation started with: the recorder and the transcriber must agree.
 const dictationPreset = () => recorder.startedWith ?? store.currentPreset;
 store = new TarfaStore({
@@ -174,6 +174,7 @@ store = new TarfaStore({
     claude: new ClaudeVoiceTranscriber(voiceLink),
   }),
   speech: webSpeech(isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints)),
+  callAudio: { mic: new WebAudioPcm(), player: new WebAudioPlayer(), keepAwake },
   tts: new ElevenLabsSpeech(),
   audio: htmlAudio(),
   connectionLog,

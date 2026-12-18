@@ -56,6 +56,20 @@ describe('isMissingSession', () => {
 });
 
 describe('TmuxAdapter (real tmux)', () => {
+  it('types literal text and named keys into exactly the named session', async () => {
+    const adapter = new TmuxAdapter();
+    const name = `${PREFIX}keys`;
+    created.push(name, `${name}-2`);
+    await adapter.createSession({ name: `${name}-2`, cwd: tmpdir(), command: 'cat' });
+    await expect(adapter.sendText(name, 'x')).rejects.toThrow();
+    await adapter.createSession({ name, cwd: tmpdir(), command: 'cat' });
+    await tmux(['copy-mode', '-t', `=${name}:`]);
+    await adapter.sendText(name, '-Enter');
+    await adapter.sendKeys(name, ['BSpace', 'Z', 'Enter']);
+    await expect.poll(() => adapter.capturePane(name, 0)).toMatch(/^-EnteZ\n-EnteZ/);
+    expect((await adapter.capturePane(`${name}-2`, 0)).trim()).toBe('');
+  });
+
   it('creates, lists, and kills a session', async () => {
     const adapter = new TmuxAdapter();
     const name = `${PREFIX}${Date.now()}`;

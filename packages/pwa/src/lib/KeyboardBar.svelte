@@ -48,6 +48,8 @@
     onAddPreset = () => {},
     onSetupDictation,
     onPickFile,
+    onCall,
+    calling = false,
     onReadAloud,
     readAloudBadge,
     readAloudMenu,
@@ -77,6 +79,10 @@
     // When wired (terminal view), shows an attach-file button backed by the OS file picker.
     // Omitted elsewhere (e.g. BrowserView) so the button doesn't appear where it has no target.
     onPickFile?: (file: File) => void;
+    // Shown only where Claude can be called (see store.canCall). During a call it and the mic are
+    // off: the call holds the microphone, and its own controls hang up.
+    onCall?: () => void;
+    calling?: boolean;
     // Shown only when the attached machine's agent can send the last reply (see store.canReadAloud).
     onReadAloud?: () => void;
     // What a 🔊 tap reads with, and the long press's voice menu (absent: no menu).
@@ -367,7 +373,7 @@
     aria-label={withHint(preset ? msg().keyboard.dictate(preset.name) : msg().keyboard.setupDictation)}
     aria-pressed={preset ? dictation === 'recording' : undefined}
     aria-haspopup={preset ? undefined : 'dialog'}
-    disabled={dictation === 'transcribing'}
+    disabled={calling || dictation === 'transcribing'}
     use:press={{ fire: tapMic, hold: micMenu ? openPresets : undefined }}
     oncontextmenu={(e) => e.preventDefault()}
     onclick={() => {
@@ -378,6 +384,9 @@
       tapMic();
     }}
     >{dictation === 'transcribing' ? '⏳' : dictation === 'error' ? '⚠️' : '🎤'}{#if micMenu}<span class="expand" aria-hidden="true"></span>{/if}{#if preset}<span class="badge" aria-hidden="true">{preset.badge}</span>{/if}</button>
+  {/if}
+  {#if onCall}
+    <button type="button" aria-label={msg().call.start} disabled={calling || dictation !== 'idle' && dictation !== 'error'} use:press onclick={() => onCall()}>📞</button>
   {/if}
   {#if onReadAloud}
     <button

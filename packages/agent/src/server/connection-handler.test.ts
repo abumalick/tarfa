@@ -1,3 +1,4 @@
+import type { CallEvents, CallPane } from '../application/voice-call';
 import type { VoicePane } from '../application/claude-voice';
 import type { DictationKeysPort, DictationKeysWriter } from '../ports/dictation-keys-port';
 import type { DictationKeys } from '../application/dictation-keys';
@@ -2022,5 +2023,136 @@ describe('ConnectionHandler stages', () => {
     await send({ type: 'list' });
     const list = sent.find((m) => m.type === 'workspaces');
     expect(list?.type === 'workspaces' && list.workspaces.map((w) => w.stages)).toEqual([stages, stages]);
+  });
+});
+
+describe('ConnectionHandler voice call', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  function calling(tmuxOver: Partial<TmuxPort> = {}, taken = false) {
+    const fp = fakePty();
+    const conn = fakeConn();
+    let events!: CallEvents;
+    let others!: () => Promise<CallPane[]>;
+    let settle!: (reason: string | null) => void;
+    const session = { write: vi.fn(), ack: vi.fn(), end: vi.fn((reason: string | null) => settle(reason)), done: new Promise<string | null>((r) => (settle = r)) };
+    const start = vi.fn((_pane: CallPane, o: () => Promise<CallPane[]>, e: CallEvents) => {
+      events = e;
+      others = o;
+      return taken ? null : session;
+    });
+    const tmux = { ...baseDeps().tmux, capturePane: vi.fn(async () => ''), sendText: vi.fn(async () => undefined), sendKeys: vi.fn(async () => undefined), ...tmuxOver };
+    const registry = new ViewerRegistry();
+    new ConnectionHandler(conn.conn, { ...baseDeps(), pty: fp.pty, tmux, registry, voiceCall: { start } });
+    conn.emit({ type: 'auth', token: '' });
+    conn.emit({ type: 'attach', workspaceId: 'perch-aa', cols: 80, rows: 24 });
+    return { conn, fp, registry, start, session, tmux, events: () => events, others: () => others(), settle: (r: string | null) => settle(r) };
+  }
+  const session = (over: object) => async () => [{ name: 'perch-aa', startPath: '/p', command: 'claude', createdAt: 1, title: '', ...over }];
+
+  it('carries both ways of a call and says when it started and ended', async () => {
+    const c = calling();
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    c.events().onStarted();
+    c.conn.emit({ type: 'callAudio', id: 'c1', data: Buffer.from([1, 2]).toString('base64') });
+    c.conn.emit({ type: 'callAudio', id: 'older', data: Buffer.from([3, 4]).toString('base64') });
+    expect(c.session.write.mock.calls).toEqual([[new Uint8Array([1, 2])]]);
+    c.events().onAudio(new Uint8Array([5, 6]));
+    c.conn.emit({ type: 'callAck', id: 'c1' });
+    expect(c.session.ack).toHaveBeenCalledOnce();
+    c.conn.emit({ type: 'callEnd', id: 'c1' });
+    expect(c.session.end).toHaveBeenCalledWith(null);
+    await tick();
+    expect(c.conn.sent.filter((m) => m.type.startsWith('call'))).toEqual([
+      { type: 'callStarted', id: 'c1' },
+      { type: 'callAudio', id: 'c1', data: Buffer.from([5, 6]).toString('base64') },
+      { type: 'callEnded', id: 'c1' },
+    ]);
+  });
+
+  it('ends the call when the workspace is left or the phone goes', async () => {
+    for (const leave of ['detach', 'close'] as const) {
+      const c = calling();
+      await tick();
+      c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+      await tick();
+      if (leave === 'detach') c.conn.emit({ type: 'detach', workspaceId: 'perch-aa' });
+      else c.conn.triggerClose();
+      expect(c.session.end).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('keeps the call when the phone attaches the same workspace again, not another', async () => {
+    const c = calling();
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    c.conn.emit({ type: 'attach', workspaceId: 'perch-aa', cols: 80, rows: 24 });
+    await tick();
+    expect(c.session.end).not.toHaveBeenCalled();
+    c.conn.emit({ type: 'attach', workspaceId: 'perch-bb', cols: 80, rows: 24 });
+    await tick();
+    expect(c.session.end).toHaveBeenCalledOnce();
+  });
+
+  it('ends the call when another device opens the workspace, or its terminal dies', async () => {
+    const c = calling();
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    c.registry.acquire('perch-aa', { detach: () => undefined });
+    expect(c.session.end).toHaveBeenCalledWith('The workspace was opened on another device');
+
+    const d = calling();
+    await tick();
+    d.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    d.fp.sessions[0]!.exitListeners.forEach((l) => l());
+    expect(d.session.end).toHaveBeenCalledWith('The workspace closed');
+  });
+
+  it('places no call that was ended during its checks', async () => {
+    const c = calling();
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    c.conn.emit({ type: 'callEnd', id: 'c1' });
+    await tick();
+    expect(c.start).not.toHaveBeenCalled();
+    expect(c.conn.sent).toContainEqual({ type: 'callEnded', id: 'c1' });
+  });
+
+  it.each([
+    ['another program', { command: 'codex' }, /Claude Code workspace/],
+    ['a box', { box: 'b1' }, /outside a box/],
+    ['an open question', { program: { state: 'blocked', changedAt: 1 } }, /question first/],
+  ])('refuses %s', async (_name, over, error) => {
+    const c = calling({ listSessions: session(over) });
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    expect(c.start).not.toHaveBeenCalled();
+    expect(c.conn.sent).toContainEqual({ type: 'callEnded', id: 'c1', error: expect.stringMatching(error) });
+  });
+
+  it('says the microphone is in use', async () => {
+    const c = calling({}, true);
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    expect(c.conn.sent).toContainEqual({ type: 'callEnded', id: 'c1', error: expect.stringMatching(/in use/) });
+  });
+
+  it('names only the other Claude workspaces as places to hang up', async () => {
+    const all = [...(await session({})()), ...(await session({ name: 'b' })()), ...(await session({ name: 'sh', command: 'zsh' })()), ...(await session({ name: 'boxed', box: 'x' })())];
+    const c = calling({ listSessions: async () => all });
+    await tick();
+    c.conn.emit({ type: 'callStart', workspaceId: 'perch-aa', id: 'c1' });
+    await tick();
+    const panes = await c.others();
+    await Promise.all(panes.map((p) => p.keys(['C-x', 'h'])));
+    expect(c.tmux.sendKeys).toHaveBeenCalledOnce();
+    expect(c.tmux.sendKeys).toHaveBeenCalledWith('b', ['C-x', 'h']);
   });
 });

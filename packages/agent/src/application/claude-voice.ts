@@ -1,4 +1,5 @@
 import type { ClaudeSettingsPort, VoicePlayerPort, VoiceStream } from '../ports/voice-stream-port';
+import type { MicSlot } from './mic-slot';
 
 // A terminal reports no key release, so Claude Code reads a held space from the stream of
 // repeats a held key produces; this is that stream. Claude needs about a second of hold
@@ -221,20 +222,20 @@ class Dictation implements VoiceSession {
 // space in a workspace, so Claude Code's own /voice transcribes it into the prompt. One
 // dictation at a time per machine: there is one virtual mic.
 export class ClaudeVoice {
-  private busy = false;
-
-  constructor(private readonly deps: Deps) {}
+  constructor(
+    private readonly deps: Deps,
+    private readonly slot: MicSlot,
+  ) {}
 
   available(): Promise<boolean> {
     return this.deps.player.available();
   }
 
   start(pressSpace: () => void, pane?: VoicePane): VoiceSession {
-    if (this.busy) {
+    if (!this.slot.take()) {
       const done = Promise.resolve('Claude voice is already in use on this machine');
       return { write: () => undefined, end: () => undefined, abort: () => undefined, cancel: () => undefined, done };
     }
-    this.busy = true;
-    return new Dictation(this.deps, pressSpace, () => (this.busy = false), pane);
+    return new Dictation(this.deps, pressSpace, () => this.slot.release(), pane);
   }
 }

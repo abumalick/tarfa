@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MicSlot } from './mic-slot';
 import { CANCEL_KEY, CANCEL_POLL_MS, CANCEL_WAIT_MS, ClaudeVoice, DRAIN_MS, HOLD_REPEAT_MS, IDLE_MS, LEAD_MS, MAX_MS, TAIL_MS, claudeVoiceListening, voiceSettingsProblem } from './claude-voice';
 
 function deferred() {
@@ -39,7 +40,7 @@ describe('ClaudeVoice', () => {
     const written: number[] = [];
     const stream = { played: playing.promise, write: vi.fn((pcm: Uint8Array) => void written.push(...pcm)), end: vi.fn(() => playing.promise), abort: vi.fn() };
     const open = vi.fn(() => stream);
-    const voice = new ClaudeVoice({ player: { open, available: async () => true }, settings: { read: async () => settings } });
+    const voice = new ClaudeVoice({ player: { open, available: async () => true }, settings: { read: async () => settings } }, new MicSlot());
     const presses: number[] = [];
     const press = () => void presses.push(Date.now());
     return { voice, open, stream, written, playing, presses, press };
@@ -49,8 +50,8 @@ describe('ClaudeVoice', () => {
   it('is available where its player is', async () => {
     const settings = { read: async () => null };
     const open = vi.fn();
-    expect(await new ClaudeVoice({ player: { open, available: async () => true }, settings }).available()).toBe(true);
-    expect(await new ClaudeVoice({ player: { open, available: async () => false }, settings }).available()).toBe(false);
+    expect(await new ClaudeVoice({ player: { open, available: async () => true }, settings }, new MicSlot()).available()).toBe(true);
+    expect(await new ClaudeVoice({ player: { open, available: async () => false }, settings }, new MicSlot()).available()).toBe(false);
   });
 
   it('holds space at once and plays the audio LEAD_MS later, with what arrived meanwhile', async () => {

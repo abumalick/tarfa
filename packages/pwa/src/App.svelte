@@ -16,6 +16,7 @@
   import OpenInAppFirst from './lib/OpenInAppFirst.svelte';
   import { takeWorkspaceLinkFragment } from './core/workspace-link-open';
   import { trackWide } from './lib/viewport';
+  import CallControls from './lib/CallControls.svelte';
   import { msg } from './i18n.svelte';
 
   let { store }: { store: TarfaStore } = $props();
@@ -75,6 +76,7 @@
         store.refreshMachines();
         store.reconnectAll();
         store.syncAddresses('visible');
+        store.callVisible();
       }
     };
     // Another page context of the app (a pairing link opened in a new window) changed the
@@ -180,12 +182,21 @@
     {/if}
   </main>
 {/if}
+<!-- The terminal shows a call's controls itself; a file or a form opened during one must not hide
+     a live microphone. -->
+{#if store.call && store.view !== 'terminal'}
+  <div class="call-elsewhere" class:top={store.view === 'browserView'}><CallControls call={store.call} onMute={() => store.toggleCallMute()} onHangUp={() => store.hangUp()} /></div>
+{/if}
 <DictationErrorBanner {store} />
 <ActionErrorBanner {store} />
 <DeviceEnrolledNotice {store} />
 <textarea bind:this={kbAnchor} class="kb-anchor" aria-hidden="true" tabindex="-1"></textarea>
 
 <style>
+  .call-elsewhere { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 40; display: flex; justify-content: center; pointer-events: none; }
+  /* The browser view has the keyboard bar at its bottom. */
+  .call-elsewhere.top { top: calc(env(safe-area-inset-top) + 4rem); bottom: auto; }
+  .call-elsewhere > :global(*) { pointer-events: auto; }
   /* Dark-only design tokens. Layered surfaces (bg → surface → surface-press) give depth
      without color; blue is the primary interactive accent, amber is reserved for the
      "needs you" attention hero so it's the one thing that stands out on the list. */

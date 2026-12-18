@@ -2759,6 +2759,40 @@ describe('TarfaStore machines carry the side channels inside the session', () =>
       expect(voiceless.canReadAloud).toBe(false);
     });
 
+    it('offers a call only to Claude outside a box, on a machine that names it', () => {
+      const callAudio = { mic: { start: async () => undefined, stop: () => undefined }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
+      const { store } = buildKeyed({ callAudio });
+      store.open(ws);
+      expect(store.canCall).toBe(false);
+      store.setAgent('mac', { features: ['voiceCall'] });
+      expect(store.canCall).toBe(true);
+      store.open({ ...ws, box: 'b' });
+      expect(store.canCall).toBe(false);
+      store.open({ ...ws, command: 'codex' });
+      expect(store.canCall).toBe(false);
+    });
+
+    it('hangs up before leaving, switching or closing the workspace, and when the machine drops', async () => {
+      for (const leave of ['back', 'open', 'closeActive', 'offline'] as const) {
+        const stop = vi.fn();
+        const callAudio = { mic: { start: async () => undefined, stop }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
+        const { store, sent } = buildKeyed({ callAudio });
+        store.open(ws);
+        store.setAgent('mac', { features: ['voiceCall'] });
+        store.startCall();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(store.call?.state).toBe('connecting');
+        if (leave === 'open') store.open({ ...ws, id: 'perch-b' });
+        else if (leave === 'offline') store.setStatus('mac', 'offline');
+        else store[leave]();
+        expect(store.call).toBeNull();
+        expect(stop).toHaveBeenCalledOnce();
+        const types = sent.map((m) => m.type).filter((t) => t === 'callStart' || t === 'callEnd' || t === 'detach' || t === 'close');
+        expect(types).toEqual({ back: ['callStart', 'callEnd', 'detach'], open: ['callStart', 'callEnd'], closeActive: ['callStart', 'callEnd', 'close'], offline: ['callStart'] }[leave]);
+      }
+    });
+
     it('asks the agent for the reply and reads it', () => {
       const speech = fakeSpeech();
       const { store, deliver, bySent } = buildKeyed({ speech: speech.port });

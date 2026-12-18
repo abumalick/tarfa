@@ -1,4 +1,5 @@
 import type { ClaudeVoice } from '../application/claude-voice';
+import type { VoiceCall } from '../application/voice-call';
 import { constantTimeEqual } from '@tarfa/secure-channel';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import { FEATURES, NoiseClientConnection, type NoiseClientConnectionOptions } from './noise-client-connection';
@@ -110,6 +111,7 @@ export interface WsServerDeps {
   transcripts?: TranscriptsPort;
   scopes?: ProcessScopePort;
   claudeVoice?: Pick<ClaudeVoice, 'start' | 'available'>;
+  voiceCall?: Pick<VoiceCall, 'start'>;
   // Absent on a platform with no collector: the agent then never sends `stats` and the
   // PWA shows no load strip for this machine.
   systemStats?: SystemStatsPort;
@@ -344,6 +346,7 @@ export class WsServer {
       ...(this.deps.stageConfig ? [AGENT_FEATURES.stages] : []),
       ...(this.deps.projectIdentity ? [AGENT_FEATURES.projectColors] : []),
       ...(this.boxesAvailable ? [AGENT_FEATURES.boxes] : []),
+      ...(this.deps.voiceCall ? [AGENT_FEATURES.voiceCall] : []),
     ];
     const features = extra.length > 0 ? { features: [...(options.features ?? FEATURES), ...extra] } : {};
     const conn = new NoiseClientConnection(socket, staticPrivate, { ...options, ...features });

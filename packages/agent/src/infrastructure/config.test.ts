@@ -62,6 +62,12 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, TARFA_STATS: 'on' }, '/home/u').stats).toBeUndefined();
   });
 
+  it('records call replies from the loopback subdevice TARFA_CALL_DEVICE names, and offers none without it', () => {
+    expect(loadConfig(base, '/home/u').callDevice).toBeUndefined();
+    expect(loadConfig({ ...base, TARFA_CALL_DEVICE: ' ' }, '/home/u').callDevice).toBeUndefined();
+    expect(loadConfig({ ...base, TARFA_CALL_DEVICE: ' plughw:Loopback,1,1 ' }, '/home/u').callDevice).toBe('plughw:Loopback,1,1');
+  });
+
   it('plays Claude voice into the loopback subdevice TARFA_VOICE_DEVICE names', () => {
     expect(loadConfig(base, '/home/u').voiceDevice).toBeUndefined();
     expect(loadConfig({ ...base, TARFA_VOICE_DEVICE: ' ' }, '/home/u').voiceDevice).toBeUndefined();

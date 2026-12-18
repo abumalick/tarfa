@@ -2,6 +2,9 @@ import { DEFAULT_STAGES } from '@tarfa/contracts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeVoice } from './application/claude-voice';
+import { MicSlot } from './application/mic-slot';
+import { VoiceCall } from './application/voice-call';
+import { AlsaCallAudio } from './infrastructure/alsa-call-audio';
 import { AplayVoicePlayer, FileClaudeSettings, LOOPBACK_DEVICE, aplayArgs } from './infrastructure/aplay-voice-player';
 import { loadConfig, configWarnings, withLegacyEnv } from './infrastructure/config';
 import { migrateStateDir } from './infrastructure/state-dir';
@@ -122,6 +125,7 @@ export async function main(): Promise<void> {
   if (boxes) {
     void logOrphanBoxes({ boxes, tmux, parked, sessionPrefix: config.sessionPrefix, log: (line) => process.stdout.write(`${line}\n`) });
   }
+  const micSlot = new MicSlot();
   const server = new WsServer({
     config,
     hookToken,
@@ -183,10 +187,17 @@ export async function main(): Promise<void> {
     ...(config.stats === false ? {} : { systemStats: new ProcSystemStats() }),
     claudeVoice:
       process.platform === 'linux'
-        ? new ClaudeVoice({
-            player: new AplayVoicePlayer('aplay', aplayArgs(config.voiceDevice ?? LOOPBACK_DEVICE)),
-            settings: new FileClaudeSettings(join(homedir(), '.claude', 'settings.json')),
-          })
+        ? new ClaudeVoice(
+            {
+              player: new AplayVoicePlayer('aplay', aplayArgs(config.voiceDevice ?? LOOPBACK_DEVICE)),
+              settings: new FileClaudeSettings(join(homedir(), '.claude', 'settings.json')),
+            },
+            micSlot,
+          )
+        : undefined,
+    voiceCall:
+      process.platform === 'linux' && config.callDevice
+        ? new VoiceCall({ audio: new AlsaCallAudio(config.voiceDevice ?? LOOPBACK_DEVICE, config.callDevice), slot: micSlot })
         : undefined,
   });
   await server.start();

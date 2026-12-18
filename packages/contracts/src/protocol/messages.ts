@@ -135,6 +135,15 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // Throw the dictation away: Claude writes nothing. Sent only to an agent whose authResult names
   // the `voiceCancel` feature (an older one would drop it, and Claude would type what it heard).
   z.object({ type: z.literal('voiceCancel'), id: z.string() }),
+  // A spoken call with Claude Code (its own `/voice call`), heard and spoken through the phone.
+  // `callAudio` is the phone's microphone, 16 kHz mono s16le PCM (base64), sent from `callStarted`
+  // on, silence included: an agent that hears nothing for a while takes the phone for gone.
+  // `callAck` answers each `callAudio` the agent sent, which is the reply audio's backpressure.
+  // Sent only to an agent whose authResult names the `voiceCall` feature.
+  z.object({ type: z.literal('callStart'), workspaceId: z.string(), id: z.string() }),
+  z.object({ type: z.literal('callAudio'), id: z.string(), data: z.string() }),
+  z.object({ type: z.literal('callAck'), id: z.string() }),
+  z.object({ type: z.literal('callEnd'), id: z.string() }),
   // The text of Claude's last reply in a workspace, read aloud on the phone. Sent only to an agent
   // whose authResult names the `lastReply` feature.
   z.object({ type: z.literal('lastReply'), workspaceId: z.string() }),
@@ -180,6 +189,9 @@ export type DetachReason = z.infer<typeof detachReasonSchema>;
 // it. Bumped only when a PWA must refuse an older agent.
 export const PROTOCOL_VERSION = 1;
 
+// The sample rate of the reply audio in a voice call.
+export const CALL_REPLY_RATE = 24_000;
+
 export const AGENT_FEATURES = {
   lastReply: 'lastReply',
   dictationKeys: 'dictationKeys',
@@ -191,6 +203,7 @@ export const AGENT_FEATURES = {
   projectColors: 'projectColors',
   boxes: 'boxes',
   setWaiting: 'setWaiting',
+  voiceCall: 'voiceCall',
 } as const;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [
@@ -266,6 +279,11 @@ export const agentMessageSchema = z.discriminatedUnion('type', [
   // `text` is null when the agent holds no reply for that workspace (none since it started, or not Claude).
   z.object({ type: z.literal('lastReply'), workspaceId: z.string(), text: z.string().nullable() }),
   z.object({ type: z.literal('voiceDone'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
+  z.object({ type: z.literal('callStarted'), id: z.string() }),
+  // Claude's voice in a call: CALL_REPLY_RATE mono s16le PCM (base64), with the silence left out.
+  z.object({ type: z.literal('callAudio'), id: z.string(), data: z.string() }),
+  // The call is over, whoever ended it; `error` says why when it did not end on purpose.
+  z.object({ type: z.literal('callEnded'), id: z.string(), error: z.string().optional() }),
   z.object({ type: z.literal('detached'), workspaceId: z.string(), reason: detachReasonSchema }),
   z.object({ type: z.literal('closed'), workspaceId: z.string() }),
   // A program in the workspace asked for a browser (BROWSER → tarfa-open.sh). Sent to the device

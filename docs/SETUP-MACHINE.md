@@ -328,10 +328,20 @@ sudo modprobe snd-aloop                                         # and now
 cat > ~/.asoundrc <<'EOF'
 pcm.!default {
   type asym
-  playback.pcm "plughw:Loopback,0"
-  capture.pcm "plughw:Loopback,1"
+  playback.pcm "plughw:Loopback,0,4"
+  capture.pcm "plughw:Loopback,1,0"
 }
 EOF
+```
+
+Those two lines name **different** subdevices on purpose: in a voice call (📞) Claude Code plays its
+voice and records at the same time, and one subdevice for both leaves the agent no way to play into
+the microphone ("Device or resource busy"). Then tell the agent both, in `~/.tarfa/agent.env`, and
+restart it:
+
+```bash
+TARFA_VOICE_DEVICE=plughw:Loopback,0,0   # what Claude Code hears: your dictation, your side of a call
+TARFA_CALL_DEVICE=plughw:Loopback,1,4    # what Claude Code says in a call; unset, no 📞 is offered
 ```
 
 Then run `/voice` once in any Claude workspace and keep **hold** mode, the default (or set
@@ -381,19 +391,20 @@ gives each `aplay` and each recorder the lowest free subdevice, pairing playback
 with capture subdevice *n*. Two users dictating at once then cross over whenever their programs
 open in a different order, and one user's Claude hears the other's speech (measured with
 `arecord`/`aplay`: a recorder heard the tone another player sent; pinned subdevices kept apart).
-Give every user its own subdevice *n* (0, 1, 2…; the card has 8), **the first user included**,
+Give every user its own subdevice *n* (0 to 3: the card has 8, and calls take a second one, *n*+4), **the first user included**,
 since one user left on "lowest free" can still take another's. Each user also needs the rest of
 this step for itself: the `audio` group (or the direct grant above) and `/voice` in hold mode.
 
 ```bash
-# In that user's ~/.asoundrc, with its own <n> on both sides:
+# In that user's ~/.asoundrc, with its own <n> (0 to 3) and <n+4>:
 pcm.!default {
   type asym
-  playback.pcm "plughw:Loopback,0,<n>"
+  playback.pcm "plughw:Loopback,0,<n+4>"
   capture.pcm "plughw:Loopback,1,<n>"
 }
-# And in its ~/.tarfa/agent.env, the playback side of the same <n>, then restart its agent:
+# And in its ~/.tarfa/agent.env, the other side of each, then restart its agent:
 TARFA_VOICE_DEVICE=plughw:Loopback,0,<n>
+TARFA_CALL_DEVICE=plughw:Loopback,1,<n+4>
 ```
 
 The agent plays into `plughw:Loopback,0` when `TARFA_VOICE_DEVICE` is unset, which is right
@@ -700,7 +711,7 @@ Two more matter only when both users use the feature:
 
 - **`TARFA_STATS`**: each agent shows its own user's memory room on the home screen, which is
   how you see the new user's jobs nearing their cap. `TARFA_STATS=off` hides that line.
-- **`TARFA_VOICE_DEVICE`**: for Claude voice, each user needs its own loopback subdevice, in
+- **`TARFA_VOICE_DEVICE`, `TARFA_CALL_DEVICE`**: for Claude voice and calls, each user needs its own loopback subdevices, in
   its `~/.asoundrc` and its `agent.env` (step 11, "Several Linux users on one machine").
 
 With `tarfa setup` (step 6), the second user passes its own `--machine-id` and

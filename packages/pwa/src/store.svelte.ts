@@ -49,6 +49,10 @@ import type { KeyRoute } from './core/dictation-setup';
 import type { AudioRecorder } from './core/ports/audio-recorder';
 import type { Transcriber } from './core/ports/transcriber';
 import type { VoiceLink } from './core/claude-voice';
+import { PhoneCall, type CallFailure, type CallView } from './core/phone-call';
+import type { PcmPlayer } from './core/ports/pcm-player';
+import type { PcmSource } from './core/ports/pcm-source';
+import type { HeldLock } from './core/wake-lock-recorder';
 import { resolveLanguage, type LanguageChoice } from './core/i18n/language';
 import { bytesToBase64 } from './core/base64';
 import { language, msg, setLanguage } from './i18n.svelte';
@@ -349,6 +353,9 @@ export class TarfaStore {
   // The open read-aloud player, mirrored from `readAloudPlayer` (null when closed).
   readAloud = $state<{ state: ReadAloudState; position: number; duration: number } | null>(null);
   readAloudNotice = $state<string | null>(null);
+  // The voice call under way, as its controls show it.
+  call = $state.raw<CallView | null>(null);
+  private phoneCall: PhoneCall | null = null;
   // The notice is about a voice that would not speak, so it offers the help for this device:
   // `failed` is the voice answering `synthesis-failed` (an engine the browser lost), `silent`
   // any other failure, which the install steps cover.
@@ -406,6 +413,8 @@ export class TarfaStore {
       logMeta?: { ua?: string; shell?: string };
       // The phone's own voice, for reading replies aloud; absent where the browser has none.
       speech?: SpeechPort | null;
+      // A voice call's two ends on the phone; absent, no call is offered.
+      callAudio?: { mic: PcmSource; player: PcmPlayer; keepAwake?: () => Promise<HeldLock> };
       // ElevenLabs reading: the provider and the <audio> element it plays through.
       tts?: (TextToSpeech & VoiceCatalog) | null;
       audio?: AudioOutput | null;
@@ -462,6 +471,18 @@ export class TarfaStore {
         const id = setTimeout(fn, ms);
         return () => clearTimeout(id);
       });
+    if (deps.callAudio) {
+      let calls = 0;
+      this.phoneCall = new PhoneCall({
+        ...deps.callAudio,
+        send: (machineId, message) => this.send(machineId, message),
+        startTimer: this.startTimer,
+        newId: () => `call-${Date.now().toString(36)}-${++calls}`,
+        now: () => Date.now(),
+        onChange: (view) => (this.call = view),
+        onFailure: (failure) => (this.actionError = this.callFailure(failure)),
+      });
+    }
     deps.aggregator.onChange(() => {
       this.workspaces = deps.aggregator.snapshot();
       this.listedMachines = deps.aggregator.listedMachines();
@@ -540,6 +561,7 @@ export class TarfaStore {
       this.sessionChannels.get(machineId)?.offline();
       // The agent ends a dictation whose session dropped, but can no longer say so.
       if (this.voice?.machineId === machineId) this.failVoice(this.voice, msg().dictation.connectionDropped);
+      this.phoneCall?.offline(machineId);
       this.disconnected.add(machineId);
       const { [machineId]: _dropped, ...rest } = this.machineStats;
       this.machineStats = rest;
@@ -701,6 +723,15 @@ export class TarfaStore {
         // into the terminal at the cursor, exactly like typed input.
         if (this.isActive(machineId, message.workspaceId)) this.injectInput(message.path);
         return;
+      case 'callStarted':
+        this.phoneCall?.started(machineId, message.id);
+        return;
+      case 'callAudio':
+        this.phoneCall?.audio(machineId, message.id, message.data);
+        return;
+      case 'callEnded':
+        this.phoneCall?.ended(machineId, message.id, message.error);
+        return;
       case 'voiceDone': {
         if (message.id === this.discardedVoiceId) {
           this.discardedVoiceId = null;
@@ -835,6 +866,7 @@ export class TarfaStore {
   open(workspace: Workspace, focus = false): void {
     if (!this.isActive(workspace.machineId, workspace.id)) {
       this.closeReadAloud();
+      this.hangUp();
       this.openRequest = null;
     }
     this.active = workspace;
@@ -1108,6 +1140,7 @@ export class TarfaStore {
 
   closeActive(): void {
     if (this.active) {
+      this.hangUp();
       this.send(this.active.machineId, { type: 'close', workspaceId: this.active.id });
       this.closeReadAloud();
       this.active = null;
@@ -1153,6 +1186,46 @@ export class TarfaStore {
   private saveReadAloudVoice(choice: ReadAloudVoiceChoice): void {
     this.readAloudVoice = choice;
     this.deps.settings.setReadAloudVoice(choice);
+  }
+
+  // A call needs Claude Code on a machine set up for it; a box has no sound devices.
+  get canCall(): boolean {
+    const active = this.active;
+    return !!this.phoneCall && !!active && !active.box && runsClaude(active.command) && (this.agentFeatures[active.machineId] ?? []).includes(AGENT_FEATURES.voiceCall);
+  }
+
+  // Runs inside the 📞 tap, which is what lets the phone play Claude's voice.
+  startCall(): void {
+    const active = this.active;
+    if (!this.canCall || !active) return;
+    this.closeReadAloud();
+    this.actionError = null;
+    void this.phoneCall?.start(active.machineId, active.id);
+  }
+
+  callVisible(): void {
+    this.phoneCall?.visible();
+  }
+
+  toggleCallMute(): void {
+    this.phoneCall?.toggleMute();
+  }
+
+  hangUp(): void {
+    this.phoneCall?.hangUp();
+  }
+
+  private callFailure(failure: CallFailure): string {
+    switch (failure.kind) {
+      case 'microphone':
+        return msg().dictation.microphoneBlocked;
+      case 'no-answer':
+        return msg().call.noAnswer;
+      case 'dropped':
+        return msg().call.dropped;
+      case 'agent':
+        return failure.message;
+    }
   }
 
   // Asks the active workspace's agent for Claude's last reply, which the player reads once it
@@ -1286,6 +1359,7 @@ export class TarfaStore {
 
   back(): void {
     this.closeReadAloud();
+    this.hangUp();
     // Not answered: the agent shows it again on the next attach.
     this.openRequest = null;
     if (this.active) this.send(this.active.machineId, { type: 'detach', workspaceId: this.active.id });

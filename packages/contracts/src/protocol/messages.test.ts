@@ -180,6 +180,25 @@ describe('agentMessageSchema', () => {
     expect(parseAgentMessage(msg)).toEqual(msg);
   });
 
+  it('parses the voice call messages, both ways', () => {
+    for (const m of [
+      { type: 'callStart', workspaceId: 'perch-a', id: 'c1' },
+      { type: 'callAudio', id: 'c1', data: 'AAAA' },
+      { type: 'callAck', id: 'c1' },
+      { type: 'callEnd', id: 'c1' },
+    ]) {
+      expect(parseClientMessage(m)).toEqual(m);
+    }
+    for (const m of [
+      { type: 'callStarted', id: 'c1' },
+      { type: 'callAudio', id: 'c1', data: 'AAAA' },
+      { type: 'callEnded', id: 'c1' },
+      { type: 'callEnded', id: 'c1', error: 'why' },
+    ]) {
+      expect(parseAgentMessage(m)).toEqual(m);
+    }
+  });
+
   it('parses voiceDone, with and without an error', () => {
     const ok = { type: 'voiceDone', id: 'v1', ok: true };
     const failed = { type: 'voiceDone', id: 'v1', ok: false, error: 'busy' };

@@ -29,7 +29,7 @@ function fakeStore(view: string) {
     open: vi.fn(), back: vi.fn(), goCreate: vi.fn(), goSettings: vi.fn(), goNewMachine: vi.fn(),
     addMachine: vi.fn(), removeMachine: vi.fn(), requestCreate: vi.fn(),
     attach: vi.fn(), sendInput: vi.fn(), resize: vi.fn(), closeActive: vi.fn(),
-    setKeyboardAnchor: vi.fn(), reconnectAll: vi.fn(), syncAddresses: vi.fn(), logConnectivity: vi.fn(),
+    setKeyboardAnchor: vi.fn(), reconnectAll: vi.fn(), syncAddresses: vi.fn(), callVisible: vi.fn(), logConnectivity: vi.fn(),
     refreshMachines: vi.fn(), openPairingLink: vi.fn((href: string) => href.includes('#pair?')),
     openWorkspaceLink: vi.fn((href: string) => href.includes('#open?')), requestWorkspaceOpen: vi.fn(),
     unattachedBrowserSessions: () => [] as { connectionId: string; name: string }[],
@@ -114,6 +114,7 @@ describe('App', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     expect(store.reconnectAll).toHaveBeenCalled();
     expect(store.syncAddresses).toHaveBeenCalledWith('visible');
+    expect(store.callVisible).toHaveBeenCalled();
   });
 
   it('re-reads the machine entries when another page context of the app changes them, or on return', () => {

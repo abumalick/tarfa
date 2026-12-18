@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PCM_RATE, toPcm16 } from './pcm';
+import { PCM_RATE, fromPcm16, toPcm16 } from './pcm';
 
 const samples = (bytes: Uint8Array) => Array.from(new Int16Array(bytes.buffer));
 
@@ -19,5 +19,12 @@ describe('toPcm16', () => {
     const out = toPcm16(new Float32Array(441).fill(2), 44_100);
     expect(out.byteLength).toBe(160 * 2);
     expect(new Set(samples(out))).toEqual(new Set([32767]));
+  });
+});
+
+describe('fromPcm16', () => {
+  it('reads little-endian samples at any offset, without a stray byte', () => {
+    const bytes = new Uint8Array([9, 0x00, 0x40, 0x00, 0x80, 7]).subarray(1);
+    expect([...fromPcm16(bytes)]).toEqual([0.5, -1]);
   });
 });

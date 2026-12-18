@@ -281,6 +281,21 @@ export class TmuxAdapter implements TmuxPort {
     return stdout;
   }
 
+  async sendText(name: string, text: string): Promise<void> {
+    await this.typeInto(name, ['-l', '--', text]);
+  }
+
+  async sendKeys(name: string, keys: string[]): Promise<void> {
+    await this.typeInto(name, ['--', ...keys]);
+  }
+
+  // A pane someone scrolled back is in copy mode, which takes the keys itself: the program sees
+  // none of them, while capture-pane goes on showing it as if nothing were wrong.
+  private async typeInto(name: string, args: string[]): Promise<void> {
+    const target = exactTarget(name);
+    await this.tmux(['if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t '${target}' -X cancel`, ';', 'send-keys', '-t', target, ...args]);
+  }
+
   // A pane id (`%N`) is already exact, so it takes no `exactTarget`.
   async pidOfPane(paneId: string): Promise<number | null> {
     try {

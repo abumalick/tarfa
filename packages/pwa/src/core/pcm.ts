@@ -2,6 +2,14 @@
 // machine plays into its virtual mic and the rate Claude Code records at.
 export const PCM_RATE = 16_000;
 
+// 16-bit little-endian PCM as Web Audio samples; a stray last byte is dropped.
+export function fromPcm16(pcm: Uint8Array): Float32Array<ArrayBuffer> {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const out = new Float32Array(pcm.byteLength >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 0x8000;
+  return out;
+}
+
 // Resamples one block of Web Audio samples (-1..1 at `inRate`) to PCM_RATE by averaging the
 // input samples each output sample covers, which also low-passes enough for speech.
 export function toPcm16(input: Float32Array, inRate: number): Uint8Array {

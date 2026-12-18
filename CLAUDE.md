@@ -128,7 +128,7 @@ automatically: open the matching one before changing that area.
 - `docs/MESSAGING.md` — `tarfa send` and cross-agent authority.
 - `docs/ATTENTION-STATUS.md` — `tarfa-hook.sh` and hooks → status (`attention-decision.ts`), OSC 7501, the hook
   event log, background-task deferral, the kill guard, Codex hooks.
-- `docs/VOICE.md` — dictation presets and keys, Claude voice (`/voice`), 🔊 read-aloud.
+- `docs/VOICE.md` — dictation presets and keys, Claude voice (`/voice`), 📞 voice calls, 🔊 read-aloud.
 - `docs/TERMINAL-INPUT.md` — Android input adapter, keyboard bar (keys, dropdowns, cursor pad),
   select mode, OSC 52, links to other apps, media previews, attachments. Workspace-id links in
   the terminal are in `docs/WORKSPACES.md`.
