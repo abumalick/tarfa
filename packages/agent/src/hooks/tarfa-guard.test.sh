@@ -113,6 +113,8 @@ expect allow 'echo "use pkill carefully"'
 expect allow 'git commit -m "refuse killall in workspaces"'
 expect allow 'tmux -S /tmp/test.sock kill-server'
 expect allow 'tmux -L test kill-server'
+expect allow 'tmux -f /dev/null -S /w/t.sock kill-server'
+expect deny "tmux display-message 'ls -S' \\; kill-server"
 expect allow 'tmux kill-session -t perch-abc'
 expect allow "tmux kill-session -t '=perch-1'"
 expect allow 'rg pkill packages/'
@@ -144,13 +146,26 @@ expect allow 'tmux set-environment -t a @tarfa_parent b'
 
 echo " keeps other sessions out of the lead's"
 # A real tmux server of its own: the guard asks tmux where each target leads.
-box=$(mktemp -d)
+mkdir -p "$HERE/../../../../.tmp"
+box=$(mktemp -d "$(cd "$HERE/../../../../.tmp" && pwd)/guard.XXXXXX")
 sock="$box/s"
 trap 'for s in acme-1 acme-10 foo-1; do tmux -S "$sock" kill-session -t "=$s" 2>/dev/null || true; done; rm -rf "$box"' EXIT
 mkdir -p "$box/home/.tarfa"
 for s in acme-1 acme-10 foo-1; do env -u TMUX tmux -S "$sock" -f /dev/null new-session -d -s "$s" 'sleep 120'; done
 pane() { tmux -S "$sock" display-message -p -t "=$1:" '#{pane_id}'; }
-printf '%s' '{"foo-1":{"status":"working"},"acme-10":{"status":"needs-feedback","lead":true,"since":1}}' > "$box/home/.tarfa/status.json"
+# As the store writes it: the lead last, after a stage.
+printf '%s' '{
+  "foo-1": { "status": "working", "stage": { "name": "Review", "kind": "waiting" } },
+  "acme-10": {
+    "status": "needs-feedback",
+    "changedAt": 1,
+    "stage": {
+      "name": "In {progress}",
+      "kind": "active"
+    },
+    "lead": true
+  }
+}' > "$box/home/.tarfa/status.json"
 expect_from() {
   local from="$1" want="$2" cmd="$3" code=0 got=allow
   payload "$cmd" | HOME="$box/home" TMUX="$sock,0,0" TMUX_PANE="$(pane "$from")" bash "$GUARD" >/dev/null 2>&1 || code=$?
@@ -171,6 +186,25 @@ expect_from foo-1 deny 'tmux new-window -t acme-10: bash'
 expect_from foo-1 deny "tmux swap-pane -s foo-1 -t $lead_pane"
 expect_from foo-1 deny 'tmux rename-session -t foo-1 acme-10'
 expect_from foo-1 deny "bash -c 'tmux send-keys -t acme-10 yes'"
+expect_from foo-1 deny "tmux send-keys -t acme-10 'git log -S foo' Enter"
+expect_from foo-1 deny 'tmux paste-buffer -S -t acme-10'
+expect_from foo-1 deny 'tmux select-pane -L \; send-keys -t acme-10 yes'
+expect_from foo-1 deny 'tmux send-keys -ltacme-10 yes'
+expect_from foo-1 deny "tmux pipe-pane -I -t acme-10 'echo yes'"
+expect_from foo-1 deny 'tmux rotate-window -t acme-10'
+expect_from foo-1 deny 'tmux break-pane -s foo-1 -t acme-10:'
+expect_from foo-1 deny 'tmux kill-pane -t acme-10:0.0'
+expect_from foo-1 deny 'tmux new-session -d -s zz -t acme-10'
+expect_from foo-1 deny 'if tmux send-keys -t acme-10 yes; then echo ok; fi'
+expect_from foo-1 deny 'for s in foo-1 acme-10; do tmux send-keys -t "$s" yes; done'
+expect_from foo-1 deny 'echo yes | xargs tmux send-keys -t acme-10'
+expect_from foo-1 deny 'tmux if-shell true "send-keys -t acme-10 yes"'
+expect_from foo-1 deny 'tmux run-shell "tmux send-keys -t acme-10 yes"'
+expect_from foo-1 allow "tmux new-session -d -s scratch 'npm test'; tmux send-keys -t scratch q; tarfa send acme-10 'done'"
+expect_from foo-1 allow 'tmux rename-session -t foo-1 docs; tarfa send acme-10 "renamed"'
+expect_from foo-1 allow 'tmux new-session -d -s scratch "tarfa send acme-10 hi"'
+expect_from foo-1 allow "tmux send-keys -t foo-1 'ls -t acme-10' Enter"
+expect_from foo-1 allow 'S=foo-1; tmux send-keys -t "$S" q; tarfa send acme-10 "done"'
 expect_from foo-1 allow 'tmux send-keys -t =acme-1: yes'
 expect_from foo-1 allow "tmux send-keys -t foo-1 'ask acme-10'"
 expect_from foo-1 allow 'tmux capture-pane -p -t acme-10'
@@ -178,6 +212,12 @@ expect_from foo-1 allow 'tmux split-window bash'
 expect_from foo-1 allow 'tmux -S /w/test.sock send-keys -t acme-10 yes'
 expect_from foo-1 allow 'tarfa send acme-10 "done"'
 expect_from acme-10 allow 'tmux send-keys -t acme-10 yes'
+tmux -S "$sock" new-session -d -s zz -t =acme-10
+expect_from foo-1 deny 'tmux send-keys -t zz yes'
+tmux -S "$sock" kill-session -t =zz
+tmux -S "$sock" kill-session -t =acme-10
+expect_from foo-1 deny 'tmux rename-session acme-10'
+tmux -S "$sock" new-session -d -s acme-10 'sleep 120'
 printf '%s' '{"acme-10":{"status":"working"}}' > "$box/home/.tarfa/status.json"
 expect_from foo-1 allow 'tmux send-keys -t acme-10 yes'
 

@@ -71,8 +71,7 @@ export async function sendMessage(
 // a session renamed to a parked lead's id, sends as anyone would.
 async function speaksAsLead(deps: SendMessageDeps, id: string, req: { pane: string; codexThread?: string }): Promise<boolean> {
   if (!deps.isLead(id) || req.codexThread !== undefined || (await deps.parked.get(id))) return false;
-  const first = await deps.tmux.panePid?.(id);
-  return first != null && first === (await deps.tmux.pidOfPane?.(req.pane));
+  return (await deps.tmux.firstPaneId?.(id)) === req.pane;
 }
 
 // A boxed workspace's send. The sender is the session whose box channel carried the line, never

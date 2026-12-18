@@ -26,6 +26,7 @@ function setup(
     sessionOfPane: async (pane: string) => ({ '%1': 'perch-p', '%2': 'perch-p', '%3': 'perch-b' })[pane] ?? null,
     // The first pane of each session; `%2` is perch-p's pane in a second window.
     panePid: async () => 100,
+    firstPaneId: async (name: string) => (name === 'perch-p' ? '%1' : '%3'),
     pidOfPane: async (pane: string) => ({ '%1': 100, '%2': 300, '%3': 500 })[pane] ?? null,
   } as unknown as TmuxPort;
   const delivered: Array<{ target: unknown; text: string }> = [];

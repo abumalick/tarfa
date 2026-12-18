@@ -222,6 +222,8 @@ describe('TmuxAdapter (real tmux)', () => {
     expect(pane).toMatch(/^%\d+$/);
     expect(await adapter.pidOfPane(pane!)).toBe(await adapter.panePid(live));
     expect(await adapter.firstPaneId(`${base}-1`)).toBeNull();
+    await exec('tmux', ['new-window', '-t', `=${live}:`, 'sleep 30']);
+    expect(await adapter.firstPaneId(live)).toBe(pane);
     expect(await adapter.pidOfPane('%999999')).toBeNull();
   });
 

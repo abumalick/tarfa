@@ -2778,6 +2778,7 @@ describe('WsServer POST /stage', () => {
       sessionOfPane: async (pane) => (pane === '%3' ? 'perch-child-1' : null),
       panePid: async () => 4000,
       pidOfPane: async (pane) => (pane === '%3' ? 4000 : null),
+      firstPaneId: async () => '%3',
     };
     const status = new InMemoryStatusStore(opts.clock ? () => opts.clock!.now() : undefined);
     status.set('perch-child-1', 'working');
@@ -3099,6 +3100,7 @@ describe('WsServer POST /message', () => {
       sessionOfPane: async (pane) => (pane === '%3' ? 'perch-child-1' : null),
       panePid: async () => 4000,
       pidOfPane: async (pane) => (pane === '%3' ? 4000 : null),
+      firstPaneId: async () => '%3',
     };
     const status = new InMemoryStatusStore();
     status.set('perch-child-1', 'working');

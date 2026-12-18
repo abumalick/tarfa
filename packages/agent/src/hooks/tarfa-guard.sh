@@ -43,7 +43,9 @@ word_end='([[:space:])}"'"'"'`]|$)'
 kill_server_re="[[:space:]]kill-ser[a-z]*$word_end"
 kill_others_re="[[:space:]]kill-session([[:space:]].*)?[[:space:]]-a$word_end"
 shell_c_re='^([^[:space:]]*/)?(ba|z|da)?sh([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*c[[:space:]]+'
-has_socket_flag() { [[ $1 =~ (^|[[:space:]])-[A-Za-z]*[SL]([[:space:]]|[^[:space:]]|$) ]]; }
+# Only among tmux's own options, before its command: `send-keys -t x 'ls -S'` names no socket.
+socket_re='^[^[:space:]]+([[:space:]]+-[A-Za-z0-9]*[fcT][[:space:]]+[^[:space:]]+|[[:space:]]+-[A-Za-z0-9]+)*[[:space:]]+-[A-Za-z0-9]*[SL]'
+has_socket_flag() { [[ $1 =~ $socket_re ]]; }
 
 # Another session's message socket: Claude Code's, the Tarfa inbox Pi reads, the Codex app server.
 inbox_re='(cc-socks/|\.(tarfa|perch)/inbox/|app-server-control/)'
@@ -54,38 +56,90 @@ reparent_re='[[:space:]](set|setw|set-o[a-z]*|set-w[a-z-]*)[[:space:]].*@(tarfa|
 # The agent's status.json names the lead, whose messages carry the user's authority.
 status_write_re='(>[[:space:]]*["'"'"']?|^(tee|mv|cp|dd|install|ln|truncate)[[:space:]].*|^sed[[:space:]]+([^[:space:]]+[[:space:]]+)*(-[a-zA-Z]*i|--in-place)[^[:space:]]*[[:space:]].*)[^[:space:]]*\.(tarfa|perch)/status\.json["'"'"']?[[:space:]]*([0-9&]*>.*)?$'
 
-# What types into a session, or can put another pane first in it: the first pane speaks as the lead.
-# tmux accepts aliases and unambiguous prefixes of each.
-lead_verb_re='[[:space:]](send|send-k[a-z]*|paste[a-z-]*|respawn[a-z-]*|split[a-z-]*|neww|new-w[a-z]*|joinp|join-[a-z]*|movep|movew|move-[a-z]*|swapp|swapw|swap-[a-z]*|linkw|link-[a-z]*|rename|rename-s[a-z]*)([[:space:]]|$)'
-rename_re='[[:space:]](rename|rename-s[a-z]*)[[:space:]]'
-target_re='(^|[[:space:]])(-[A-Za-z]*[ts][[:space:]]+|-[ts])("[^"]*"|'"'[^']*'"'|[^[:space:]]+)'
-
+# The workspace the agent's status.json names as the lead. An entry can hold one nested object (its stage).
 lead_id() {
-  local re='"([^"]+)"[[:space:]]*:[[:space:]]*\{[^{}]*"lead"[[:space:]]*:[[:space:]]*true' json
+  local json str='"([^"\\]|\\.)*"'
+  local re='"([^"]+)"[[:space:]]*:[[:space:]]*\{([^{}"]|'$str'|\{([^{}"]|'$str')*\})*"lead"[[:space:]]*:[[:space:]]*true'
   json=$(cat "$HOME/.tarfa/status.json" 2>/dev/null) || return 1
   [[ $json =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# Whether a tmux command reaches the lead from another session. tmux resolves each target, so a
-# prefix, `=name:` or a pane id counts; one it cannot resolve (a variable, a parked lead) counts
-# when the command line names the lead.
+# One shell word per line, quotes and backslashes resolved.
+words() {
+  printf '%s' "$1" | LC_ALL=C awk -v sq="'" '
+    BEGIN { RS = "\001" }
+    {
+      n = length($0); q = ""; w = ""; any = 0
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (q == "" && c ~ /[ \t\n]/) { if (any) print w; w = ""; any = 0; continue }
+        any = 1
+        if (c == "\n") c = " "
+        if (q == sq) { if (c == sq) q = ""; else w = w c; continue }
+        if (c == "\\" && i < n) { i++; w = w substr($0, i, 1); continue }
+        if (q == "\"") { if (c == "\"") q = ""; else w = w c; continue }
+        if (c == sq || c == "\"") { q = c; continue }
+        w = w c
+      }
+      if (any) print w
+    }'
+}
+
+# Whether a tmux target is the lead's session. tmux resolves it, so a prefix, `=name:` or a pane
+# id counts, and so does a session sharing the lead's windows. One tmux cannot resolve counts when
+# it names the lead (parked), or is a variable on a command line that sets one to it.
+targets_lead() {
+  local target="$1" lead="$2" found
+  if found=$(tmux display-message -p -t "$target" '#{session_name} #{session_group}' 2>/dev/null) && [ -n "${found% }" ]; then
+    case " $found " in *" $lead "*) return 0 ;; esac
+    return 1
+  fi
+  found=${target#=}
+  [ "${found%%[:.]*}" = "$lead" ] && return 0
+  [[ $target == *'$'* && $cmd =~ (=|[[:space:]]in[[:space:]][^\;]*[[:space:]]|[[:space:]]in[[:space:]]+)[\"\']?=?$lead([^[:alnum:]_-]|$) ]]
+}
+
+# Whether a tmux command types into the lead's session from another one, or can put another pane
+# first in it: the first pane speaks as the lead. tmux accepts aliases and unambiguous prefixes.
 reaches_lead() {
-  local rest="$1" lead target session named=0
+  local lead w verb='' kind='' want='' skip=''
   lead=$(lead_id) && [ -n "$lead" ] || return 1
   [ "$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null)" = "$lead" ] && return 1
-  [[ $cmd =~ (^|[^[:alnum:]_-])$lead([^[:alnum:]_-]|$) ]] && named=1
-  [[ $named = 1 && $rest =~ $rename_re ]] && return 0
-  while [[ $rest =~ $target_re ]]; do
-    target=${BASH_REMATCH[3]}
-    rest=${rest#*"${BASH_REMATCH[0]}"}
-    target=${target#[\"\']}
-    target=${target%[\"\']}
-    if session=$(tmux display-message -p -t "$target" '#{session_name}' 2>/dev/null) && [ -n "$session" ]; then
-      [ "$session" = "$lead" ] && return 0
-    elif [ "$named" = 1 ]; then
-      return 0
+  while IFS= read -r w; do
+    if [ -n "$want" ]; then
+      want=''
+      targets_lead "${w%;}" "$lead" && return 0
+    elif [ -n "$skip" ]; then
+      skip=''
+    elif [ -z "$verb" ]; then
+      case "$w" in
+        -*[fcT]) skip=1 ;;
+        -*) ;;
+        *)
+          verb="${w%;}"
+          case "$verb" in
+            send | send-k* | paste* | respawn* | split* | neww | new-w* | newp | new-p* | joinp | join-* | movep | movew | move-* | \
+              swapp | swapw | swap-* | linkw | link-* | pipep | pipe-* | rotatew | rotate-* | breakp | break-* | killp | kill-p*) kind=any ;;
+            new | new-s*) kind=group ;;
+            rename | rename-s*) kind=rename ;;
+            if | if-* | run | run-*) kind=nested ;;
+            *) kind='' ;;
+          esac
+          ;;
+      esac
+    elif [ "$kind" = nested ]; then
+      reaches_lead "tmux ${w#tmux }" && return 0
+    elif [ -n "$kind" ]; then
+      case "$w" in
+        -s | -s?*) [ "$kind" = any ] && { w=${w#-s}; if [ -z "$w" ]; then want=1; else targets_lead "$w" "$lead" && return 0; fi; } ;;
+        -t?*) targets_lead "${w#-t}" "$lead" && return 0 ;;
+        -*[!A-Za-z]* | -*t?*) [[ $w =~ ^-[A-Za-z]*t(.+)$ ]] && targets_lead "${BASH_REMATCH[1]}" "$lead" && return 0 ;;
+        -*t) want=1 ;;
+        "$lead") [ "$kind" = rename ] && return 0 ;;
+      esac
     fi
-  done
+    case "$w" in *';') verb='' want='' ;; esac
+  done < <(words "${1#*[[:space:]]}")
   return 1
 }
 
@@ -127,7 +181,7 @@ while IFS= read -r seg; do
     s="${s#"${s%%[![:space:]]*}"}"
     case "$s" in
       '('* | '{'* | '!'* | \'* | '"'* | '`'*) s="${s:1}" ;;
-      then\ * | do\ * | else\ * | time\ * | exec\ * | sudo\ * | command\ * | nohup\ * | nice\ * | setsid\ *) s="${s#* }" ;;
+      if\ * | elif\ * | while\ * | until\ * | then\ * | do\ * | else\ * | time\ * | exec\ * | sudo\ * | command\ * | nohup\ * | nice\ * | setsid\ *) s="${s#* }" ;;
       timeout\ *)
         s="${s#timeout }"
         while [[ $s =~ ^[[:space:]]*(-[^[:space:]]+)[[:space:]]+ ]]; do s="${s:${#BASH_REMATCH[0]}}"; done
@@ -163,7 +217,10 @@ while IFS= read -r seg; do
   case "$word" in
     pkill) deny 'pkill kills by name.' ;;
     killall) deny 'killall kills by name.' ;;
-    xargs) [[ $s =~ [[:space:]]kill([[:space:]]|$) ]] && deny 'xargs kill kills a computed pid list.' ;;
+    xargs)
+      [[ $s =~ [[:space:]]kill([[:space:]]|$) ]] && deny 'xargs kill kills a computed pid list.'
+      [[ $s =~ [[:space:]]tmux[[:space:]] ]] && check "tmux ${s#*[[:space:]]tmux[[:space:]]}"
+      ;;
     kill)
       # `-1` as a target (not the first argument, where it names a signal) is every process.
       read -ra args <<< "${s#kill}"
@@ -177,7 +234,7 @@ while IFS= read -r seg; do
     tmux)
       has_socket_flag "$s" && continue
       [[ $s =~ $reparent_re ]] && refuse 'Setting @tarfa_parent, @tarfa_codex_thread or @tarfa_box by hand changes which workspace the agent treats as an orchestrator, a Codex thread or the owner of a box, so messages would carry authority nobody granted and a close would fetch or remove a box it does not own.'
-      [[ $s =~ $lead_verb_re ]] && reaches_lead "$s" && refuse "This would type into or rearrange the lead's session, and what is typed there passes for the user's own words."
+      reaches_lead "$s" && refuse "This would type into or rearrange the lead's session, and what is typed there passes for the user's own words."
       [[ $s =~ $kill_server_re ]] && deny 'tmux kill-server without -S/-L ends the shared tmux server every workspace runs in.'
       [[ $s =~ $kill_others_re ]] && deny 'tmux kill-session -a kills every other workspace; kill one by its exact name with -t '\''=<name>'\''.'
       ;;
