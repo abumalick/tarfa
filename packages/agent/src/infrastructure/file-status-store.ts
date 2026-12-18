@@ -10,6 +10,7 @@ interface Entry {
   changedAt?: number;
   // Manual pin flag, orthogonal to status. Absent/false means not urgent.
   urgent?: boolean;
+  lead?: true;
   claudeSessionId?: string;
   // Last main-loop tool call was SendMessage. Absent means false.
   messagedLast?: true;
@@ -71,6 +72,28 @@ export class FileStatusStore implements StatusStorePort {
       listener(workspaceId, status);
     }
     this.persist();
+  }
+
+  getLead(workspaceId: string): boolean {
+    return this.statuses.get(workspaceId)?.lead === true;
+  }
+
+  setLead(workspaceId: string, lead: boolean): void {
+    if (this.getLead(workspaceId) === lead) {
+      return;
+    }
+    const changed = lead ? [...this.statuses.keys()].filter((id) => id !== workspaceId && this.getLead(id)) : [];
+    changed.push(workspaceId);
+    for (const id of changed) {
+      const { lead: _drop, ...current } = this.statuses.get(id) ?? { status: DEFAULT_WORKSPACE_STATUS };
+      this.statuses.set(id, lead && id === workspaceId ? { ...current, lead: true } : current);
+    }
+    this.persist();
+    for (const id of changed) {
+      for (const listener of this.listeners) {
+        listener(id, this.statuses.get(id)!.status);
+      }
+    }
   }
 
   getClaudeSessionId(workspaceId: string): string | undefined {
@@ -205,10 +228,11 @@ function parseEntry(value: unknown): Entry | undefined {
     return { status: bare };
   }
   if (typeof value === 'object' && value !== null) {
-    const { status, changedAt, urgent, claudeSessionId, messagedLast, stage, stagedLast, turnEndedAt } = value as {
+    const { status, changedAt, urgent, lead, claudeSessionId, messagedLast, stage, stagedLast, turnEndedAt } = value as {
       status?: unknown;
       changedAt?: unknown;
       urgent?: unknown;
+      lead?: unknown;
       claudeSessionId?: unknown;
       messagedLast?: unknown;
       stage?: unknown;
@@ -225,6 +249,7 @@ function parseEntry(value: unknown): Entry | undefined {
         status: migrated,
         changedAt: typeof changedAt === 'number' ? changedAt : undefined,
         urgent: typeof urgent === 'boolean' ? urgent : undefined,
+        ...(lead === true ? { lead: true as const } : {}),
         claudeSessionId: typeof claudeSessionId === 'string' ? claudeSessionId : undefined,
         ...(messagedLast === true ? { messagedLast: true as const } : {}),
         ...(parseStage(stage) ? { stage: parseStage(stage) } : {}),

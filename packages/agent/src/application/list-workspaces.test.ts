@@ -412,6 +412,12 @@ describe('listWorkspaces parent link', () => {
     expect(byId(result, 'perch-solo')).not.toHaveProperty('parentId');
   });
 
+  it('stamps the lead on a live and a parked row, and on nothing else', async () => {
+    const leads = (id: string) => listWorkspaces({ ...baseDeps, tmux, parked: parkedChild, status: { ...noStatus, getLead: (w: string) => w === id } });
+    expect((await leads('perch-solo')).filter((w) => w.lead).map((w) => w.id)).toEqual(['perch-solo']);
+    expect((await leads('perch-parked')).filter((w) => w.lead).map((w) => w.id)).toEqual(['perch-parked']);
+  });
+
   const allWorking = { ...noStatus, get: () => 'working' as const };
 
   it('marks a live child that messaged last as waiting on its parent', async () => {

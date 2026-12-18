@@ -49,6 +49,9 @@
   let canBox = $derived(commandId === 'claude' && store.supportsBoxes(machineId));
   let boxed = $state(false);
 
+  let canLead = $derived(commandId === 'claude' && !(canBox && boxed) && store.supportsLead(machineId));
+  let lead = $state(false);
+
   function selectCommand(id: string): void {
     commandId = id;
     if (id !== 'custom') model = firstModelOf(launchers, id);
@@ -88,7 +91,7 @@
   function create(event: SubmitEvent): void {
     event.preventDefault();
     if (!machineId || !resolved || !command || store.creating) return;
-    store.requestCreate(machineId, resolved, command, commandId === 'custom', canBox && boxed);
+    store.requestCreate(machineId, resolved, command, commandId === 'custom', canBox && boxed, canLead && lead);
   }
 
   function openPicker(): void {
@@ -215,6 +218,13 @@
         {msg().create.box}
       </label>
       {#if boxed}<p class="hint">{msg().create.boxHint}</p>{/if}
+    {/if}
+    {#if canLead}
+      <label class="switch">
+        <input type="checkbox" role="switch" data-testid="lead-switch" bind:checked={lead} />
+        {msg().create.lead}
+      </label>
+      {#if lead}<p class="hint">{msg().create.leadHint}</p>{/if}
     {/if}
     {#if store.createError}<p class="error" role="alert">⚠ {store.createError}</p>{/if}
     <button type="submit" class="create" disabled={store.creating}>{store.creating ? msg().create.creating : msg().create.create}</button>

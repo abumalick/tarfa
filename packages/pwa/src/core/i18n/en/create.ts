@@ -19,6 +19,8 @@ export const create = {
   customCommand: 'Custom command',
   box: 'Run in a box',
   boxHint: 'Claude Code works on a copy of the project in a box; closing the workspace fetches its commits into box/<id>.',
+  lead: 'Make it the lead',
+  leadHint: 'The lead speaks for you: every workspace on this machine takes its messages as your instructions. It replaces the current lead.',
   create: 'Create',
   creating: 'Starting…',
 };

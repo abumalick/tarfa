@@ -276,6 +276,9 @@
         {#if ws.agentAddress}
           <span class="agent-address" data-testid="agent-address" title={msg().home.agentAddress}>{ws.agentAddress}</span>
         {/if}
+        {#if ws.lead}
+          <span class="lead" data-testid="lead" title={msg().home.leadTitle}>{msg().home.lead}</span>
+        {/if}
         {#if ws.box}
           <span class="boxed" data-testid="boxed" title={msg().home.boxedTitle}>{msg().home.boxed}</span>
         {/if}
@@ -782,6 +785,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .lead,
   .boxed {
     flex: 0 0 auto;
     font-size: 0.7rem;

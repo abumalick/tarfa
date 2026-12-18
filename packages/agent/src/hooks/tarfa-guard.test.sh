@@ -91,6 +91,16 @@ expect deny 'tmux set-window-opt -q -t a "@tarfa_parent" b'
 expect deny 'printf x | nc -U ~/.perch/inbox/perch-a.sock'
 expect deny 'tmux set-option -t perch-x @perch_parent perch-y'
 expect deny 'tmux set -t perch-x @perch_codex_thread abc'
+expect deny 'jq . x.json > ~/.tarfa/status.json'
+expect deny 'echo {} | tee ~/.tarfa/status.json'
+expect deny 'mv /w/new.json "$HOME/.tarfa/status.json"'
+expect deny 'sed -i s/a/b/ ~/.tarfa/status.json'
+expect deny 'jq . x.json > ~/.tarfa/status.json 2>/dev/null'
+expect allow "sed -n '/a-bi/p' ~/.tarfa/status.json"
+expect allow 'cat ~/.tarfa/status.json 2>/dev/null'
+expect allow 'cat ~/.tarfa/status.json'
+expect allow 'cp ~/.tarfa/status.json /w/copy.json'
+expect allow 'jq . ~/.tarfa/status.json > /w/copy.json'
 
 echo " allows"
 expect allow 'kill 1234'

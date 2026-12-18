@@ -155,6 +155,31 @@ describe('FileStatusStore', () => {
     expect(store.getUrgent('perch-b')).toBe(false);
   });
 
+  it('holds one lead at most, across a reload, telling of both rows a switch changes', () => {
+    const store = new FileStatusStore(file);
+    store.set('perch-a', 'working');
+    store.setLead('perch-a', true);
+    const events: string[] = [];
+    store.onChange((id) => events.push(id));
+    store.setLead('perch-b', true);
+    expect(events.sort()).toEqual(['perch-a', 'perch-b']);
+    const reloaded = new FileStatusStore(file);
+    expect([reloaded.getLead('perch-a'), reloaded.getLead('perch-b')]).toEqual([false, true]);
+    expect(reloaded.get('perch-a')).toBe('working');
+  });
+
+  it('a status change keeps the lead; a forgotten or pruned id never hands it to a reused one', () => {
+    const store = new FileStatusStore(file);
+    store.setLead('perch-a', true);
+    store.set('perch-a', 'working');
+    expect(store.getLead('perch-a')).toBe(true);
+    store.forget('perch-a');
+    expect(store.getLead('perch-a')).toBe(false);
+    store.setLead('perch-b', true);
+    store.prune([]);
+    expect(new FileStatusStore(file).getLead('perch-b')).toBe(false);
+  });
+
   it('prune drops entries not in the live set and persists', () => {
     const store = new FileStatusStore(file);
     store.set('perch-a', 'review');

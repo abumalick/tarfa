@@ -147,4 +147,13 @@ describe('InMemoryStatusStore', () => {
     store.setTurnEnded('w1', false);
     expect(store.getTurnEndedAt('w1')).toBeUndefined();
   });
+
+  it('holds one lead at most', () => {
+    const store = new InMemoryStatusStore();
+    store.setLead('w1', true);
+    store.setLead('w2', true);
+    expect([store.getLead('w1'), store.getLead('w2')]).toEqual([false, true]);
+    store.setLead('w2', false);
+    expect(store.getLead('w2')).toBe(false);
+  });
 });

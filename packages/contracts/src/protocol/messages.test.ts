@@ -495,6 +495,18 @@ describe('workspaceSchema', () => {
     expect(workspaceSchema.parse(sampleWorkspace).urgent).toBeUndefined();
   });
 
+  it('keeps lead on the wire, and drops a malformed one without losing the workspace', () => {
+    expect(workspaceSchema.parse({ ...sampleWorkspace, lead: true }).lead).toBe(true);
+    expect(workspaceSchema.parse({ ...sampleWorkspace, lead: 'yes' }).lead).toBeUndefined();
+  });
+
+  it('parses setLead and a create that asks for the lead', () => {
+    const setLead = { type: 'setLead', workspaceId: 'foo-1', lead: false };
+    expect(parseClientMessage(setLead)).toEqual(setLead);
+    const create = { type: 'create', projectPath: '/w', command: 'claude', lead: true };
+    expect(parseClientMessage(create)).toEqual(create);
+  });
+
   it('parses a workspace with urgent set', () => {
     const urgent = { ...sampleWorkspace, urgent: true };
     expect(workspaceSchema.parse(urgent)).toEqual(urgent);

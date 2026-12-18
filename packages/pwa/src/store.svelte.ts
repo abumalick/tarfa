@@ -1128,6 +1128,20 @@ export class TarfaStore {
     return (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.boxes);
   }
 
+  supportsLead(machineId: string): boolean {
+    return (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.lead);
+  }
+
+  // Only Claude Code can lead (the skill and the call are its own), never a boxed one; a workspace that already leads can always stop.
+  get canLead(): boolean {
+    const { active } = this;
+    return !!active && this.supportsLead(active.machineId) && (!!active.lead || (!active.box && runsClaude(active.command)));
+  }
+
+  setWorkspaceLead(lead: boolean): void {
+    if (this.active) this.send(this.active.machineId, { type: 'setLead', workspaceId: this.active.id, lead });
+  }
+
   setWorkspaceUrgent(urgent: boolean): void {
     if (this.active) {
       this.send(this.active.machineId, {
@@ -1849,7 +1863,7 @@ export class TarfaStore {
     this.deps.applyUpdate?.();
   }
 
-  requestCreate(machineId: string, projectPath: string, command: string, remember = false, box = false): void {
+  requestCreate(machineId: string, projectPath: string, command: string, remember = false, box = false, lead = false): void {
     // Open the keyboard while the create tap's gesture is still live (see keyboardAnchor).
     this.keyboardAnchor?.();
     this.createError = null;
@@ -1860,7 +1874,7 @@ export class TarfaStore {
     this.deps.settings.setLastMachine(machineId);
     this.lastCommand = command;
     this.deps.settings.setLastCommand(command);
-    this.send(machineId, { type: 'create', projectPath, command, ...(remember ? { remember } : {}), ...(box ? { box } : {}) });
+    this.send(machineId, { type: 'create', projectPath, command, ...(remember ? { remember } : {}), ...(box ? { box } : {}), ...(lead ? { lead } : {}) });
     // Stay on the create form until the agent confirms the workspace (then we jump into it)
     // or reports an error (surfaced inline). This keeps the form's draft so the user can fix
     // a bad path without retyping.

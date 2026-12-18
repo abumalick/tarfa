@@ -37,6 +37,7 @@ export interface SendMessageDeps {
   machineId: string;
   sessionPrefix: string;
   now: () => number;
+  isLead: (workspaceId: string) => boolean;
   // The id in each message's from line; random outside tests.
   messageId?: () => string;
   onSent: (senderId: string) => void;
@@ -61,14 +62,24 @@ export async function sendMessage(
     () => resolveCaller(deps, req),
     (sender) => (req.to === sender.name ? 'cannot message yourself' : null),
     (to) => `${to} is parked; run tarfa unpark ${to} first`,
+    undefined,
+    (sender) => speaksAsLead(deps, sender.name, req),
   );
+}
+
+// Only the lead's own pane speaks for the user: a window another workspace opened in its session, or
+// a session renamed to a parked lead's id, sends as anyone would.
+async function speaksAsLead(deps: SendMessageDeps, id: string, req: { pane: string; codexThread?: string }): Promise<boolean> {
+  if (!deps.isLead(id) || req.codexThread !== undefined || (await deps.parked.get(id))) return false;
+  const first = await deps.tmux.panePid?.(id);
+  return first != null && first === (await deps.tmux.pidOfPane?.(req.pane));
 }
 
 // A boxed workspace's send. The sender is the session whose box channel carried the line, never
 // one the line names; it may message its parent only, with no authority over it. The body comes
 // from the box, so no control or layout character of it reaches the parent's terminal.
 export async function sendFromBox(
-  deps: Omit<SendMessageDeps, 'ancestry'>,
+  deps: Omit<SendMessageDeps, 'ancestry' | 'isLead'>,
   req: { session: string; box: string; to: string; body: string },
 ): Promise<SendResult> {
   return dispatch(
@@ -88,12 +99,13 @@ export async function sendFromBox(
 const cliOfSession = (s: TmuxSessionInfo): AgentCli | null => (s.box ? 'claude' : cliOfCommand(s.command));
 
 async function dispatch(
-  deps: Omit<SendMessageDeps, 'ancestry'>,
+  deps: Omit<SendMessageDeps, 'ancestry' | 'isLead'>,
   req: { to: string; body: string },
   resolveSender: () => Promise<TmuxSessionInfo | null>,
   refusalFor: (sender: TmuxSessionInfo) => SendRefusal | null,
   parkedRefusal: (to: string) => SendRefusal,
   fixedRelation?: Relation,
+  leads: (sender: TmuxSessionInfo) => Promise<boolean> = async () => false,
 ): Promise<SendResult> {
   const bytes = Buffer.byteLength(req.body, 'utf8');
   let from = '';
@@ -139,7 +151,10 @@ async function dispatch(
 
   relation =
     fixedRelation ??
-    relationOf({ id: sender.name, parentId: sender.parent }, { id: recipient.name, parentId: recipient.parent });
+    relationOf(
+      { id: sender.name, parentId: sender.parent, lead: await leads(sender) },
+      { id: recipient.name, parentId: recipient.parent, box: recipient.box },
+    );
   cli = cliOfSession(recipient);
   if (!cli) return refuse(`${req.to} runs no claude, codex or pi`);
   if (isNoDaemonCodex(recipient.command)) return refuse(`${req.to} was started with --no-daemon`);

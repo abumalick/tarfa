@@ -21,6 +21,8 @@
     stages,
     stage,
     urgent,
+    lead,
+    canLead,
     github,
     browserSessions,
     browserWorkspaceId,
@@ -35,6 +37,7 @@
     onSetStatus,
     onSetStage,
     onSetUrgent,
+    onSetLead,
     onNext,
     onClose,
   }: {
@@ -53,6 +56,8 @@
     stages?: readonly ProjectStage[];
     stage?: WorkspaceStage;
     urgent: boolean;
+    lead: boolean;
+    canLead: boolean;
     github?: { owner: string; repo: string; ownerType?: 'user' | 'org' };
     browserSessions: string[];
     browserWorkspaceId: string;
@@ -67,6 +72,7 @@
     onSetStatus: (s: WorkspaceStatus | 'waiting') => void;
     onSetStage: (name: string) => void;
     onSetUrgent: (urgent: boolean) => void;
+    onSetLead: (lead: boolean) => void;
     onNext: () => void;
     onClose: () => void;
   } = $props();
@@ -112,6 +118,13 @@
       <span class="icon star" aria-hidden="true">{urgent ? '★' : '☆'}</span>
       {urgent ? msg().app.workspaceMenu.urgentOn : msg().app.workspaceMenu.markUrgent}
     </button>
+
+    {#if canLead}
+      <button type="button" class="row lead" class:on={lead} aria-pressed={lead} onpointerdown={keepFocus} onclick={() => onSetLead(!lead)}>
+        <span class="icon" aria-hidden="true">🧭</span>
+        {lead ? msg().app.workspaceMenu.leadOn : msg().app.workspaceMenu.makeLead}
+      </button>
+    {/if}
 
     <div class="row font">
       <span class="icon" aria-hidden="true">🔠</span>
@@ -227,6 +240,7 @@
   .row.danger { color: var(--danger); }
   /* The urgent toggle: a muted outline star that lights up (filled + attention color)
      when the workspace is pinned. */
+  .row.lead.on { color: var(--accent); border-color: var(--accent); }
   .row.urgent.on { color: var(--attention); border-color: var(--attention); }
   .row.urgent .star { color: var(--text-dim); }
   .row.urgent.on .star { color: var(--attention); }

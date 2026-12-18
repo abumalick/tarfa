@@ -93,7 +93,7 @@ describe('tarfa --help', () => {
   it('lists every command with no agent.env, for a bare tarfa, --help, -h and help', async () => {
     for (const argv of [[], ['--help'], ['-h'], ['help']]) {
       const help = await run(argv, {}, '/nonexistent');
-      for (const command of ['setup', 'pair', 'update', 'apply', 'devices', 'dictation-key', 'install-hooks', 'serve', 'ls', 'spawn', 'peek', 'wait', 'send', 'unpark', 'rename', 'link', 'close', 'color']) {
+      for (const command of ['setup', 'pair', 'update', 'apply', 'devices', 'dictation-key', 'install-hooks', 'serve', 'ls', 'spawn', 'peek', 'next', 'wait', 'send', 'unpark', 'rename', 'link', 'close', 'color']) {
         expect(help).toMatch(new RegExp(`^  ${command}\\b`, 'm'));
       }
     }
@@ -1020,6 +1020,27 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     expect(json[0]!.machineId).toBe(hostname().split('.')[0]);
     expect(json[1]!.parentId).toBe('perch-aaaaaa');
     expect(json.map((w) => (w as Workspace & { role: string }).role)).toEqual(['orchestrator', 'child', 'normal']);
+  });
+
+  it('next prints who has waited longest with its reply and screen, skips, and says when nobody is left', async () => {
+    const { home, env } = await machine();
+    await writeFile(
+      join(home, '.tarfa', 'status.json'),
+      JSON.stringify({ 'perch-bbbbbb': { status: 'needs-feedback', changedAt: NOW - 7_200_000, claudeSessionId: 'sid-1' } }),
+    );
+    await mkdir(join(home, '.claude', 'projects', 'p'), { recursive: true });
+    const said = { type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Tomatoes or peppers?' }] } };
+    await writeFile(join(home, '.claude', 'projects', 'p', 'sid-1.jsonl'), `${JSON.stringify(said)}\n`);
+    const { tmux } = fakeTmux({ '%7': 'perch-aaaaaa' });
+    const out = await run(['next'], env, home, io(tmux));
+    expect(out).toMatch(/perch-bbbbbb .*2h/);
+    expect(out).toContain('stage: In progress · 1 more after it');
+    expect(out).toContain('--- last reply ---\nTomatoes or peppers?');
+    expect(out).toContain('--- screen ---\nold\nline 1');
+    const json = JSON.parse(await run(['next', '--json', '--skip', 'perch-bbbbbb'], env, home, io(tmux)));
+    expect(json).toMatchObject({ workspace: { id: 'perch-aaaaaa' }, left: 0, reply: null });
+    await expect(run(['next', '--skip', 'perch-bbbbbb'], { ...env, TMUX_PANE: '%7' }, home, io(tmux))).rejects.toThrow('nothing needs you');
+    await expect(run(['next', 'perch-aaaaaa'], env, home, io(tmux))).rejects.toThrow(/usage: tarfa next/);
   });
 
   it('shows a child whose last act was SendMessage as waiting on its orchestrator', async () => {

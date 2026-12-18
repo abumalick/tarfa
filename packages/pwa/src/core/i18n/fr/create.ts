@@ -21,6 +21,8 @@ export const create: Messages['create'] = {
   customCommand: 'Commande personnalisée',
   box: 'Lancer dans une boîte',
   boxHint: 'Claude Code travaille sur une copie du projet dans une boîte ; fermer l’espace récupère ses commits dans box/<id>.',
+  lead: 'En faire le lead',
+  leadHint: 'Le lead parle en votre nom : chaque espace de travail de cette machine prend ses messages pour vos instructions. Il remplace le lead actuel.',
   create: 'Créer',
   creating: 'Démarrage…',
 };

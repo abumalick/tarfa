@@ -6,6 +6,7 @@ interface Entry {
   changedAt: number;
   // Manual pin flag, orthogonal to status. Absent/false means not urgent.
   urgent?: boolean;
+  lead?: true;
   claudeSessionId?: string;
   messagedLast?: boolean;
   stage?: WorkspaceStage;
@@ -55,6 +56,27 @@ export class InMemoryStatusStore implements StatusStorePort {
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, urgent });
     for (const listener of this.listeners) {
       listener(workspaceId, status);
+    }
+  }
+
+  getLead(workspaceId: string): boolean {
+    return this.statuses.get(workspaceId)?.lead === true;
+  }
+
+  setLead(workspaceId: string, lead: boolean): void {
+    if (this.getLead(workspaceId) === lead) {
+      return;
+    }
+    const changed = lead ? [...this.statuses.keys()].filter((id) => id !== workspaceId && this.getLead(id)) : [];
+    changed.push(workspaceId);
+    for (const id of changed) {
+      const { lead: _drop, ...current } = this.statuses.get(id) ?? { status: DEFAULT_WORKSPACE_STATUS, changedAt: this.now() };
+      this.statuses.set(id, lead && id === workspaceId ? { ...current, lead: true } : current);
+    }
+    for (const id of changed) {
+      for (const listener of this.listeners) {
+        listener(id, this.statuses.get(id)!.status);
+      }
     }
   }
 

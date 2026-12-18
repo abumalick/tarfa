@@ -59,7 +59,7 @@ export interface NoiseClientConnectionOptions {
   features?: readonly string[];
 }
 
-export const FEATURES = [AGENT_FEATURES.lastReply, AGENT_FEATURES.dictationKeys, AGENT_FEATURES.setDictationKey, AGENT_FEATURES.voiceCancel, AGENT_FEATURES.openUrl, AGENT_FEATURES.setWaiting];
+export const FEATURES = [AGENT_FEATURES.lastReply, AGENT_FEATURES.dictationKeys, AGENT_FEATURES.setDictationKey, AGENT_FEATURES.voiceCancel, AGENT_FEATURES.openUrl, AGENT_FEATURES.setWaiting, AGENT_FEATURES.lead];
 
 type State =
   | { kind: 'handshake' }

@@ -11,7 +11,7 @@ import type { PtyPort } from '../ports/pty-port';
 import { type AgentMessage, type ClientLogBatch, type Workspace } from '@tarfa/contracts';
 import type { BrowserStreamSocket } from '../ports/browser-stream-port';
 import { MEDIA_CHUNK_BYTES, MEDIA_WINDOW } from '../application/media-sender';
-import type { TmuxPort } from '../ports/tmux-port';
+import type { TmuxPort, TmuxSessionInfo } from '../ports/tmux-port';
 import type { RecentStorePort } from '../ports/recent-store-port';
 import type { ProjectListerPort } from '../ports/project-lister-port';
 import type { FileReaderPort } from '../ports/file-reader-port';
@@ -173,6 +173,8 @@ function baseDeps() {
       getChangedAt: () => undefined,
       set: () => undefined,
       getUrgent: () => false,
+      getLead: () => false,
+      setLead: () => undefined,
       setUrgent: () => undefined,
       getClaudeSessionId: () => undefined,
       setClaudeSessionId: () => undefined,
@@ -431,6 +433,8 @@ describe('ConnectionHandler control routing', () => {
         calls.push([id, s]);
       },
       getUrgent: () => false,
+      getLead: () => false,
+      setLead: () => undefined,
       setUrgent: () => undefined,
       getClaudeSessionId: () => undefined,
       setClaudeSessionId: () => undefined,
@@ -460,6 +464,8 @@ describe('ConnectionHandler control routing', () => {
       getChangedAt: () => undefined,
       set: () => undefined,
       getUrgent: () => false,
+      getLead: () => false,
+      setLead: () => undefined,
       setUrgent: (id: string, urgent: boolean) => {
         calls.push([id, urgent]);
       },
@@ -577,6 +583,50 @@ describe('ConnectionHandler control routing', () => {
     f.emit({ type: 'forgetLauncher', command: 'pi' });
     await new Promise((r) => setTimeout(r, 0));
     expect(f.sent).toContainEqual({ type: 'launchers', detected: ['claude'], custom: [] });
+  });
+
+  describe('the lead', () => {
+    function open(sessions: Array<Partial<TmuxSessionInfo> & { name: string }> = []) {
+      const deps = baseDeps();
+      const status = new InMemoryStatusStore();
+      const tmux = { ...deps.tmux, listSessions: async () => sessions.map((s) => ({ startPath: '/w', command: 'claude', createdAt: 0, title: '', ...s })) };
+      new ConnectionHandler(f.conn, { ...deps, tmux, status });
+      f.emit({ type: 'auth', token: '' });
+      return status;
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    it('moves to the workspace the phone names, and is given up on request', async () => {
+      const status = open([{ name: 'foo-1' }, { name: 'foo-2' }]);
+      f.emit({ type: 'setLead', workspaceId: 'foo-1', lead: true });
+      await settle();
+      f.emit({ type: 'setLead', workspaceId: 'foo-2', lead: true });
+      await settle();
+      expect([status.getLead('foo-1'), status.getLead('foo-2')]).toEqual([false, true]);
+      f.emit({ type: 'setLead', workspaceId: 'foo-2', lead: false });
+      await settle();
+      expect(status.getLead('foo-2')).toBe(false);
+    });
+
+    it('is refused to a shell, a box and an id that names nothing, leaving the current lead', async () => {
+      const status = open([{ name: 'foo-1' }, { name: 'sh-1', command: 'bash' }, { name: 'box-1', box: 'box-1' }]);
+      status.setLead('foo-1', true);
+      for (const workspaceId of ['sh-1', 'box-1', 'gone-1']) f.emit({ type: 'setLead', workspaceId, lead: true });
+      await settle();
+      expect(['foo-1', 'sh-1', 'box-1', 'gone-1'].filter((id) => status.getLead(id))).toEqual(['foo-1']);
+    });
+
+    it('goes to a workspace created with the box ticked, unless it runs a shell', async () => {
+      const status = open();
+      f.emit({ type: 'create', projectPath: '/p', command: 'bash', lead: true });
+      await settle();
+      expect(status.ids()).toEqual([]);
+      f.emit({ type: 'create', projectPath: '/p', command: "claude --model 'opus'", lead: true });
+      await settle();
+      const sent = f.sent.filter((m) => m.type === 'workspaceUpdated').at(-1);
+      expect(sent).toMatchObject({ workspace: { lead: true } });
+      expect(status.getLead((sent as { workspace: { id: string } }).workspace.id)).toBe(true);
+    });
   });
 
   describe('remembering a created command', () => {

@@ -51,6 +51,9 @@ inbox_re='(cc-socks/|\.(tarfa|perch)/inbox/|app-server-control/)'
 # answers `#{@tarfa_parent}` as well as a session option does.
 reparent_re='[[:space:]](set|setw|set-o[a-z]*|set-w[a-z-]*)[[:space:]].*@(tarfa|perch)_(parent|codex_thread|box)([^[:alnum:]_]|$)'
 
+# The agent's status.json names the lead, whose messages carry the user's authority.
+status_write_re='(>[[:space:]]*["'"'"']?|^(tee|mv|cp|dd|install|ln|truncate)[[:space:]].*|^sed[[:space:]]+([^[:space:]]+[[:space:]]+)*(-[a-zA-Z]*i|--in-place)[^[:space:]]*[[:space:]].*)[^[:space:]]*\.(tarfa|perch)/status\.json["'"'"']?[[:space:]]*([0-9&]*>.*)?$'
+
 # A pid list computed from a name is a kill by name.
 pgrep_kill_re='(^|[^[:alnum:]_-])kill[[:space:]][^;&|]*(\$\(|`)[[:space:]]*(pgrep|pidof)([[:space:]]|$)'
 [[ $cmd =~ $pgrep_kill_re ]] && deny 'kill $(pgrep …) kills by name.'
@@ -118,6 +121,7 @@ while IFS= read -r seg; do
     esac
   done
 
+  [[ $s =~ $status_write_re ]] && refuse "Writing the agent's status.json by hand could make a workspace the lead, which only the user does, from the app."
   word=${s%%[[:space:]]*}
   word=${word##*/}
   word=${word%%[\"\']*}

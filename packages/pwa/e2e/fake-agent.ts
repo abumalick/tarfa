@@ -150,6 +150,7 @@ type FakeWorkspace = {
   agentAddress?: string;
   box?: string;
   urgent?: boolean;
+  lead?: true;
   github?: { owner: string; repo: string; ownerType?: 'user' | 'org' };
   parentId?: string;
   waitingOn?: 'parent';
@@ -381,6 +382,17 @@ export async function startFakeAgent(
             }
             break;
           }
+          case 'setLead': {
+            // One lead per machine: taking the role broadcasts the one that lost it too.
+            for (const ws of workspaces) {
+              const lead = msg.lead === true && ws.id === String(msg.workspaceId);
+              if (!!ws.lead === lead || (msg.lead !== true && ws.id !== String(msg.workspaceId))) continue;
+              if (lead) ws.lead = true;
+              else delete ws.lead;
+              broadcast(ws);
+            }
+            break;
+          }
           case 'setUrgent': {
             // Faithful to the real agent: the pin is orthogonal to status and broadcast to
             // every device via workspaceUpdated.
@@ -439,6 +451,7 @@ export async function startFakeAgent(
               projectPath,
               command: boxed ? 'box' : command,
               ...(boxed ? { box: id } : {}),
+              ...(msg.lead === true ? { lead: true as const } : {}),
               createdAt: 100 + created.length,
               lastActivityAt: 100 + created.length,
               status: 'needs-feedback',

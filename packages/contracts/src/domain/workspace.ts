@@ -23,6 +23,9 @@ export interface Workspace {
   // status changes until the user clears it. Additive/optional so a version-skewed rollout
   // degrades gracefully — an old agent omits it and it reads as not-urgent.
   urgent?: boolean;
+  // The one workspace per machine the user speaks through: what it sends carries their authority
+  // (docs/MESSAGING.md). Set from a paired phone only.
+  lead?: true;
   // The name Claude Code's session registry gives the session running in this workspace —
   // the address other sessions message it by. Absent when the workspace runs something else
   // (zsh, Codex), when it is parked, or when the agent cannot read the registry. Additive/

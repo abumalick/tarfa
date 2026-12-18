@@ -27,6 +27,7 @@ export const workspaceSchema = z.object({
   // Manual "pin to top of its status group" flag. `.optional()` keeps a version-skewed
   // rollout safe: an old agent omits it and the PWA reads it as not-urgent.
   urgent: z.boolean().optional(),
+  lead: z.literal(true).optional().catch(undefined),
   // The name Claude Code's session registry gives the session running in this workspace.
   // `.optional()` keeps a version-skewed rollout safe: an old agent omits it and the PWA
   // simply shows no badge. It must be declared here or zod strips it off the wire.
@@ -152,8 +153,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // `remember` is set only when the command came from the Custom field: the agent then adds it
   // to the machine's launcher list. Additive, so an older agent just ignores it.
   // `box`: run Claude Code in a box of the machine's box VM; sent only to an agent whose
-  // authResult names `boxes`.
-  z.object({ type: z.literal('create'), projectPath: z.string(), command: z.string(), remember: z.boolean().optional(), box: z.boolean().optional() }),
+  // authResult names `boxes`. `lead`: make it the machine's lead (see setLead), under the same feature.
+  z.object({ type: z.literal('create'), projectPath: z.string(), command: z.string(), remember: z.boolean().optional(), box: z.boolean().optional(), lead: z.boolean().optional() }),
   z.object({ type: z.literal('close'), workspaceId: z.string() }),
   // `waiting` with `working` is the "Waiting" pick: the turn reads as over, as after one held on
   // background work. Sent only to an agent whose authResult names `setWaiting`.
@@ -169,6 +170,9 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // Manually pin/unpin a workspace to the top of its status group. Orthogonal to setStatus;
   // the agent's onChange broadcasts the refreshed workspace to every device.
   z.object({ type: z.literal('setUrgent'), workspaceId: z.string(), urgent: z.boolean() }),
+  // Make a workspace the machine's lead (or stop it being one), which takes the role from the one
+  // that had it. Sent only to an agent whose authResult lists AGENT_FEATURES.lead.
+  z.object({ type: z.literal('setLead'), workspaceId: z.string(), lead: z.boolean() }),
   // Start an agent-browser session named after the workspace. Old agents answer with their
   // generic unknown-message error; the PWA only offers this once the agent has proven
   // support by sending `browserSessions`.
@@ -205,6 +209,7 @@ export const AGENT_FEATURES = {
   boxes: 'boxes',
   setWaiting: 'setWaiting',
   voiceCall: 'voiceCall',
+  lead: 'lead',
 } as const;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [

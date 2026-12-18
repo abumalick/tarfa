@@ -3165,6 +3165,15 @@ describe('WsServer POST /message', () => {
     expect(list.workspaces.find((w) => w.id === 'perch-child-1')).toMatchObject({ waitingOn: 'parent' });
   });
 
+  it('heads a message from the workspace the store names as lead with that role', async () => {
+    const { status, delivered, logged, post } = await messagingServer(true);
+    expect(await (await post('/message', { ...send, to: 'perch-cx-1' })).json()).toEqual({ result: 'delivered' });
+    status.setLead('perch-child-1', true);
+    expect(await (await post('/message', { ...send, to: 'perch-cx-1' })).json()).toEqual({ result: 'delivered' });
+    expect(delivered.map((d) => d.text.split('\n')[0])).toEqual(['[Tarfa message — from a PEER]', '[Tarfa message — from your LEAD]']);
+    expect(logged.map((e) => e.relation)).toEqual(['peer', 'lead']);
+  });
+
   // Ids are reused: a send's pending mark must not reach the next workspace that takes the id.
   it('drops the send-during-tool mark with the rest of a gone workspace', async () => {
     const { post } = await messagingServer(true);

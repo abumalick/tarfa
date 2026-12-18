@@ -695,6 +695,7 @@ export class WsServer {
       machineId: this.deps.config.machineId,
       sessionPrefix: this.deps.config.sessionPrefix,
       now: () => this.deps.clock.now(),
+      isLead: (id) => this.deps.status.getLead(id),
       onSent: (senderId) => {
         markSent({ sentDuringTool: this.sentDuringTool, messagedLast: this.messagedLast }, senderId);
         void this.broadcastWorkspace(senderId).catch(() => undefined);

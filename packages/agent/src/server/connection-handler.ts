@@ -127,6 +127,10 @@ type PendingVoice = { id: string; workspaceId: string; session: VoiceSession | n
 // `ended` stops a call still in its checks, before it has a session to end: null on purpose, or why.
 type PendingCall = { id: string; session: CallSession | null; ended?: string | null };
 
+// Only Claude Code can lead (the skill and the voice call are its own), and a box's sends go to its
+// parent alone.
+const canLead = (w: { command: string; box?: string }): boolean => !w.box && runsClaude(w.command);
+
 export class ConnectionHandler {
   private authed = false;
   // The dictation this phone is streaming; chunks that arrive before its checks pass wait in `queue`.
@@ -358,7 +362,8 @@ export class ConnectionHandler {
           this.conn.send({ type: 'error', code: err.code, message: err.message });
           return;
         }
-        this.conn.send({ type: 'workspaceUpdated', workspace });
+        if (message.lead && canLead(workspace)) status.setLead(workspace.id, true);
+        this.conn.send({ type: 'workspaceUpdated', workspace: { ...workspace, ...(status.getLead(workspace.id) ? { lead: true as const } : {}) } });
         const remembered = message.remember ? normalizeCommand(message.command) : null;
         if (remembered) await this.deps.launchers.remember(remembered).catch(() => undefined);
         return;
@@ -433,6 +438,10 @@ export class ConnectionHandler {
         // Same broadcast path as setStatus: onChange fans the refreshed workspace out to
         // every device. Orthogonal to status — the pin persists across status changes.
         status.setUrgent(message.workspaceId, message.urgent);
+        return;
+      }
+      case 'setLead': {
+        await this.setLead(message.workspaceId, message.lead);
         return;
       }
       case 'attach': {
@@ -681,6 +690,16 @@ export class ConnectionHandler {
     const stage = findStage(await stageConfig.stagesFor(projectPath), name);
     if (!stage) return;
     status.setStage(workspaceId, { name: stage.name, kind: stage.kind });
+  }
+
+  private async setLead(workspaceId: string, lead: boolean): Promise<void> {
+    const { tmux, config, parked, status } = this.deps;
+    if (lead) {
+      const live = (await tmux.listSessions(config.sessionPrefix)).find((s) => s.name === workspaceId);
+      const target = live ?? (await parked.get(workspaceId));
+      if (!target || !canLead(target)) return;
+    }
+    status.setLead(workspaceId, lead);
   }
 
   private async allowedRoots(): Promise<string[]> {

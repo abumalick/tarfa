@@ -257,6 +257,12 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   hold is the agent's, so it shows either way; a turn that ends on a waiting stage is not
   held, it needs you like any other. The `tarfa-stages` skill
   sets a project up.
+  **`tarfa next [--skip <id>]... [--all] [--json]` prints the workspace that has needed the user
+  longest** (pinned ones first): its row, Claude's last reply from the transcript, and the end of its
+  screen, where a question or permission prompt is. It takes the rows on the default stage ("In
+  progress"; an unstaged one counts), `--all` takes every stage, and it never names the caller. A flat
+  list: the app's lifting of children under their orchestrator and its project grouping are left out.
+  Exit 1 with `nothing needs you`. Made for the lead (`docs/MESSAGING.md`, the `tarfa-lead` skill).
   **`tarfa wait <id>... [--timeout <s, at least 10>]` blocks until one stops working** and prints `<id> <state>`
   per stopped workspace, polling the same read-only stores as `ls` every 2 s, hidden folders
   included (a hidden child is not gone). Exit 0 a stop, 124 the timeout, 2 usage, 1 otherwise.

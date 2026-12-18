@@ -338,7 +338,7 @@ Codex statuses only work for a Codex started with `--no-daemon`, which the creat
 default Codex runs its hooks in a shared background daemon, outside the workspace's pane, and
 the hook cannot tell which workspace they belong to, so it reports nothing for them.
 
-Same idea, same per-machine cadence: link the `tarfa-spawn`, `tarfa-orchestrate` and `tarfa-stages` skills
+Same idea, same per-machine cadence: link the `tarfa-spawn`, `tarfa-orchestrate`, `tarfa-stages` and `tarfa-lead` skills
 into the global skills directory so a workspace on any project can launch and follow further
 workspaces and record their task's stage. They live in the repo, not in the package: link them from a clone, so `git pull`
 updates them. They use the `tarfa` CLI (next section).
@@ -346,6 +346,7 @@ updates them. They use the `tarfa` CLI (next section).
 ln -sfn "$(pwd)/.claude/skills/tarfa-spawn" ~/.claude/skills/tarfa-spawn
 ln -sfn "$(pwd)/.claude/skills/tarfa-orchestrate" ~/.claude/skills/tarfa-orchestrate
 ln -sfn "$(pwd)/.claude/skills/tarfa-stages" ~/.claude/skills/tarfa-stages
+ln -sfn "$(pwd)/.claude/skills/tarfa-lead" ~/.claude/skills/tarfa-lead
 ```
 
 ### Tarfa CLI (each machine)
@@ -373,6 +374,8 @@ use them:
   means "this project", worktrees included). Filters combine.
 - `tarfa peek <workspace id> [-n <lines>]`: its status line and the last 40 (or N) non-blank lines
   of its pane.
+- `tarfa next [--skip <workspace id>]... [--all] [--json]`: the workspace that has needed you longest, with its
+  last reply and the end of its screen.
 - `tarfa wait <workspace id>... [--timeout <seconds, at least 10>]`: blocks until a named child stops working
   and prints `<id> <state>` for each one stopped (`needs-orchestrator`, `needs-feedback`,
   `finished`, `parked`, `gone`). Exit 0 for a stop, 124 for the timeout, 2 for bad arguments, 1 for

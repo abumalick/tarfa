@@ -82,6 +82,8 @@ export const app: Messages['app'] = {
     refresh: 'Actualiser',
     urgentOn: 'Urgent — épinglé en haut',
     markUrgent: 'Marquer urgent',
+    leadOn: 'Lead — parle en votre nom',
+    makeLead: 'En faire le lead',
     font: 'Police',
     zoomOut: 'Réduire',
     zoomIn: 'Agrandir',

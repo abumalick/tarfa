@@ -9,6 +9,10 @@ export interface StatusStorePort {
   // status changes until cleared. `getUrgent` defaults to false for an unknown id.
   getUrgent(workspaceId: string): boolean;
   setUrgent(workspaceId: string, urgent: boolean): void;
+  // The machine's lead (Workspace.lead): at most one, so setting it takes it from the previous one.
+  // Fires onChange for each row it changes.
+  getLead(workspaceId: string): boolean;
+  setLead(workspaceId: string, lead: boolean): void;
   // The last known Claude Code session id for this workspace, or undefined if no hook
   // event has carried one yet. Setting it never fires onChange — a session id is not an
   // attention-status event.

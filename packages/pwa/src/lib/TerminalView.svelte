@@ -576,6 +576,8 @@
     {stages}
     stage={store.active?.stage}
     urgent={store.active?.urgent ?? false}
+    lead={store.active?.lead ?? false}
+    canLead={store.canLead}
     github={store.active?.github}
     browserSessions={browserSessions}
     browserWorkspaceId={store.active?.id ?? ''}
@@ -589,6 +591,7 @@
     onStartBrowser={startBrowser}
     onSetStatus={(s) => store.setWorkspaceStatus(s)}
     onSetStage={(name) => store.setWorkspaceStage(name)}
+    onSetLead={(l) => store.setWorkspaceLead(l)}
     onSetUrgent={(u) => store.setWorkspaceUrgent(u)}
     onClose={() => store.closeActive()}
   />

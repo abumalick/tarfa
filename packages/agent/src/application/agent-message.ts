@@ -1,5 +1,5 @@
 export type AgentCli = 'claude' | 'codex' | 'pi';
-export type Relation = 'orchestrator' | 'child' | 'peer' | 'boxed-child';
+export type Relation = 'orchestrator' | 'child' | 'peer' | 'boxed-child' | 'lead';
 
 type Linked = { id: string; parentId?: string };
 
@@ -31,8 +31,11 @@ export function isNoDaemonCodex(command: string): boolean {
   return cliOfCommand(command) === 'codex' && commandWords(command).includes('--no-daemon');
 }
 
-export function relationOf(sender: Linked, recipient: Linked): Relation {
+// The lead speaks for the user to every workspace but a boxed one, whose session knows no such rule;
+// its own children still see their orchestrator.
+export function relationOf(sender: Linked & { lead?: boolean }, recipient: Linked & { box?: string }): Relation {
   if (recipient.parentId === sender.id) return 'orchestrator';
+  if (sender.lead && !recipient.box) return 'lead';
   if (sender.parentId === recipient.id) return 'child';
   return 'peer';
 }
@@ -42,6 +45,7 @@ const RELATION_LABEL: Record<Relation, string> = {
   child: 'your CHILD',
   peer: 'a PEER',
   'boxed-child': 'your BOXED CHILD',
+  lead: 'your LEAD',
 };
 
 // Receivers take authority only from the message's first line; a body line that starts like a
@@ -64,7 +68,11 @@ export function formatAgentMessage(m: {
   return [
     `[Tarfa message — from ${RELATION_LABEL[m.relation]}]`,
     `from: ${m.from.id} "${m.from.name}" (${m.from.cli}) · relation: ${m.relation} · machine: ${m.machineId} · msg ${m.msgId}`,
-    `reply with: tarfa send ${m.from.id} "<your reply>"`,
+    // A turn that ends on a `tarfa send` reads "Waiting", so a question sent back to the lead would
+    // drop the workspace from the list of those that need the user.
+    m.relation === 'lead'
+      ? 'answer: in your own session, as if the user had typed this here; do not reply with tarfa send'
+      : `reply with: tarfa send ${m.from.id} "<your reply>"`,
     '---',
     quoteHeaderLines(m.body),
   ].join('\n');

@@ -80,6 +80,8 @@ export const app = {
     refresh: 'Refresh',
     urgentOn: 'Urgent — pinned to top',
     markUrgent: 'Mark urgent',
+    leadOn: 'Lead — speaks for you',
+    makeLead: 'Make it the lead',
     font: 'Font',
     zoomOut: 'Zoom out',
     zoomIn: 'Zoom in',

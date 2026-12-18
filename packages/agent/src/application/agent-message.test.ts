@@ -6,6 +6,10 @@ describe('relationOf', () => {
     expect(relationOf({ id: 'p' }, { id: 'c', parentId: 'p' })).toBe('orchestrator');
     expect(relationOf({ id: 'c', parentId: 'p' }, { id: 'p' })).toBe('child');
     expect(relationOf({ id: 'a' }, { id: 'b' })).toBe('peer');
+    expect(relationOf({ id: 'a', lead: true }, { id: 'b', parentId: 'x' })).toBe('lead');
+    expect(relationOf({ id: 'a', parentId: 'b', lead: true }, { id: 'b' })).toBe('lead');
+    expect(relationOf({ id: 'a', lead: true }, { id: 'b', parentId: 'a' })).toBe('orchestrator');
+    expect(relationOf({ id: 'a', lead: true }, { id: 'b', box: 'acme-1' })).toBe('peer');
   });
 });
 

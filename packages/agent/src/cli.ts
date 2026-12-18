@@ -18,7 +18,9 @@ import { GitRepoRemote } from './infrastructure/git-repo-remote';
 import { FileClaudeSessionsStore } from './infrastructure/file-claude-sessions-store';
 import { fsIsDirectory } from './infrastructure/fs-directory-checker';
 import { createWorkspace } from './application/create-workspace';
-import { listWorkspaces } from './application/list-workspaces';
+import { listWorkspaces, type ListWorkspacesDeps } from './application/list-workspaces';
+import { nextForUser } from './application/next-for-user';
+import { FileTranscripts } from './infrastructure/file-transcripts';
 import { getRecentPaths } from './application/get-recent-paths';
 import { browseDir } from './application/browse-dir';
 import { isHiddenPath } from './application/is-hidden-path';
@@ -51,7 +53,7 @@ import { changeDictationKey, DICTATION_PROVIDERS, providerOf } from './applicati
 import { enrolmentMode, forgetDevice, revokeDevice, withEnrolmentMode, type Device, type DeviceRoster, type EnrolmentMode } from './application/device-roster';
 import encodeQR from 'qr';
 import { deviceFingerprint, generatePairingSecret, isMachineUrl, MAX_ADDRESSES, pairingCode, pairingLink, sanitizeDeviceName, type PairingLink } from '@tarfa/secure-channel';
-import { workspaceLink } from '@tarfa/contracts';
+import { DEFAULT_STAGES, workspaceLink } from '@tarfa/contracts';
 import { parseEnvFile } from './application/agent-env';
 import { mintPairing, pairingName } from './application/pairing-link';
 import { PAIRING_TTL_MS } from './application/pairing';
@@ -152,7 +154,7 @@ export async function run(argv: string[], rawEnv: NodeJS.ProcessEnv, home: strin
   }
   if (argv[0] === 'pair') return pair(argv.slice(1), env, home);
   if (argv[0] === 'color') return color(argv.slice(1), env, home, io);
-  if (argv[0] === 'ls' || argv[0] === 'spawn' || argv[0] === 'peek' || argv[0] === 'unpark' || argv[0] === 'rename' || argv[0] === 'link' || argv[0] === 'send' || argv[0] === 'stage' || argv[0] === 'close' || argv[0] === 'wait') {
+  if (argv[0] === 'ls' || argv[0] === 'spawn' || argv[0] === 'peek' || argv[0] === 'unpark' || argv[0] === 'rename' || argv[0] === 'link' || argv[0] === 'send' || argv[0] === 'stage' || argv[0] === 'next' || argv[0] === 'close' || argv[0] === 'wait') {
     return orchestration(argv[0], argv.slice(1), env, home, io);
   }
   const config = loadConfig({ ...env, ...(await agentEnvValues(env, home)) }, home);
@@ -248,6 +250,7 @@ Workspaces on this machine:
   peek           print the end of a workspace's screen
   wait           wait until one of the workspaces stops working
   send           send a message to another workspace
+  next           print the workspace that has needed you longest, and its last reply
   stage          set this workspace's stage (e.g. tarfa stage "Review")
   unpark         reopen parked workspaces
   rename         rename a workspace (without an id: this one)
@@ -260,13 +263,15 @@ Workspaces on this machine:
 
 const COMMANDS = new Set([
   'setup', 'apply', 'update', 'pair', 'connect', 'relay-key', 'devices', 'dictation-key', 'install-hooks',
-  'ls', 'spawn', 'peek', 'unpark', 'rename', 'link', 'send', 'stage', 'close', 'wait', 'color',
+  'ls', 'spawn', 'peek', 'unpark', 'rename', 'link', 'send', 'stage', 'next', 'close', 'wait', 'color',
   'list', 'create', 'recent', 'browse',
 ]);
 
 const LS_USAGE = `usage: tarfa ls [--json] [--mine] [--parent <workspace id>] [--role ${WORKSPACE_ROLES.join('|')}] [--path <project dir>]`;
 const SPAWN_USAGE = 'usage: tarfa spawn [--title <title>] [--child] [--model <model>] [--cli claude|codex|pi] [--box [--extra <host>:<box>]...] <projectPath>   (brief on stdin)';
 const SPAWN_CLIS: readonly AgentCli[] = ['claude', 'codex', 'pi'];
+const NEXT_USAGE = 'usage: tarfa next [--skip <workspace id>]... [--all] [--json]';
+const NEXT_SCREEN_LINES = 25;
 const PEEK_USAGE = 'usage: tarfa peek <workspace id> [-n <lines>]';
 const UNPARK_USAGE = 'usage: tarfa unpark <workspace id>...';
 const RENAME_USAGE = 'usage: tarfa rename [<workspace id>] <title>   (without an id: the workspace this runs in)';
@@ -323,7 +328,7 @@ async function color(argv: string[], env: NodeJS.ProcessEnv, home: string, io: C
 
 // `ls`, `spawn` and `peek` serve sessions in any repo, so none of them needs deploy/agent.env:
 // it only lends the machine id, and the store paths come from $HOME.
-async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rename' | 'link' | 'send' | 'stage' | 'close' | 'wait', argv: string[], env: NodeJS.ProcessEnv, home: string, io: CliIo): Promise<string> {
+async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rename' | 'link' | 'send' | 'stage' | 'next' | 'close' | 'wait', argv: string[], env: NodeJS.ProcessEnv, home: string, io: CliIo): Promise<string> {
   const values = await agentEnvValues(env, home).catch(() => ({}) as Record<string, string>);
   const config = loadConfig({ TARFA_MACHINE_ID: hostname().split('.')[0], ...env, ...values }, home);
   const tmux = io.tmux ?? new TmuxAdapter(workspaceSessionEnv(config.stateDir));
@@ -334,7 +339,7 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
     if (at !== -1) args.splice(at, 1);
     return at !== -1;
   };
-  const listAll = () => {
+  const listAll = (extra: Pick<ListWorkspacesDeps, 'stageConfig'> = {}) => {
     const status = readOnlyStatus(config.statusStorePath);
     return listWorkspaces({
       tmux,
@@ -344,13 +349,19 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       parked: new FileParkedStore(config.parkedStorePath),
       claudeSessions,
       messagedLast: { has: (id) => status.getMessagedLast(id) },
+      ...extra,
     });
   };
-  const list = async () => {
+  const list = async (extra?: Parameters<typeof listAll>[0]) => {
     const hidden = await new FileHiddenFoldersStore(config.hiddenFoldersPath).list();
-    const workspaces = await listAll();
+    const workspaces = await listAll(extra);
     const shown = workspaces.filter((w) => !isHiddenPath(w.projectPath, hidden));
     return shown.map((w) => ({ ...w, role: workspaceRole(w, shown) }));
+  };
+  // History beyond N rows, since a full-screen UI leaves many of its rows blank.
+  const screen = async (id: string, lines: number): Promise<string[]> => {
+    if (!tmux.capturePane) throw new Error('this tmux adapter cannot capture a pane');
+    return (await tmux.capturePane(id, lines * 4)).split('\n').filter((line) => line.trim().length > 0).slice(-lines);
   };
   const table = (workspaces: Awaited<ReturnType<typeof list>>) =>
     formatWorkspaceTable(workspaces, { now: (io.now ?? Date.now)(), home });
@@ -442,11 +453,28 @@ async function orchestration(command: 'ls' | 'spawn' | 'peek' | 'unpark' | 'rena
       if (workspace.status === 'parked') {
         return `${table([workspace])}\n\n(parked: no pane until it is opened)`;
       }
-      if (!tmux.capturePane) throw new Error('this tmux adapter cannot capture a pane');
-      // History beyond N rows, since a full-screen UI leaves many of its rows blank.
-      const text = await tmux.capturePane(id, lines * 4);
-      const tail = text.split('\n').filter((line) => line.trim().length > 0).slice(-lines);
-      return [table([workspace]), '', ...tail].join('\n');
+      return [table([workspace]), '', ...(await screen(id, lines))].join('\n');
+    }
+    case 'next': {
+      const json = flag('--json');
+      const all = flag('--all');
+      const skip: string[] = [];
+      for (let id = takeOption(args, '--skip', NEXT_USAGE, UsageError); id !== undefined; id = takeOption(args, '--skip', NEXT_USAGE, UsageError)) skip.push(id);
+      if (args.length > 0) throw new UsageError(NEXT_USAGE);
+      const caller = await callerWorkspace(env, tmux, config.sessionPrefix).catch(() => undefined);
+      const workspaces = await list({ stageConfig: { stagesFor: async () => [...DEFAULT_STAGES] } });
+      const { next, left } = nextForUser(workspaces, { caller, skip, all });
+      if (!next) throw new Error('nothing needs you');
+      const sessionId = readOnlyStatus(config.statusStorePath).getClaudeSessionId(next.id);
+      const reply = sessionId ? await new FileTranscripts(config.claudeProjectsDir).lastReply(sessionId) : null;
+      // The screen too: a question or a permission prompt is only there, and no message answers it.
+      const shown = await screen(next.id, NEXT_SCREEN_LINES);
+      if (json) return JSON.stringify({ workspace: next, left, reply, screen: shown.join('\n') }, null, 2);
+      return [
+        `${table([next])}\nstage: ${next.stage?.name ?? '-'} · ${left} more after it`,
+        ...(reply ? [`--- last reply ---\n${reply}`] : []),
+        `--- screen ---\n${shown.join('\n')}`,
+      ].join('\n\n');
     }
     case 'unpark': {
       if (args.length === 0 || args.some((id) => id.startsWith('-'))) throw new Error(UNPARK_USAGE);
@@ -693,11 +721,11 @@ function withSpawnMethods(tmux: TmuxPort) {
 
 // Read-only: nothing here ever calls set or prune, so the agent's file is never rewritten. A
 // file that cannot be read at all (a directory, no permission) reads as no statuses.
-function readOnlyStatus(path: string): Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent' | 'getMessagedLast' | 'ids'> {
+function readOnlyStatus(path: string): Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent' | 'getLead' | 'getStage' | 'getTurnEnded' | 'getClaudeSessionId' | 'getMessagedLast' | 'ids'> {
   try {
     return new FileStatusStore(path);
   } catch {
-    return { get: () => undefined, getChangedAt: () => undefined, getUrgent: () => false, getMessagedLast: () => false, ids: () => [] };
+    return { get: () => undefined, getChangedAt: () => undefined, getUrgent: () => false, getLead: () => false, getStage: () => undefined, getTurnEnded: () => false, getClaudeSessionId: () => undefined, getMessagedLast: () => false, ids: () => [] };
   }
 }
 
