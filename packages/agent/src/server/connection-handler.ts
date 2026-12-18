@@ -1,6 +1,6 @@
 import { exactTarget } from '../infrastructure/tmux-adapter';
 import type { OpenRequest, OpenRequests } from '../application/open-requests';
-import { DEFAULT_WORKSPACE_STATUS, findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats } from '@tarfa/contracts';
+import { findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats } from '@tarfa/contracts';
 import type { ClientConnection } from '../ports/client-connection';
 import type { PtyPort, PtySession } from '../ports/pty-port';
 import type { ViewerRegistry, Viewer } from './viewer-registry';
@@ -658,22 +658,20 @@ export class ConnectionHandler {
     this.conn.send({ type: 'launchers', detected, custom });
   }
 
-  // A waiting pick on a row that needs feedback holds it as Waiting, as a turn that ended on that
-  // stage is; another pick on a row held so puts it back, or it would read Working with nothing
-  // running. Nothing else here moves the status: the stage says where the task is, not what runs now.
+  // The stage says where the task is, not what runs now, so a pick leaves the status alone. One
+  // exception: a row held `working` by its waiting stage, its turn over, needs the user once it
+  // leaves that stage, or it would read Working with nothing running.
   private async setStage(workspaceId: string, name: string): Promise<void> {
     const { stageConfig, status, parked } = this.deps;
     if (!stageConfig) return;
     // An id that is neither live nor parked would leave an entry a reused id inherits.
-    const livePath = await this.workspacePath(workspaceId);
-    const projectPath = livePath ?? (await parked.get(workspaceId))?.projectPath;
+    const projectPath = (await this.workspacePath(workspaceId)) ?? (await parked.get(workspaceId))?.projectPath;
     if (projectPath === undefined) return;
     const stage = findStage(await stageConfig.stagesFor(projectPath), name);
     if (!stage) return;
-    const current = livePath === undefined ? undefined : (status.get(workspaceId) ?? DEFAULT_WORKSPACE_STATUS);
     // Held by the stage alone: not by background work, nor by a message another session owes a reply to.
     const heldByStage =
-      current === 'working' &&
+      status.get(workspaceId) === 'working' &&
       status.getStagedLast(workspaceId) &&
       !status.getTurnEnded(workspaceId) &&
       !status.getMessagedLast(workspaceId) &&
@@ -681,13 +679,7 @@ export class ConnectionHandler {
     // Before setStage, whose change listener pushes the row.
     if (stage.kind !== 'waiting') this.deps.clearStaged?.(workspaceId);
     status.setStage(workspaceId, { name: stage.name, kind: stage.kind });
-    if (stage.kind === 'waiting' && current === 'needs-feedback') {
-      this.deps.dismiss?.(workspaceId);
-      status.setStagedLast(workspaceId, true);
-      status.set(workspaceId, 'working');
-    } else if (stage.kind !== 'waiting' && heldByStage) {
-      status.set(workspaceId, 'needs-feedback');
-    }
+    if (stage.kind !== 'waiting' && heldByStage) status.set(workspaceId, 'needs-feedback');
   }
 
   private async allowedRoots(): Promise<string[]> {

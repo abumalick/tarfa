@@ -2886,21 +2886,22 @@ describe('WsServer POST /stage', () => {
     return { send: (m: unknown) => socket.send(JSON.stringify(m)), received, close: () => socket.close() };
   }
 
-  it('a phone pick of a waiting stage on a needs-feedback row outlasts the idle prompt', async () => {
+  it('a phone pick of a waiting stage, and the pick back, leave a row needing you', async () => {
     const { status, post } = await stageServer();
     status.set('perch-child-1', 'needs-feedback');
     const client = await phone();
-    client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'in review' });
-    await until(async () => status.get('perch-child-1') === 'working');
-    await post('/hooks', idlePrompt);
-    expect(status.get('perch-child-1')).toBe('working');
-    const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
-    expect(updated?.type === 'workspaceUpdated' && updated.workspace).toMatchObject({
-      status: 'working',
-      waiting: true,
-      stage: { name: 'In review', kind: 'waiting' },
-      stages: [{ name: 'In progress' }, { name: 'In review' }],
-    });
+    for (const name of ['In review', 'In progress']) {
+      const before = client.received.length;
+      client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: name });
+      await until(async () => client.received.slice(before).some((m) => m.type === 'workspaceUpdated'));
+      await post('/hooks', idlePrompt);
+      const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+      expect(updated?.type === 'workspaceUpdated' && updated.workspace).toMatchObject({
+        status: 'needs-feedback',
+        stage: { name },
+        stages: [{ name: 'In progress' }, { name: 'In review' }],
+      });
+    }
     client.close();
   });
 
@@ -2966,16 +2967,12 @@ describe('WsServer POST /stage', () => {
   });
 
   it('a phone pick of an active stage on a row held by its stage puts it back to needing you', async () => {
-    for (const hold of ['agent', 'phone', 'restart'] as const) {
+    for (const hold of ['agent', 'restart'] as const) {
       const { status, post } = await stageServer(hold === 'restart' ? { held: true } : {});
       const client = await phone();
       if (hold === 'agent') {
         await post('/stage', stage);
         await endTurn(post);
-      } else if (hold === 'phone') {
-        status.set('perch-child-1', 'needs-feedback');
-        client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'In review' });
-        await until(async () => status.getStagedLast('perch-child-1'));
       }
       expect([hold, status.get('perch-child-1')]).toEqual([hold, 'working']);
       client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'In progress' });

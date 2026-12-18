@@ -65,13 +65,6 @@ describe('FileStatusStore', () => {
     }
   });
 
-  it('reads an idle row on a waiting stage as held by it, not as needing you', async () => {
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify({ a: { status: 'idle', stage: { name: 'Review', kind: 'waiting', since: 1 } } }), 'utf8');
-    const store = new FileStatusStore(file);
-    expect([store.get('a'), store.getStagedLast('a')]).toEqual(['working', true]);
-  });
-
   it('does not broadcast on a no-op set', () => {
     const store = new FileStatusStore(file);
     store.set('perch-a', 'working');

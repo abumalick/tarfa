@@ -1966,22 +1966,25 @@ describe('ConnectionHandler stages', () => {
     expect(asked).toEqual(['/home/u/workspace/api']);
   });
 
-  it('a waiting pick on a row that needs you, or whose status nothing has set, holds it as Waiting, dismissed', async () => {
+  it('no pick takes a row out of needing you', async () => {
     for (const initial of ['needs-feedback', undefined] as const) {
-      const { status, dismissed, send, sent } = await stageHandler(initial);
-      await send({ type: 'setStage', workspaceId: 'perch-aa', stage: 'Review' });
-      expect(dismissed).toEqual(['perch-aa']);
-      await send({ type: 'list' });
-      const list = sent.filter((m) => m.type === 'workspaces').at(-1);
-      expect(list?.type === 'workspaces' && list.workspaces.find((w) => w.id === 'perch-aa')).toMatchObject({ status: 'working', waiting: true });
-      expect(status.getStagedLast('perch-aa')).toBe(true);
+      for (const stage of ['Review', 'Doing', 'Shipped']) {
+        const { dismissed, send, sent } = await stageHandler(initial);
+        await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
+        await send({ type: 'list' });
+        const list = sent.filter((m) => m.type === 'workspaces').at(-1);
+        const row = list?.type === 'workspaces' ? list.workspaces.find((w) => w.id === 'perch-aa') : undefined;
+        expect(row).toMatchObject({ status: 'needs-feedback', stage: { name: stage } });
+        expect(row).not.toHaveProperty('waiting');
+        expect(dismissed).toEqual([]);
+      }
     }
   });
 
   it('an active or done pick puts a row held by its stage back to needing you', async () => {
     for (const stage of ['Doing', 'Shipped']) {
-      const { status, send } = await stageHandler('needs-feedback');
-      await send({ type: 'setStage', workspaceId: 'perch-aa', stage: 'Review' });
+      const { status, send } = await stageHandler('working');
+      status.setStagedLast('perch-aa', true);
       await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
       expect(status.get('perch-aa')).toBe('needs-feedback');
     }

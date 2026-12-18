@@ -89,8 +89,8 @@ Adapt the external moves to the project's workflow:
 
 With Settings → Task stages on, a workspace shows two pickers for an agent that supports
 stages: a stage pill listing the five stages, and an activity pill (Needs you, Waiting,
-Working, Parked). Picking a `waiting` stage on a row that needs you makes it read "Waiting" in one
-tap; moving it back to an active stage makes it read "Needs you" again. An activity set by hand
-lasts until the next hook changes it. Either pick holds only until the agent's next turn: until
+Working, Parked). Picking a stage moves the row under it and
+leaves "Needs you" as it is. An activity set by hand lasts until the next hook changes it. A
+"Waiting" pick holds only until the agent's next turn: until
 then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.

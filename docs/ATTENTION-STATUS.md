@@ -156,16 +156,14 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   stage beside it. Accepted
   hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
   `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
-- **A phone pick that holds a row must outlast the turn's `idle_prompt`, through its own
+- **The phone's Waiting pick must outlast the turn's `idle_prompt`, through its own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
-  only suppressed it for a deferred session, so a pick flipped back to needs-feedback. The phone's
-  Waiting, and a waiting stage picked on a row that is in needs-feedback, set an in-memory
-  `dismissed` mark instead of the deferral. The stage pick also sets `working` and `stagedLast`, so
-  the row reads "Waiting" as if its turn had ended on that stage; an active or done pick on a row
-  held by its stage alone, its turn over (`turnOver`: the staged mark also stands while the turn that
-  ran `tarfa stage` goes on), puts it back to needs-feedback, since "Working" would claim a run that
-  is over. A done pick never hides a row: like a done stage the agent sets, it reads Needs you, in the
-  section of rows ready to close. The `dismissed` mark suppresses every `idle_prompt` until it is cleared, by
+  only suppressed it for a deferred session, so the pick flipped back to needs-feedback. On a row
+  in needs-feedback it sets an in-memory `dismissed` mark instead of the deferral. **A stage pick
+  never takes a row out of Needs you**: the stage says where the task is, and "Waiting" says
+  something is pending. A row held by its waiting stage alone, its turn over (`turnOver`: the
+  staged mark also stands while the turn that ran `tarfa stage` goes on), goes back to
+  needs-feedback on an active or done pick, since "Working" would claim a run that is over. The `dismissed` mark suppresses every `idle_prompt` until it is cleared, by
   `UserPromptSubmit`, `PreToolUse`, `Stop`/`StopFailure`, `SessionStart`, OSC `working` or the
   close. **It is deliberately not the deferral**: the deferral also holds the OSC `done` and the
   `Stop` decision, so reusing it would keep a dismissed row `working`; the OSC decision never

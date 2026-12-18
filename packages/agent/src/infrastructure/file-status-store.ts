@@ -230,11 +230,7 @@ function parseEntry(value: unknown): Entry | undefined {
       stagedLast?: unknown;
       turnEndedAt?: unknown;
     };
-    const parsedStage = parseStage(stage);
-    // A waiting stage picked on the phone used to store `idle`: that row was out of Needs you, so
-    // it is read as what the same pick stores now.
-    const heldByStage = status === 'idle' && parsedStage?.kind === 'waiting';
-    const migrated = heldByStage ? 'working' : migrateStatus(status);
+    const migrated = migrateStatus(status);
     if (isWorkspaceStatus(migrated)) {
       return {
         status: migrated,
@@ -242,8 +238,8 @@ function parseEntry(value: unknown): Entry | undefined {
         urgent: typeof urgent === 'boolean' ? urgent : undefined,
         claudeSessionId: typeof claudeSessionId === 'string' ? claudeSessionId : undefined,
         ...(messagedLast === true ? { messagedLast: true as const } : {}),
-        ...(parsedStage ? { stage: parsedStage } : {}),
-        ...(stagedLast === true || heldByStage ? { stagedLast: true as const } : {}),
+        ...(parseStage(stage) ? { stage: parseStage(stage) } : {}),
+        ...(stagedLast === true ? { stagedLast: true as const } : {}),
         ...(typeof turnEndedAt === 'number' ? { turnEndedAt } : {}),
       };
     }
