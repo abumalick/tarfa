@@ -216,8 +216,9 @@ function parseEntry(value: unknown): Entry | undefined {
       turnEndedAt?: unknown;
     };
     // `stagedLast` used to hold a turn that had ended on a waiting stage at `working`, where nothing
-    // would end it now; with another hold beside it, the row still waits on that one.
-    const heldByStage = status === 'working' && stagedLast === true && messagedLast !== true && typeof turnEndedAt !== 'number';
+    // would end it now. A row really waiting on a message or background work has `turnEndedAt`;
+    // with `messagedLast` but without it, the row predates that mark and is just as stuck.
+    const heldByStage = status === 'working' && stagedLast === true && typeof turnEndedAt !== 'number';
     const migrated = heldByStage ? 'needs-feedback' : migrateStatus(status);
     if (isWorkspaceStatus(migrated)) {
       return {
