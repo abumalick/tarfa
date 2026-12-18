@@ -14,7 +14,7 @@ const at = (id: string, name: string, lastActivityAt: number) => ({
   command: 'claude',
   createdAt: 1,
   lastActivityAt,
-  status: 'idle',
+  status: 'needs-feedback',
 });
 
 test.beforeAll(async () => {

@@ -41,7 +41,7 @@ import { trackLiveWorkspaces } from '../application/track-live-workspaces';
 import { AGENT_FEATURES, type Workspace } from '@tarfa/contracts';
 import { ConnectionHandler } from './connection-handler';
 import { ViewerRegistry } from './viewer-registry';
-import { applyHookEvent, markSent, markStaged, clearStaged } from '../application/apply-hook-event';
+import { applyHookEvent, markSent } from '../application/apply-hook-event';
 import { LastReplies } from '../application/last-replies';
 import { sessionOfCodexThread } from '../application/agent-message';
 import { sendFromBox, sendMessage, type SendMessageDeps } from '../application/send-message';
@@ -179,14 +179,6 @@ export class WsServer {
   };
   // Sessions that ran tarfa send inside their current tool call — see markSent.
   private readonly sentDuringTool = new Set<string>();
-  // Sessions whose last main-loop tool call ran `tarfa stage`, in the status store like
-  // messagedLast, and those whose current tool call ran it — see markStaged.
-  private readonly stagedLast = {
-    has: (id: string) => this.deps.status.getStagedLast(id),
-    add: (id: string) => this.deps.status.setStagedLast(id, true),
-    delete: (id: string) => this.deps.status.setStagedLast(id, false),
-  };
-  private readonly stagedDuringTool = new Set<string>();
   // Sessions whose turn is over while held `working`, in the status store too — see applyHookEvent.
   private readonly turnEnded = {
     has: (id: string) => this.deps.status.getTurnEnded(id),
@@ -238,7 +230,6 @@ export class WsServer {
     this.dismissed.delete(id);
     this.questionPending.delete(id);
     this.sentDuringTool.delete(id);
-    this.stagedDuringTool.delete(id);
     this.oscTurnEnded.delete(id);
     this.programSeen.delete(id);
     this.lastReplies.forget(id);
@@ -384,7 +375,6 @@ export class WsServer {
         if (held) this.turnEnded.add(id);
         if (was !== held) void this.broadcastWorkspace(id).catch(() => undefined);
       },
-      clearStaged: (id: string) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
       lastReplies: this.lastReplies,
       openRequests: this.openRequests,
     });
@@ -500,7 +490,6 @@ export class WsServer {
   private applyHook(sessionName: string, event: string, claude: unknown, agent: unknown): void {
     const statusBefore = this.deps.status.get(sessionName);
     const messagedBefore = this.messagedLast.has(sessionName);
-    const stagedBefore = this.stagedLast.has(sessionName);
     const endedBefore = this.turnEnded.has(sessionName);
     this.lastReplies.record(sessionName, event, claude);
     applyHookEvent(
@@ -511,19 +500,16 @@ export class WsServer {
         turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
         sentDuringTool: this.sentDuringTool,
-        stagedLast: this.stagedLast,
-        stagedDuringTool: this.stagedDuringTool,
         questionPending: this.questionPending,
         oscTurnEnded: this.oscTurnEnded,
         log: this.deps.hookEventLog,
       },
       { sessionName, event, claude, agent: typeof agent === 'string' ? agent : undefined },
     );
-    // The marks drive `waitingOn`, `waiting` and `turnEnded`, and they flip with the status unchanged, so
+    // The marks drive `waitingOn` and `turnEnded`, and they flip with the status unchanged, so
     // onChange (which already pushed any status change) said nothing.
     const markFlipped =
       this.messagedLast.has(sessionName) !== messagedBefore ||
-      this.stagedLast.has(sessionName) !== stagedBefore ||
       this.turnEnded.has(sessionName) !== endedBefore;
     if (markFlipped && this.deps.status.get(sessionName) === statusBefore) {
       void this.broadcastWorkspace(sessionName).catch(() => undefined);
@@ -662,8 +648,6 @@ export class WsServer {
           sessionPrefix: this.deps.config.sessionPrefix,
           stageConfig: this.deps.stageConfig!,
           status: this.deps.status,
-          onWaitingStaged: (id) => markStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
-          onNonWaitingStaged: (id) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
           onStaged: (id) => void this.broadcastWorkspace(id).catch(() => undefined),
         },
         { pane, pid: pid as number, stage, ...(codexThread !== undefined ? { codexThread } : {}) },
@@ -736,7 +720,6 @@ export class WsServer {
           dismissed: this.dismissed,
           turnEnded: this.turnEnded,
           messagedLast: this.messagedLast,
-          stagedLast: this.stagedLast,
           questionPending: this.questionPending,
           log: this.deps.hookEventLog,
         },
@@ -797,7 +780,6 @@ export class WsServer {
     } catch {
       return;
     }
-    const stagedBefore = new Set(sessions.filter((s) => this.stagedLast.has(s.name)).map((s) => s.name));
     applyProgramStatus(
       {
         store: this.deps.status,
@@ -805,7 +787,6 @@ export class WsServer {
         dismissed: this.dismissed,
         turnEnded: this.turnEnded,
         messagedLast: this.messagedLast,
-        stagedLast: this.stagedLast,
         questionPending: this.questionPending,
         seen: this.programSeen,
         oscTurnEnded: this.oscTurnEnded,
@@ -818,12 +799,8 @@ export class WsServer {
     const asking = new Set(sessions.filter((s) => s.program?.state === 'blocked').map((s) => s.name));
     const askingFlipped = [...asking, ...this.asking].filter((name) => asking.has(name) !== this.asking.has(name));
     this.asking = asking;
-    // A turn end held on a waiting stage leaves the status `working` and only sets the mark, so
-    // the phone learns it reads "Waiting" from this push.
-    const stagedFlipped = sessions.map((s) => s.name).filter((name) => this.stagedLast.has(name) !== stagedBefore.has(name));
-    const flipped = [...new Set([...askingFlipped, ...stagedFlipped])];
-    for (const name of flipped) {
-      if (asking.has(name) && askingFlipped.includes(name)) {
+    for (const name of askingFlipped) {
+      if (asking.has(name)) {
         for (const handler of this.handlers) handler.stopVoiceIn(name, 'Dictation stopped: Claude asked a question');
       }
       void this.broadcastWorkspace(name).catch(() => undefined);

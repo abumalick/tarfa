@@ -67,7 +67,7 @@ test.describe('crowded rows', () => {
       at('perch-226a82', 'working', { agentAddress: 'perch-226a82', parentId: 'perch-0aaaaa', waitingOn: 'parent' }),
       at('perch-3ccccc', 'working', { agentAddress: 'perch-226a83', waitingOn: 'parent' }),
     ]);
-    mac = await startFakeAgent([at('perch-4ddddd', 'idle')]);
+    mac = await startFakeAgent([at('perch-4ddddd', 'needs-feedback')]);
   });
   test.afterAll(async () => {
     await dev.close();

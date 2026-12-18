@@ -211,15 +211,9 @@
     --accent-press: #2559b0;
     --attention: #f5a623;
     --attention-tint: rgba(245, 166, 35, 0.13);
-    /* Hands: a violet for work that only a keyboard at the machine can clear. Every other
-       hue already carries a status, and it stays clear of the amber attention hero. */
-    --hands: #c58cf0;
     --ok: #2ecc71;
     --warn: #f1c40f;
     --danger: #e74c3c;
-    /* Idle: a calm teal so a live-but-quiet session reads as present, distinct from the
-       royal-blue accent (working) and the muted gray of the parked status. */
-    --idle: #4fb0c6;
     /* Waiting: a light periwinkle, the working blue's family (nothing is wrong) but brighter, so
        a session nothing works on stands out from the busy ones without calling for attention. */
     --waiting: #9db4ff;

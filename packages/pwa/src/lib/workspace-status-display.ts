@@ -4,8 +4,6 @@ import { msg } from '../i18n.svelte';
 // Getters, so each read at a call site takes the current language.
 export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
   get 'needs-feedback'() { return msg().status.labels['needs-feedback']; },
-  get 'needs-hands'() { return msg().status.labels['needs-hands']; },
-  get idle() { return msg().status.labels.idle; },
   get finished() { return msg().status.labels.finished; },
   get review() { return msg().status.labels.review; },
   get blocked() { return msg().status.labels.blocked; },
@@ -14,8 +12,8 @@ export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
 };
 
 // A child waiting on its orchestrator stays `working` (it never alarms the user), but
-// "Working" would hide that its orchestrator is the one who must act. A turn that ended on a
-// waiting stage, or with work still pending, is held `working` the same way.
+// "Working" would hide that its orchestrator is the one who must act. A turn that ended
+// with work still pending is held `working` the same way.
 type StatusFields = Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>;
 
 export { readsWaiting };

@@ -18,7 +18,7 @@ test('mark urgent from the drawer, then see the star on the list row and clear i
   await seedMachine(page, agent);
   await page.goto('/');
 
-  // The `other` workspace starts idle with no star.
+  // The `other` workspace starts with no star.
   const otherRow = page.locator('li', { hasText: 'other' });
   await expect(otherRow.locator('.urgent-star')).toHaveCount(0);
 

@@ -1,4 +1,4 @@
-import { defaultStage, type ProjectStage, type Workspace, type WorkspaceProject, type WorkspaceStage } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, defaultStage, type ProjectStage, type Workspace, type WorkspaceProject, type WorkspaceStage } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { RepoRemotePort } from '../ports/repo-remote-port';
@@ -13,7 +13,7 @@ export interface ListWorkspacesDeps {
   machineId: string;
   sessionPrefix: string;
   // The stage reads are optional so non-display call sites can pass a bare fake.
-  status: Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent'> & Partial<Pick<StatusStorePort, 'getStage' | 'getStagedLast' | 'getTurnEnded'>>;
+  status: Pick<StatusStorePort, 'get' | 'getChangedAt' | 'getUrgent'> & Partial<Pick<StatusStorePort, 'getStage' | 'getTurnEnded'>>;
   // Optional so unit tests and non-display call sites can omit it; when present, each
   // workspace is stamped with its GitHub owner/repo (when the project has a GitHub remote).
   repoRemote?: RepoRemotePort;
@@ -53,12 +53,10 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
       .map(async (s) => {
         const github = (await deps.repoRemote?.getGithubRepo(s.startPath)) ?? undefined;
         const agentAddress = addresses[s.name];
-        const status = deps.status.get(s.name) ?? 'idle';
+        const status = deps.status.get(s.name) ?? DEFAULT_WORKSPACE_STATUS;
         // The mark outlives the turn (a permission prompt after a progress message), so it
         // counts only while the child is otherwise just `working`.
         const waitingOnParent = s.parent !== undefined && status === 'working' && (deps.messagedLast?.has(s.name) ?? false);
-        // The same rule for a turn that ended on a waiting stage, with no parent required.
-        const waiting = status === 'working' && (deps.status.getStagedLast?.(s.name) ?? false);
         const turnEnded = status === 'working' && (deps.status.getTurnEnded?.(s.name) ?? false);
         const stages = stagesByPath.get(s.startPath);
         // An old manual status (review, blocked, finished) still stands for its own stage.
@@ -85,7 +83,6 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
           ...(s.program?.state === 'blocked' ? { asking: true } : {}),
           ...(stage ? { stage } : {}),
           ...(stages ? { stages } : {}),
-          ...(waiting ? { waiting: true as const } : {}),
           ...(turnEnded ? { turnEnded: true as const } : {}),
           ...withProject(projectsByPath, s.startPath),
         };

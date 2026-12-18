@@ -566,7 +566,7 @@
     fontSize={store.terminalFontSize}
     canZoomIn={store.terminalFontSize < TERMINAL_FONT_MAX}
     canZoomOut={store.terminalFontSize > TERMINAL_FONT_MIN}
-    status={store.active?.status ?? 'idle'}
+    status={store.active?.status ?? 'needs-feedback'}
     statusLabel={store.active ? statusLabel(store.active) : undefined}
     waiting={store.active ? readsWaiting(store.active) : false}
     canWait={store.active ? store.supportsWaiting(store.active.machineId) : false}

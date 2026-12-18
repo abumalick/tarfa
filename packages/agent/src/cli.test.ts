@@ -43,7 +43,7 @@ describe('tarfa CLI (real tmux)', () => {
     sessions.push(ws.id);
     expect(ws.id.startsWith('tarfa-cli-proj-')).toBe(true);
     expect(ws.projectPath).toBe(project);
-    expect(ws.status).toBe('idle');
+    expect(ws.status).toBe('needs-feedback');
 
     const listJson = await run(['list'], env, home);
     const list = JSON.parse(listJson) as Array<{ id: string }>;
@@ -1011,7 +1011,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     const out = await run(['ls'], env, home, io(fakeTmux().tmux));
     const lines = out.split('\n');
     expect(lines[0]).toMatch(/^ID +NAME +STATUS +AGE +ROLE +PARENT +BOX +TITLE +FOLDER$/);
-    expect(out).toMatch(/perch-aaaaaa +- +idle +1h +orchestrator +- +- +Fix login +\/w\/foo/);
+    expect(out).toMatch(/perch-aaaaaa +- +needs-feedback +1h +orchestrator +- +- +Fix login +\/w\/foo/);
     expect(out).toMatch(/perch-bbbbbb +- +needs-feedback \(urgent\) +2m +child +perch-aaaaaa +- +Child/);
     expect(out).toMatch(/perch-pppppp +- +parked +1d +normal /);
     expect(out).not.toContain('perch-hhhhhh');
@@ -1696,7 +1696,7 @@ describe('tarfa ls / spawn / peek (fake tmux)', () => {
     const out = await run(['peek', 'perch-aaaaaa', '-n', '2'], env, home, io(fakeTmux().tmux));
     const lines = out.split('\n');
     expect(lines[0]).toMatch(/^ID /);
-    expect(lines[1]).toMatch(/^perch-aaaaaa +- +idle/);
+    expect(lines[1]).toMatch(/^perch-aaaaaa +- +needs-feedback/);
     expect(lines.slice(2)).toEqual(['', 'line 2', 'line 3']);
     expect((await run(['peek', 'perch-aaaaaa'], env, home, io(fakeTmux().tmux))).split('\n').slice(3)).toEqual(['old', 'line 1', 'line 2', 'line 3']);
     await expect(run(['peek', 'perch-zzzzzz'], env, home, io(fakeTmux().tmux))).rejects.toThrow(/no workspace perch-zzzzzz/);

@@ -1,8 +1,6 @@
 export const status = {
   labels: {
     'needs-feedback': 'Needs you',
-    'needs-hands': 'Needs hands',
-    idle: 'Idle',
     finished: 'Finished',
     review: 'Review',
     blocked: 'Blocked',

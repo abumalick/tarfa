@@ -60,7 +60,7 @@ describe('urgency', () => {
     ({ id: 'x', name: 'x', machineId: 'm', projectPath: '/p', command: 'bash', createdAt: 0, lastActivityAt: 0, status, urgent }) as Workspace;
 
   it('follows the list order: status first, then urgent', () => {
-    expect(urgency([w('needs-feedback')])).toBeLessThan(urgency([w('needs-hands', true)]));
+    expect(urgency([w('needs-feedback')])).toBeLessThan(urgency([w('finished', true)]));
     expect(urgency([w('working', true)])).toBeLessThan(urgency([w('working')]));
   });
 

@@ -26,8 +26,7 @@
     canWait?: boolean;
   } = $props();
 
-  // The agent's own states, and the park gesture: what the task waits on is its stage, so Idle
-  // and Needs hands are not offered (a row an agent still sets to one keeps its label on the pill).
+  // The agent's own states, and the park gesture: what the task waits on is its stage.
   // The options read as the pill and the list do, so a pick shows the word it was picked by, and
   // come in the order the list shows them: by rank (sortByStatus), parked rows folded at the end.
   type Activity = WorkspaceStatus | 'waiting';
@@ -204,12 +203,10 @@
      option rows keep neutral text (".menu button" wins on specificity) so only the dot
      carries the color. Mirrors the list badge palette in WorkspaceList. */
   [data-status='needs-feedback'] { color: var(--attention); }
-  [data-status='needs-hands'] { color: var(--hands); }
   [data-status='finished'] { color: var(--ok); }
   [data-status='working'] { color: var(--accent); }
   [data-status='waiting'] { color: var(--waiting); }
   [data-status='review'] { color: var(--warn); }
   [data-status='blocked'] { color: var(--danger); }
-  [data-status='idle'] { color: var(--idle); }
   [data-status='parked'] { color: var(--text-dim); }
 </style>

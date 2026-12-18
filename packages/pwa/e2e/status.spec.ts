@@ -18,7 +18,7 @@ test('the activity picker re-sorts the workspace; working sorts it last', async 
   await page.goto('/');
 
   const rowNames = page.locator('.row .name');
-  // Initial order: demo (needs-feedback) is first, other (idle) last.
+  // Initial order: both need you, demo the longest.
   await expect(rowNames).toHaveText(['demo', 'other']);
 
   await page.getByText('demo', { exact: true }).click();
@@ -28,7 +28,7 @@ test('the activity picker re-sorts the workspace; working sorts it last', async 
   await page.getByRole('button', { name: 'Activity: Needs you' }).click();
   await page.getByRole('option', { name: /working/i }).click();
 
-  // demo now shows the Working badge and sinks below the idle workspace.
+  // demo now shows the Working badge and sinks below the one that still needs you.
   await expect(page.locator('.badge', { hasText: 'Working' })).toBeVisible();
   await expect(rowNames).toHaveText(['other', 'demo']);
 

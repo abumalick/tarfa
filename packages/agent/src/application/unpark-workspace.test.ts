@@ -106,11 +106,11 @@ describe('unparkWorkspace', () => {
     );
   });
 
-  it('clears the record and resets the status to idle', async () => {
+  it('clears the record and resets the status to needs-feedback', async () => {
     const { removed, deps } = makeDeps();
     await unparkWorkspace(deps, 'perch-a');
     expect(removed).toEqual(['perch-a']);
-    expect(deps.status.set).toHaveBeenCalledWith('perch-a', 'idle');
+    expect(deps.status.set).toHaveBeenCalledWith('perch-a', 'needs-feedback');
   });
 
   it('refuses when the project directory is gone, keeping the record intact', async () => {

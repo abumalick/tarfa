@@ -9,11 +9,10 @@ import type { MarkSet } from './apply-hook-event';
 export const HOLD_LIMIT_MS = 30 * 60_000;
 
 export interface ExpireHeldTurnsDeps {
-  store: Pick<StatusStorePort, 'ids' | 'get' | 'set' | 'getTurnEndedAt' | 'getStage'>;
+  store: Pick<StatusStorePort, 'ids' | 'get' | 'set' | 'getTurnEndedAt'>;
   deferred: Set<string>;
   turnEnded: MarkSet;
   messagedLast: MarkSet;
-  stagedLast: MarkSet;
   questionPending: Set<string>;
   dismissed?: Set<string>;
   log?: HookEventLogPort;
@@ -24,7 +23,6 @@ function marks(deps: ExpireHeldTurnsDeps, status: WorkspaceStatus | undefined, i
     ...(status ? { status } : {}),
     deferred: deps.deferred.has(id),
     messagedLast: deps.messagedLast.has(id),
-    stagedLast: deps.stagedLast.has(id),
     questionPending: deps.questionPending.has(id),
     ...(deps.dismissed ? { dismissed: deps.dismissed.has(id) } : {}),
     turnEnded: deps.turnEnded.has(id),
@@ -32,17 +30,14 @@ function marks(deps: ExpireHeldTurnsDeps, status: WorkspaceStatus | undefined, i
 }
 
 // Moves each turn held on background work past the limit to needs-feedback. A turn that ended on
-// a message to another session waits on that session, and one on a waiting stage on whoever the
-// stage names: both stay held. Returns the ids it moved.
+// a message to another session waits on that session and stays held. Returns the ids it moved.
 export function expireHeldTurns(deps: ExpireHeldTurnsDeps, now: number): string[] {
   const moved: string[] = [];
   for (const id of deps.store.ids()) {
     const endedAt = deps.store.getTurnEndedAt(id);
     if (endedAt === undefined || now - endedAt < HOLD_LIMIT_MS) continue;
     if (deps.store.get(id) !== 'working') continue;
-    // The stage itself, not only `stagedLast`: the tool call that started the background work
-    // after `tarfa stage` cleared that mark.
-    if (deps.messagedLast.has(id) || deps.stagedLast.has(id) || deps.store.getStage(id)?.kind === 'waiting') continue;
+    if (deps.messagedLast.has(id)) continue;
     const before = marks(deps, 'working', id);
     deps.turnEnded.delete(id);
     deps.deferred.delete(id);

@@ -180,8 +180,6 @@ function baseDeps() {
       setMessagedLast: () => undefined,
       getStage: () => undefined,
       setStage: () => undefined,
-      getStagedLast: () => false,
-      setStagedLast: () => undefined,
       getTurnEnded: () => false,
       getTurnEndedAt: () => undefined,
       setTurnEnded: () => undefined,
@@ -392,7 +390,7 @@ describe('ConnectionHandler control routing', () => {
           command: 'claude',
           createdAt: 7000,
           lastActivityAt: 7000,
-          status: 'idle',
+          status: 'needs-feedback',
           urgent: false,
         },
       ],
@@ -440,8 +438,6 @@ describe('ConnectionHandler control routing', () => {
       setMessagedLast: () => undefined,
       getStage: () => undefined,
       setStage: () => undefined,
-      getStagedLast: () => false,
-      setStagedLast: () => undefined,
       getTurnEnded: () => false,
       getTurnEndedAt: () => undefined,
       setTurnEnded: () => undefined,
@@ -473,8 +469,6 @@ describe('ConnectionHandler control routing', () => {
       setMessagedLast: () => undefined,
       getStage: () => undefined,
       setStage: () => undefined,
-      getStagedLast: () => false,
-      setStagedLast: () => undefined,
       getTurnEnded: () => false,
       getTurnEndedAt: () => undefined,
       setTurnEnded: () => undefined,
@@ -949,7 +943,7 @@ describe('ConnectionHandler control routing', () => {
             command: 'claude',
             createdAt: 7000,
             lastActivityAt: 7000,
-            status: 'idle',
+            status: 'needs-feedback',
           }
         : undefined;
     new ConnectionHandler(f.conn, deps);
@@ -1919,10 +1913,10 @@ describe('ConnectionHandler stages', () => {
     { name: 'Shipped', kind: 'done' as const },
   ];
 
-  async function stageHandler(initial: 'needs-feedback' | 'working' | 'needs-hands', opts: { stageConfig?: boolean } = {}) {
+  async function stageHandler(initial: 'needs-feedback' | 'working' | 'finished' | undefined, opts: { stageConfig?: boolean } = {}) {
     const deps: ConnectionHandlerDeps = baseDeps();
     const status = new InMemoryStatusStore();
-    status.set('perch-aa', initial);
+    if (initial) status.set('perch-aa', initial);
     deps.status = status;
     const asked: string[] = [];
     if (opts.stageConfig !== false) {
@@ -1935,8 +1929,6 @@ describe('ConnectionHandler stages', () => {
     }
     const dismissed: string[] = [];
     deps.dismiss = (id) => dismissed.push(id);
-    const unstaged: string[] = [];
-    deps.clearStaged = (id) => unstaged.push(id);
     const parked = fakeParkedStore();
     await parked.add({ id: 'perch-pk', name: 'pk', projectPath: '/w/parked', command: 'claude', machineId: 'mini', createdAt: 1, parkedAt: 2 });
     deps.parked = parked;
@@ -1947,17 +1939,8 @@ describe('ConnectionHandler stages', () => {
       await new Promise((r) => setTimeout(r, 0));
     };
     await send({ type: 'auth', token: '' });
-    return { status, asked, dismissed, unstaged, send, sent: conn.sent };
+    return { status, asked, dismissed, send, sent: conn.sent };
   }
-
-  // The staged mark is what makes a working row read "Waiting": only a waiting pick may keep it.
-  it('an active or done pick clears the staged mark; a waiting pick keeps it', async () => {
-    for (const [stage, cleared] of [['Doing', ['perch-aa']], ['Shipped', ['perch-aa']], ['Review', []]] as const) {
-      const { unstaged, send } = await stageHandler('working');
-      await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
-      expect(unstaged).toEqual(cleared);
-    }
-  });
 
   it("stores a picked stage with the list's spelling, from the workspace's project", async () => {
     const { status, asked, send } = await stageHandler('working');
@@ -1966,17 +1949,23 @@ describe('ConnectionHandler stages', () => {
     expect(asked).toEqual(['/home/u/workspace/api']);
   });
 
-  it('a waiting or done pick on a needs-feedback row marks it seen: idle, and dismissed', async () => {
-    for (const stage of ['Review', 'Shipped']) {
-      const { status, dismissed, send } = await stageHandler('needs-feedback');
-      await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
-      expect(status.get('perch-aa')).toBe('idle');
-      expect(dismissed).toEqual(['perch-aa']);
+  it('no pick takes a row out of needing you', async () => {
+    for (const initial of ['needs-feedback', undefined] as const) {
+      for (const stage of ['Review', 'Doing', 'Shipped']) {
+        const { dismissed, send, sent } = await stageHandler(initial);
+        await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
+        await send({ type: 'list' });
+        const list = sent.filter((m) => m.type === 'workspaces').at(-1);
+        const row = list?.type === 'workspaces' ? list.workspaces.find((w) => w.id === 'perch-aa') : undefined;
+        expect(row).toMatchObject({ status: 'needs-feedback', stage: { name: stage } });
+        expect(row).not.toHaveProperty('waiting');
+        expect(dismissed).toEqual([]);
+      }
     }
   });
 
-  it('never touches the status of a working or needs-hands row, nor for an active pick', async () => {
-    for (const [initial, stage] of [['working', 'Review'], ['needs-hands', 'Shipped'], ['needs-feedback', 'Doing']] as const) {
+  it('never touches the status of a working or finished row, nor for an active or done pick', async () => {
+    for (const [initial, stage] of [['working', 'Review'], ['finished', 'Review'], ['needs-feedback', 'Doing'], ['needs-feedback', 'Shipped']] as const) {
       const { status, dismissed, send } = await stageHandler(initial);
       await send({ type: 'setStage', workspaceId: 'perch-aa', stage });
       expect(status.getStage('perch-aa')?.name).toBe(stage);
@@ -2000,22 +1989,25 @@ describe('ConnectionHandler stages', () => {
   });
 
   it("stages a parked workspace from its record's project, leaving it parked", async () => {
-    const { status, asked, send } = await stageHandler('working');
+    const { status, asked, dismissed, send } = await stageHandler('working');
     status.set('perch-pk', 'parked');
     await send({ type: 'setStage', workspaceId: 'perch-pk', stage: 'review' });
     expect(status.getStage('perch-pk')).toMatchObject({ name: 'Review', kind: 'waiting' });
     expect(status.get('perch-pk')).toBe('parked');
-    expect(asked).toEqual(['/w/parked']);
+    status.forget('perch-pk');
+    await send({ type: 'setStage', workspaceId: 'perch-pk', stage: 'review' });
+    expect(status.get('perch-pk')).not.toBe('working');
+    expect(dismissed).toEqual([]);
+    expect(asked.slice(0, 1)).toEqual(['/w/parked']);
   });
 
-  it('setStatus idle on a needs-feedback row marks it dismissed, and on any other row does not', async () => {
-    const seen = await stageHandler('needs-feedback');
-    await seen.send({ type: 'setStatus', workspaceId: 'perch-aa', status: 'idle' });
-    expect(seen.status.get('perch-aa')).toBe('idle');
-    expect(seen.dismissed).toEqual(['perch-aa']);
-    const busy = await stageHandler('working');
-    await busy.send({ type: 'setStatus', workspaceId: 'perch-aa', status: 'idle' });
-    expect(busy.dismissed).toEqual([]);
+  it('reads a status an older phone still sends as needs-feedback', async () => {
+    for (const status of ['idle', 'needs-hands']) {
+      const old = await stageHandler('working');
+      await old.send({ type: 'setStatus', workspaceId: 'perch-aa', status });
+      expect(old.status.get('perch-aa')).toBe('needs-feedback');
+      expect(old.dismissed).toEqual([]);
+    }
   });
 
   it('lists the project stages of each workspace', async () => {

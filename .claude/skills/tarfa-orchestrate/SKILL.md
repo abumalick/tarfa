@@ -51,7 +51,7 @@ From Codex it must run as an escalated command (the sandbox blocks the local soc
 ## Waiting
 
 `tarfa wait <id>... [--timeout <seconds, at least 10>]` blocks until a named child stops working, then prints
-one `<id> <state>` line for each one stopped: `needs-orchestrator`, `needs-feedback`, `idle`,
+one `<id> <state>` line for each one stopped: `needs-orchestrator`, `needs-feedback`,
 `finished`, `parked` or `gone`. Exit 0 for a stop, 124 for the timeout, 2 for bad arguments, 1 for
 anything else.
 
@@ -68,8 +68,8 @@ start (about 10 s, a minute for a fresh spawn), and it reports a child that stop
 began. So do not name a child you have already dealt with and left stopped; it returns at once.
 
 It reads the status the child reports. A Codex child whose hooks are not trusted in `/hooks` (on a
-stock tmux it reports nothing else), or a Pi child without the Tarfa extension, reads `idle` while
-it works, so `idle` a minute in may mean that: check with `tarfa peek`. `needs-orchestrator` can
+stock tmux it reports nothing else), or a Pi child without the Tarfa extension, reads `needs-feedback`
+while it works, so that state a minute in may mean this: check with `tarfa peek`. `needs-orchestrator` can
 also come from a child still thinking on after a message: if `tarfa ls --mine` shows it `working`
 or `waiting` again, wait on it again.
 
@@ -99,7 +99,7 @@ or `waiting` again, wait on it again.
   `needs-feedback` means it stopped for the user (a permission prompt, an error, a question).
   `waiting` means its turn is over with something pending: a background command it resumes from
   by itself (`tarfa wait` keeps waiting, until the hold turns into `needs-feedback` after 30
-  minutes), or a waiting stage it set (`tarfa wait` returns).
+  minutes).
 - **Ending your turn right after a `tarfa send` puts your tile on "Waiting"**, which is
   correct while you wait on children (a child's tile in the same case reads "Needs
   orchestrator"). Your tile shows "Needs you" only when a turn ends

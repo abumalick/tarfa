@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import type { Workspace } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, type Workspace } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { RecentStorePort } from '../ports/recent-store-port';
 import type { PathResolver } from '../ports/path-resolver';
@@ -59,7 +59,7 @@ export async function createWorkspace(
     command: input.box ? 'box' : input.command,
     createdAt: now,
     lastActivityAt: now,
-    status: 'idle',
+    status: DEFAULT_WORKSPACE_STATUS,
     ...(input.box ? { box: id } : {}),
   };
 }

@@ -11,9 +11,9 @@ export const WAIT_HOLD_MS = WAIT_POLL_MS;
 // on a permission prompt say, would never wake anyone. The cost is one needless wake at worst.
 // `needs-orchestrator` always takes this long: the mark stands from the send until the next tool
 // starts, while the model may be thinking on, and that child's message woke the orchestrator anyway.
-// `waiting` (a turn that ended on a waiting stage) takes it too, for the same reason.
 export const WAIT_SETTLE_MS = 10_000;
-// No status entry reads as `idle`, which is what a child looks like until its first hook.
+// A child reads `needs-feedback` until its first hook. Nothing has set its status then, so its
+// activity time is still its creation time, which tells it from a child that really asks.
 export const WAIT_STARTING_MS = 60_000;
 
 export interface WaitReport {
@@ -46,12 +46,12 @@ export class WaitTracker {
       } else if (state === 'working') {
         this.seenWorking.add(id);
         this.stoppedSince.delete(id);
-      } else if (state === 'idle' && !this.seenWorking.has(id) && now - workspace.createdAt < WAIT_STARTING_MS) {
+      } else if (state === 'needs-feedback' && workspace.lastActivityAt === workspace.createdAt && !this.seenWorking.has(id) && now - workspace.createdAt < WAIT_STARTING_MS) {
         this.stoppedSince.delete(id);
       } else {
         const since = this.stoppedSince.get(id) ?? (this.seenWorking.has(id) ? now : this.startedAt);
         this.stoppedSince.set(id, since);
-        const hold = this.seenWorking.has(id) && state !== 'needs-orchestrator' && state !== 'waiting' ? WAIT_HOLD_MS : WAIT_SETTLE_MS;
+        const hold = this.seenWorking.has(id) && state !== 'needs-orchestrator' ? WAIT_HOLD_MS : WAIT_SETTLE_MS;
         if (now - since >= hold) reports.push({ id, state });
       }
     }

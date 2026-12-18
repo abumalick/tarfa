@@ -70,11 +70,11 @@ describe('homeGroups', () => {
   it('orders done first, then active stages furthest along first, then no stage, then waiting by list index', () => {
     const h = homeGroups([
       ws('d', 'needs-feedback', { stage: stage('Done', 'done'), stages }),
-      ws('b', 'idle', { stage: stage('Blocked', 'waiting'), stages }),
-      ws('n', 'idle'),
-      ws('t', 'idle', { stage: stage('To do', 'active'), stages }),
-      ws('r', 'idle', { stage: stage('In review', 'waiting'), stages }),
-      ws('i', 'idle', { stage: stage('In progress', 'active'), stages }),
+      ws('b', 'needs-feedback', { stage: stage('Blocked', 'waiting'), stages }),
+      ws('n', 'needs-feedback'),
+      ws('t', 'needs-feedback', { stage: stage('To do', 'active'), stages }),
+      ws('r', 'needs-feedback', { stage: stage('In review', 'waiting'), stages }),
+      ws('i', 'needs-feedback', { stage: stage('In progress', 'active'), stages }),
       ws('l1', 'review'),
     ]);
     expect(buckets(h)).toEqual([
@@ -90,14 +90,14 @@ describe('homeGroups', () => {
 
   it('puts an active stage missing from the list after the listed ones', () => {
     const h = homeGroups([
-      ws('x', 'idle', { stage: stage('Old', 'active'), stages }),
-      ws('t', 'idle', { stage: stage('To do', 'active'), stages }),
+      ws('x', 'needs-feedback', { stage: stage('Old', 'active'), stages }),
+      ws('t', 'needs-feedback', { stage: stage('To do', 'active'), stages }),
     ]);
     expect(buckets(h)).toEqual([['To do', ['t']], ['Old', ['x']]]);
   });
 
   it('keeps list order within a bucket and excludes parked', () => {
-    const r = (id: string) => ws(id, 'idle', { stage: stage('In review', 'waiting'), stages });
+    const r = (id: string) => ws(id, 'needs-feedback', { stage: stage('In review', 'waiting'), stages });
     const h = homeGroups([r('x'), ws('pk', 'parked'), r('y'), r('z')]);
     expect(buckets(h)).toEqual([['In review', ['x', 'y', 'z']]]);
   });
@@ -111,7 +111,7 @@ describe('closable', () => {
   });
   it('is false for any other stage or none', () => {
     expect(closable(ws('a', 'needs-feedback', { stage: stage('In progress', 'active'), stages }))).toBe(false);
-    expect(closable(ws('a', 'idle', { stage: stage('Blocked', 'waiting'), stages }))).toBe(false);
+    expect(closable(ws('a', 'needs-feedback', { stage: stage('Blocked', 'waiting'), stages }))).toBe(false);
     expect(closable(ws('a', 'review'))).toBe(false);
     expect(closable(ws('a', 'needs-feedback'))).toBe(false);
   });
@@ -119,8 +119,8 @@ describe('closable', () => {
 
 describe('resumeStage', () => {
   it('names the stage a To do, review or blocked row goes back to', () => {
-    expect(resumeStage(ws('a', 'idle', { stage: stage('To do', 'active'), stages }))).toBe('In progress');
-    expect(resumeStage(ws('a', 'idle', { stage: stage('In review', 'waiting'), stages }))).toBe('In progress');
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('To do', 'active'), stages }))).toBe('In progress');
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('In review', 'waiting'), stages }))).toBe('In progress');
     expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('Blocked', 'waiting'), stages }))).toBe('In progress');
   });
   it('falls back to the first active stage when the list has no In progress', () => {
@@ -128,13 +128,13 @@ describe('resumeStage', () => {
       { name: 'Doing', kind: 'active' as const },
       { name: 'Waiting', kind: 'waiting' as const },
     ];
-    expect(resumeStage(ws('a', 'idle', { stage: stage('Waiting', 'waiting'), stages: custom }))).toBe('Doing');
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('Waiting', 'waiting'), stages: custom }))).toBe('Doing');
   });
   it('is undefined for a row already in progress, done, with no stage, or with no active stage to go to', () => {
     expect(resumeStage(ws('a', 'working', { stage: stage('In progress', 'active'), stages }))).toBeUndefined();
-    expect(resumeStage(ws('a', 'idle', { stage: stage('Done', 'done'), stages }))).toBeUndefined();
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('Done', 'done'), stages }))).toBeUndefined();
     expect(resumeStage(ws('a', 'review'))).toBeUndefined();
-    expect(resumeStage(ws('a', 'idle'))).toBeUndefined();
-    expect(resumeStage(ws('a', 'idle', { stage: stage('Blocked', 'waiting'), stages: [] }))).toBeUndefined();
+    expect(resumeStage(ws('a', 'needs-feedback'))).toBeUndefined();
+    expect(resumeStage(ws('a', 'needs-feedback', { stage: stage('Blocked', 'waiting'), stages: [] }))).toBeUndefined();
   });
 });

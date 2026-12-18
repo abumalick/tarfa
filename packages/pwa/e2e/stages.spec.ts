@@ -120,15 +120,15 @@ test.describe('the ▶ back to In progress', () => {
     await page.getByRole('button', { name: 'Move demo to In progress' }).click();
     await expect(page.locator('.stage-toggle')).toHaveText([/In progress\s*2/]);
     await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(0);
+    await expect(page.locator('.row').filter({ hasText: 'demo' }).locator('.badge')).toHaveText('Needs you');
     await expect(page.locator('.xterm-rows')).toHaveCount(0);
     expect(agent.received).toContainEqual({ type: 'setStage', workspaceId: 'perch-demo', stage: 'In progress' });
     expect(agent.received.some((m) => (m as { type?: string }).type === 'attach')).toBe(false);
   });
 });
 
-// A turn that ended on `tarfa stage <waiting stage>` stays `working` with `waiting`: it reads
-// "Waiting" and sits under its stage.
-test.describe('a turn that ended on a waiting stage', () => {
+// An agent up to 0.1.18 keeps a turn that ended on a waiting stage `working`, with `waiting`.
+test.describe('a turn an older agent holds on a waiting stage', () => {
   let agent: FakeAgent;
   test.beforeAll(async () => {
     const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w }));

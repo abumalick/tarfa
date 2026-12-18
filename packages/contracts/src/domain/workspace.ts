@@ -9,8 +9,8 @@ export interface Workspace {
   command: string;
   createdAt: number;
   lastActivityAt: number;
-  // Single flat status. Set by hooks (working/needs-feedback/finished/idle) or manually from
-  // the PWA (any value); the next hook event overrides a manual choice. Defaults to `idle`.
+  // Single flat status. Set by hooks (working/needs-feedback) or manually from
+  // the PWA (any value); the next hook event overrides a manual choice. Defaults to `needs-feedback`.
   status: WorkspaceStatus;
   // The GitHub owner/repo parsed from the project's `origin` remote, when it is a GitHub URL.
   // Absent for non-GitHub or non-git projects. Additive/optional so a version-skewed rollout
@@ -49,13 +49,12 @@ export interface Workspace {
   // The project's stage list, so the phone can offer it. Absent from an agent without the
   // `stages` feature.
   stages?: ProjectStage[];
-  // Set while the status is `working` because the turn's last tool call ran `tarfa stage` with a
-  // waiting stage (the agent's durable `stagedLast` mark): the turn ended waiting on someone
-  // outside, not on the user. The PWA reads "Waiting" and keeps the row out of Needs you.
+  // Sent only by agents up to 0.1.18, which hold a turn ended on a waiting stage at `working`. The
+  // PWA reads "Waiting": without it their rows would read Working with nothing running.
   waiting?: true;
   // Set while the status is `working` though the turn is over: it ended with background work
-  // still running, or on a message to another session. The PWA reads "Waiting". Kept apart from
-  // `waiting` because `tarfa wait` must go on counting such a workspace as working.
+  // still running, or on a message to another session. The PWA reads "Waiting", while
+  // `tarfa wait` goes on counting such a workspace as working.
   turnEnded?: true;
   // The project this workspace belongs to. Absent from an agent without `projectColors`.
   project?: WorkspaceProject;

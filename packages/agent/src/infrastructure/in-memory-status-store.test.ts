@@ -51,7 +51,7 @@ describe('InMemoryStatusStore', () => {
     store.setUrgent('w1', true);
     store.setUrgent('w1', true); // no-op
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith('w1', 'idle');
+    expect(listener).toHaveBeenCalledWith('w1', 'needs-feedback');
   });
 
   it('preserves urgent across a status change and leaves changedAt untouched on pin', () => {
@@ -122,18 +122,6 @@ describe('InMemoryStatusStore', () => {
     expect(events).toEqual(['w1', 'w1', 'w1', 'w1']);
     store.forget('w1');
     expect(store.getStage('w1')).toBeUndefined();
-  });
-
-  it('stores the staged-last mark, false by default, without notifying', () => {
-    const store = new InMemoryStatusStore();
-    const events: string[] = [];
-    store.onChange((id) => events.push(id));
-    expect(store.getStagedLast('w1')).toBe(false);
-    store.setStagedLast('w1', true);
-    expect(store.getStagedLast('w1')).toBe(true);
-    store.setStagedLast('w1', false);
-    expect(store.getStagedLast('w1')).toBe(false);
-    expect(events).toEqual([]);
   });
 
   it('stores the turn-ended mark, false by default, without notifying', () => {

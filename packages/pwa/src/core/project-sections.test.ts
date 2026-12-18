@@ -20,7 +20,7 @@ describe('listOrder', () => {
   const done = { stage: { name: 'Done', kind: 'done' as const, since: 1 } };
   const list = [
     ws('a1', 'needs-feedback', 'a'),
-    ws('b1', 'idle', 'b', done),
+    ws('b1', 'needs-feedback', 'b', done),
     ws('a2', 'working', 'a'),
     ws('b2', 'working', 'b'),
     ws('p', 'parked', 'a'),
@@ -31,12 +31,12 @@ describe('listOrder', () => {
   });
 
   it('walks each parent then its children', () => {
-    const nested = [ws('c', 'needs-feedback', 'a', { parentId: 'q' }), ws('q', 'working', 'a'), ws('i', 'idle', 'a')];
+    const nested = [ws('c', 'needs-feedback', 'a', { parentId: 'q' }), ws('q', 'working', 'a'), ws('i', 'needs-feedback', 'a')];
     expect(listOrder(nested, null).map((w) => w.id)).toEqual(['q', 'c', 'i']);
   });
 
   it('reads project by project with their stage buckets, then the done rows, then parked, when grouped', () => {
-    const more = [ws('c1', 'idle', 'c', done), ...list];
+    const more = [ws('c1', 'needs-feedback', 'c', done), ...list];
     expect(listOrder(more, labelOf).map((w) => w.id)).toEqual(['a1', 'a2', 'b2', 'c1', 'b1', 'p']);
   });
 });
@@ -51,9 +51,9 @@ describe('homeSections', () => {
   it('splits each project into its stage buckets, a row needing you included, done left out', () => {
     const list = [
       ws('a1', 'needs-feedback', 'a'),
-      ws('b1', 'needs-hands', 'b', staged('In review', 'waiting')),
+      ws('b1', 'needs-feedback', 'b', staged('In review', 'waiting')),
       ws('a2', 'working', 'a'),
-      ws('a3', 'idle', 'a', staged('Done', 'done')),
+      ws('a3', 'needs-feedback', 'a', staged('Done', 'done')),
       ws('b2', 'working', 'b', staged('In review', 'waiting')),
     ];
     expect(
@@ -71,37 +71,37 @@ describe('homeSections', () => {
     ]);
 
   it('merges the same label on two machines into one section', () => {
-    const list = [ws('a', 'idle', 'p', { machineId: 'm1' }), ws('b', 'idle', 'p', { machineId: 'm2' })];
+    const list = [ws('a', 'needs-feedback', 'p', { machineId: 'm1' }), ws('b', 'needs-feedback', 'p', { machineId: 'm2' })];
     expect(shapeOf(list)).toEqual([['p', [['a', []], ['b', []]]]]);
   });
 
   it('keeps a child with its orchestrator even when it works in another folder', () => {
-    const list = [ws('c', 'working', 'other', { parentId: 'p' }), ws('p', 'idle', 'main')];
+    const list = [ws('c', 'working', 'other', { parentId: 'p' }), ws('p', 'needs-feedback', 'main')];
     expect(shapeOf(list)).toEqual([['main', [['p', ['c']]]]]);
   });
 
   it('leaves parked workspaces out', () => {
-    expect(shapeOf([ws('z', 'parked', 'p'), ws('y', 'idle', 'q')])).toEqual([['q', [['y', []]]]]);
+    expect(shapeOf([ws('z', 'parked', 'p'), ws('y', 'needs-feedback', 'q')])).toEqual([['q', [['y', []]]]]);
   });
 
   it('places a section where its first group sits, whatever its stage', () => {
     const list = [
-      ws('f1', 'idle', 'review-only', staged('In review', 'waiting')),
+      ws('f1', 'needs-feedback', 'review-only', staged('In review', 'waiting')),
       ws('x1', 'working', 'active'),
-      ws('f2', 'idle', 'review-only', staged('In review', 'waiting')),
+      ws('f2', 'needs-feedback', 'review-only', staged('In review', 'waiting')),
     ];
     expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['review-only', 'active']);
   });
 
   it('leaves out a project whose rows are all done', () => {
-    const list = [ws('f1', 'idle', 'done-only', staged('Done', 'done')), ws('x1', 'working', 'active')];
+    const list = [ws('f1', 'needs-feedback', 'done-only', staged('Done', 'done')), ws('x1', 'working', 'active')];
     expect(homeSections(list, labelOf).map((s) => s.label)).toEqual(['active']);
   });
 
   it('orders stage buckets by each project own stage list', () => {
     const order = (names: string[]) => names.map((name) => ({ name, kind: 'waiting' as const }));
     const inP = (id: string, project: string, name: string, names: string[]) =>
-      ws(id, 'idle', project, { stage: { name, kind: 'waiting', since: 1 }, stages: order(names) });
+      ws(id, 'needs-feedback', project, { stage: { name, kind: 'waiting', since: 1 }, stages: order(names) });
     const list = [
       inP('a1', 'a', 'Beta', ['Alpha', 'Beta']),
       inP('a2', 'a', 'Alpha', ['Alpha', 'Beta']),
@@ -122,7 +122,7 @@ describe('doneBuckets', () => {
       ws('b1', 'needs-feedback', 'b', done),
       ws('a1', 'working', 'a'),
       ws('c', 'working', 'x', { parentId: 'a2' }),
-      ws('a2', 'idle', 'a', done),
+      ws('a2', 'needs-feedback', 'a', done),
       ws('f', 'finished', 'c'),
       ws('p', 'parked', 'a', done),
     ];
@@ -150,11 +150,11 @@ describe('projectSections (stages off)', () => {
   });
 
   it('gives a project of one workspace its own section', () => {
-    expect(shape(projectSections([ws('x', 'idle', 'solo')], labelOf))).toEqual([['solo', [['x', []]]]]);
+    expect(shape(projectSections([ws('x', 'needs-feedback', 'solo')], labelOf))).toEqual([['solo', [['x', []]]]]);
   });
 
   it('merges the same label on two machines into one section', () => {
-    const list = [ws('a', 'idle', 'p', { machineId: 'm1' }), ws('b', 'idle', 'p', { machineId: 'm2' })];
+    const list = [ws('a', 'needs-feedback', 'p', { machineId: 'm1' }), ws('b', 'needs-feedback', 'p', { machineId: 'm2' })];
     expect(shape(projectSections(list, labelOf))).toEqual([['p', [['a', []], ['b', []]]]]);
   });
 
@@ -164,7 +164,7 @@ describe('projectSections (stages off)', () => {
   });
 
   it('leaves parked workspaces out', () => {
-    expect(shape(projectSections([ws('z', 'parked', 'p'), ws('y', 'idle', 'q')], labelOf))).toEqual([
+    expect(shape(projectSections([ws('z', 'parked', 'p'), ws('y', 'needs-feedback', 'q')], labelOf))).toEqual([
       ['q', [['y', []]]],
     ]);
   });
@@ -183,7 +183,7 @@ describe('listOrder (stages off)', () => {
 
   it('ignores stages: nothing is lifted or moved below', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 1 } };
-    const staged = [ws('d', 'idle', 'a', done), ws('n', 'needs-feedback', 'b'), ws('w', 'working', 'a')];
+    const staged = [ws('d', 'needs-feedback', 'a', done), ws('n', 'needs-feedback', 'b'), ws('w', 'working', 'a')];
     expect(listOrder(staged, null, false).map((w) => w.id)).toEqual(['d', 'n', 'w']);
   });
 });

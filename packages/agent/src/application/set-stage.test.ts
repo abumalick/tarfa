@@ -18,8 +18,6 @@ function setup(opts: { ancestor?: boolean } = {}) {
   } as unknown as TmuxPort;
   const setStage = vi.fn();
   const stagesFor = vi.fn(async () => stages);
-  const onWaitingStaged = vi.fn();
-  const onNonWaitingStaged = vi.fn();
   const onStaged = vi.fn();
   const deps: SetStageDeps = {
     tmux,
@@ -27,12 +25,10 @@ function setup(opts: { ancestor?: boolean } = {}) {
     sessionPrefix: 'perch-',
     stageConfig: { stagesFor },
     status: { setStage },
-    onWaitingStaged,
-    onNonWaitingStaged,
     onStaged,
   };
   const run = (stage: string, pane = '%1') => setStageFromCli(deps, { pane, pid: 200, stage });
-  return { run, setStage, stagesFor, onWaitingStaged, onNonWaitingStaged, onStaged };
+  return { run, setStage, stagesFor, onStaged };
 }
 
 describe('setStageFromCli', () => {
@@ -44,23 +40,19 @@ describe('setStageFromCli', () => {
     expect(t.onStaged).not.toHaveBeenCalled();
   });
 
-  it("stores a waiting stage with the list's spelling and marks the turn", async () => {
+  it("stores a waiting stage with the list's spelling", async () => {
     const t = setup();
     expect(await t.run(' in REVIEW ')).toEqual({ result: 'set', stage: stages[1] });
     expect(t.stagesFor).toHaveBeenCalledWith('/w/proj');
     expect(t.setStage).toHaveBeenCalledWith('perch-a', { name: 'In review', kind: 'waiting' });
-    expect(t.onWaitingStaged).toHaveBeenCalledWith('perch-a');
-    expect(t.onNonWaitingStaged).not.toHaveBeenCalled();
     expect(t.onStaged).toHaveBeenCalledWith('perch-a');
   });
 
-  it('sets an active or done stage without marking the turn', async () => {
+  it('sets an active or done stage', async () => {
     const t = setup();
     await t.run('In progress');
     await t.run('shipped');
     expect(t.setStage).toHaveBeenCalledTimes(2);
-    expect(t.onWaitingStaged).not.toHaveBeenCalled();
-    expect(t.onNonWaitingStaged).toHaveBeenCalledTimes(2);
     expect(t.onStaged).toHaveBeenCalledTimes(2);
   });
 

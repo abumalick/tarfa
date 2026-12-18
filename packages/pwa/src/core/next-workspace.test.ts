@@ -15,17 +15,17 @@ const ws = (id: string, status: WorkspaceStatus, machineId = 'm'): Workspace => 
 
 describe('nextWorkspace', () => {
   it('takes the one after the active one when the active one still needs you', () => {
-    const list = [ws('a', 'needs-feedback'), ws('b', 'needs-feedback'), ws('c', 'idle')];
+    const list = [ws('a', 'needs-feedback'), ws('b', 'needs-feedback'), ws('c', 'needs-feedback')];
     expect(nextWorkspace(list, list[0]!)?.id).toBe('b');
   });
 
   it('wraps to the top once the active one has gone to work', () => {
-    const list = [ws('n1', 'needs-feedback'), ws('n2', 'idle'), ws('w1', 'working'), ws('a', 'working'), ws('w2', 'working')];
+    const list = [ws('n1', 'needs-feedback'), ws('n2', 'needs-feedback'), ws('w1', 'working'), ws('a', 'working'), ws('w2', 'working')];
     expect(nextWorkspace(list, list[3]!)?.id).toBe('n1');
   });
 
   it('cycles past a skipped one instead of bouncing back to it', () => {
-    const list = [ws('a', 'needs-feedback'), ws('b', 'needs-feedback'), ws('c', 'needs-hands')];
+    const list = [ws('a', 'needs-feedback'), ws('b', 'needs-feedback'), ws('c', 'needs-feedback')];
     expect(nextWorkspace(list, list[1]!)?.id).toBe('c');
     expect(nextWorkspace(list, list[2]!)?.id).toBe('a');
   });
@@ -36,7 +36,7 @@ describe('nextWorkspace', () => {
   });
 
   it('has nothing to offer when the active one is the only candidate', () => {
-    expect(nextWorkspace([ws('a', 'idle')], ws('a', 'idle'))).toBeNull();
+    expect(nextWorkspace([ws('a', 'needs-feedback')], ws('a', 'needs-feedback'))).toBeNull();
   });
 
   it('tells apart workspaces with the same id on different machines', () => {
@@ -45,7 +45,7 @@ describe('nextWorkspace', () => {
   });
 
   it('starts from the top when the active one is no longer listed', () => {
-    const list = [ws('a', 'needs-feedback'), ws('b', 'idle')];
+    const list = [ws('a', 'needs-feedback'), ws('b', 'needs-feedback')];
     expect(nextWorkspace(list, ws('gone', 'working'))?.id).toBe('a');
   });
 
@@ -54,7 +54,7 @@ describe('nextWorkspace', () => {
       { ...ws('c', 'needs-feedback'), parentId: 'p' },
       ws('n', 'needs-feedback'),
       ws('p', 'working'),
-      ws('i', 'idle'),
+      ws('i', 'needs-feedback'),
     ];
     expect(nextWorkspace(list, list[2]!)?.id).toBe('c');
     expect(nextWorkspace(list, list[0]!)?.id).toBe('n');
@@ -63,7 +63,7 @@ describe('nextWorkspace', () => {
   it('skips a row folded under a waiting or done stage', () => {
     const review = { stage: { name: 'In review', kind: 'waiting' as const, since: 0 } };
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
-    const list = [ws('a', 'needs-feedback'), { ...ws('r', 'idle'), ...review }, { ...ws('d', 'idle'), ...done }, ws('i', 'idle')];
+    const list = [ws('a', 'needs-feedback'), { ...ws('r', 'finished'), ...review }, { ...ws('d', 'finished'), ...done }, ws('i', 'needs-feedback')];
     expect(nextWorkspace(list, list[0]!)?.id).toBe('i');
     expect(nextWorkspace(list, list[3]!)?.id).toBe('a');
     expect(nextWorkspace(list, list[1]!)?.id).toBe('a');
@@ -73,27 +73,27 @@ describe('nextWorkspace', () => {
     const blocked = { stage: { name: 'Blocked', kind: 'waiting' as const, since: 0 } };
     const list = [
       ws('a', 'needs-feedback'),
-      { ...ws('q', 'needs-hands'), ...blocked },
-      { ...ws('h', 'needs-feedback'), parentId: 'p' },
+      { ...ws('q', 'needs-feedback'), ...blocked },
       { ...ws('p', 'working'), ...blocked },
+      { ...ws('h', 'needs-feedback'), parentId: 'p' },
       { ...ws('w', 'needs-feedback'), ...blocked, waiting: true as const },
     ];
     expect(nextWorkspace(list, list[0]!)?.id).toBe('q');
     expect(nextWorkspace(list, list[1]!)?.id).toBe('h');
-    expect(nextWorkspace(list, list[2]!)?.id).toBe('a');
+    expect(nextWorkspace(list, list[3]!)?.id).toBe('a');
   });
 
   it('starts from a row that needs you, not a done one, though the done section is listed first', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
     const list = [{ ...ws('d', 'needs-feedback'), ...done }, ws('n', 'needs-feedback')];
-    const gone = ws('closed', 'idle');
+    const gone = ws('closed', 'needs-feedback');
     expect(nextWorkspace(list, gone)?.id).toBe('n');
     expect(nextWorkspace(list, gone, (w) => w.projectPath)?.id).toBe('n');
   });
 
   it('visits a row under a waiting or done stage when stages are off', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
-    const list = [ws('a', 'needs-feedback'), { ...ws('d', 'idle'), ...done }, ws('i', 'idle')];
+    const list = [ws('a', 'needs-feedback'), { ...ws('d', 'finished'), ...done }, ws('i', 'needs-feedback')];
     expect(nextWorkspace(list, list[0]!, null, false)?.id).toBe('d');
   });
 
@@ -106,9 +106,9 @@ describe('nextWorkspace', () => {
 describe('nextWorkspace, grouped by project', () => {
   it('finishes a project before moving to the next one', () => {
     const list = [
-      { ...ws('a1', 'idle'), projectPath: 'a' },
-      { ...ws('b1', 'idle'), projectPath: 'b' },
-      { ...ws('a2', 'idle'), projectPath: 'a' },
+      { ...ws('a1', 'needs-feedback'), projectPath: 'a' },
+      { ...ws('b1', 'needs-feedback'), projectPath: 'b' },
+      { ...ws('a2', 'needs-feedback'), projectPath: 'a' },
     ];
     expect(nextWorkspace(list, list[0]!, (w) => w.projectPath)?.id).toBe('a2');
     expect(nextWorkspace(list, list[0]!)?.id).toBe('b1');

@@ -1,8 +1,9 @@
 import { WORKSPACE_STATUSES } from './workspace-status';
 import type { Workspace } from './workspace';
 
-// A `working` row whose turn is over (a waiting stage, or work pending) reads "Waiting", unless
+// A `working` row whose turn is over with work pending reads "Waiting", unless
 // it waits on its orchestrator, which reads "Needs orchestrator".
+// `waiting` comes from older agents only.
 export function readsWaiting(ws: Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>): boolean {
   return ws.status === 'working' && ws.waitingOn !== 'parent' && !!(ws.waiting || ws.turnEnded);
 }

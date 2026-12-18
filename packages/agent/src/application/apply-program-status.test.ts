@@ -19,8 +19,6 @@ function setup(initial: Record<string, WorkspaceStatus> = {}) {
     deferred: new Set<string>(),
     messagedLast: new Set<string>(),
     sentDuringTool: new Set<string>(),
-    stagedLast: new Set<string>(),
-    stagedDuringTool: new Set<string>(),
     questionPending: new Set<string>(),
     seen: new Map<string, string>(),
     oscTurnEnded: new Set<string>(),
@@ -61,7 +59,7 @@ describe('applyProgramStatus', () => {
 
   // A whole turn can fit between two polls; tmux's change time still moves.
   it('applies the same state again when it was reported anew', () => {
-    const { deps, sets } = setup({ 'perch-aa': 'idle' });
+    const { deps, sets } = setup({ 'perch-aa': 'needs-feedback' });
     applyProgramStatus(deps, [pane('perch-aa', 'idle', 1)]);
     deps.store.set('perch-aa', 'working');
     sets.length = 0;
@@ -108,40 +106,10 @@ describe('applyProgramStatus', () => {
         event: 'OSC7501',
         programState: 'done',
         reason: 'osc-messaged',
-        before: { status: 'working', deferred: false, messagedLast: true, stagedLast: false, questionPending: false },
-        after: { status: 'working', deferred: false, messagedLast: true, stagedLast: false, questionPending: false },
+        before: { status: 'working', deferred: false, messagedLast: true, questionPending: false },
+        after: { status: 'working', deferred: false, messagedLast: true, questionPending: false },
       },
     ]);
-  });
-
-  it('a done after tarfa stage leaves the session working', () => {
-    const { deps, sets, entries } = setup({ 'perch-aa': 'working' });
-    deps.stagedLast.add('perch-aa');
-    applyProgramStatus(deps, [pane('perch-aa', 'working', 1)]);
-    applyProgramStatus(deps, [pane('perch-aa', 'done', 2)]);
-    expect(sets).toEqual([]);
-    expect(entries[0]?.reason).toBe('osc-staged');
-    expect(entries[0]?.after.stagedLast).toBe(true);
-  });
-
-  it('a done on a waiting stage leaves the session working and marks it waiting', () => {
-    const { deps, sets, entries } = setup({ 'perch-aa': 'working' });
-    const store = { ...deps.store, getStage: () => ({ name: 'Blocked', kind: 'waiting' as const, since: 1 }) };
-    const held = { ...deps, store };
-    applyProgramStatus(held, [pane('perch-aa', 'working', 1)]);
-    applyProgramStatus(held, [pane('perch-aa', 'done', 2)]);
-    expect(sets).toEqual([]);
-    expect(entries[0]?.reason).toBe('osc-staged');
-    expect(deps.stagedLast.has('perch-aa')).toBe(true);
-  });
-
-  it('an idle (a Codex turn end) on a waiting stage leaves the session working', () => {
-    const { deps, sets } = setup({ 'perch-aa': 'working' });
-    const held = { ...deps, store: { ...deps.store, getStage: () => ({ name: 'Blocked', kind: 'waiting' as const, since: 1 }) } };
-    applyProgramStatus(held, [pane('perch-aa', 'working', 1)]);
-    applyProgramStatus(held, [pane('perch-aa', 'idle', 2)]);
-    expect(sets).toEqual([]);
-    expect(deps.stagedLast.has('perch-aa')).toBe(true);
   });
 
   // A poll just after a held Stop can still report the turn that ended.
@@ -214,17 +182,6 @@ describe('OSC 7501 and the Stop hook together', () => {
     expect(status()).toBe('needs-feedback');
   });
 
-  it('keeps a turn that ended on tarfa stage working when OSC says done before the Stop lands', () => {
-    const { deps, hook, osc, status } = both('working');
-    osc('working', 1);
-    deps.stagedLast.add('perch-aa');
-    osc('done', 2);
-    expect(status()).toBe('working');
-    hook('Stop', {});
-    expect(status()).toBe('working');
-    expect(deps.deferred.has('perch-aa')).toBe(true);
-  });
-
   it('forgets an OSC turn end once a hook sets the status itself', () => {
     const { deps, hook, osc } = both('working');
     osc('working', 1);
@@ -236,7 +193,7 @@ describe('OSC 7501 and the Stop hook together', () => {
 
 describe('applyProgramStatus and a phone dismissal', () => {
   it('a dismissal never holds back an OSC turn end, and OSC working ends it', () => {
-    const { deps, sets } = setup({ 'perch-aa': 'idle' });
+    const { deps, sets } = setup({ 'perch-aa': 'needs-feedback' });
     const dismissed = new Set(['perch-aa']);
     const withDismissed = { ...deps, dismissed };
     applyProgramStatus(withDismissed, [pane('perch-aa', 'done', 1)]);

@@ -19,7 +19,7 @@ export const settings = {
   showProjectChips: 'Project chips',
   showProjectChipsHint: 'A chip per project under the filter: tap one or several to show only their workspaces, tap All to show every project again.',
   stagesView: 'Task stages',
-  stagesViewHint: 'Groups the list by stage, the active ones first, each thread under its orchestrator’s stage. Needs an up-to-date machine. A turn an agent ends on a waiting stage reads Waiting either way.',
+  stagesViewHint: 'Groups the list by stage, the active ones first, each thread under its orchestrator’s stage. Needs an up-to-date machine.',
   dictation: 'Dictation',
   elevenLabsKey: 'ElevenLabs API key',
   openRouterKey: 'OpenRouter API key',

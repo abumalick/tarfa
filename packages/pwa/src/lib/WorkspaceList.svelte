@@ -732,13 +732,11 @@
      is hidden while a workspace is open. */
   .row[aria-current='true'] { background: var(--surface-press); border-color: var(--accent); }
   .row[data-status='needs-feedback'] { border-left-color: var(--attention); background: var(--attention-tint); }
-  .row[data-status='needs-hands'] { border-left-color: var(--hands); }
   .row[data-status='finished'] { border-left-color: var(--ok); }
   .row[data-status='working'] { border-left-color: var(--accent); }
   .row[data-status='waiting'] { border-left-color: var(--waiting); }
   .row[data-status='review'] { border-left-color: var(--warn); }
   .row[data-status='blocked'] { border-left-color: var(--danger); }
-  .row[data-status='idle'] { border-left-color: var(--idle); }
   /* Parked stays a muted gray rail so it reads as quiet, tucked near the bottom. */
   .row[data-status='parked'] { border-left-color: var(--text-dim); }
 
@@ -822,8 +820,6 @@
   .badge[data-status='waiting'] { color: var(--waiting); }
   .badge[data-status='review'] { color: var(--warn); }
   .badge[data-status='blocked'] { color: var(--danger); }
-  .badge[data-status='idle'] { color: var(--idle); }
-  .badge[data-status='needs-hands'] { color: var(--hands); }
   .badge[data-status='needs-feedback'] {
     color: var(--attention);
     background: var(--attention-tint);
@@ -880,13 +876,11 @@
   .fold-toggle[aria-expanded='true'] { border-color: var(--accent); }
   .fold-dot { font-size: 0.7rem; line-height: 1; color: var(--text-dim); }
   .fold-dot[data-status='needs-feedback'] { color: var(--attention); }
-  .fold-dot[data-status='needs-hands'] { color: var(--hands); }
   .fold-dot[data-status='finished'] { color: var(--ok); }
   .fold-dot[data-status='working'] { color: var(--accent); }
   .fold-dot[data-status='waiting'] { color: var(--waiting); }
   .fold-dot[data-status='review'] { color: var(--warn); }
   .fold-dot[data-status='blocked'] { color: var(--danger); }
-  .fold-dot[data-status='idle'] { color: var(--idle); }
   ul.children { margin: 0.5rem 0 0 1.25rem; }
   .row-action {
     flex: 0 0 auto;

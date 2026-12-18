@@ -104,9 +104,6 @@ export interface ConnectionHandlerDeps {
   dismiss?: (id: string) => void;
   // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
   holdTurn?: (id: string, held: boolean) => void;
-  // Drops WsServer's staged mark (clearStaged), as a non-waiting `tarfa stage` does: the row
-  // must stop reading "Waiting" once the phone moves it out of a waiting stage.
-  clearStaged?: (id: string) => void;
   repoRemote?: RepoRemotePort;
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
@@ -421,12 +418,12 @@ export class ConnectionHandler {
           }
           return;
         }
-        // An "Idle" or "Waiting" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
-        const waits = message.status === 'idle' || (message.status === 'working' && message.waiting === true);
+        // A "Waiting" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
+        const waits = message.status === 'working' && message.waiting === true;
         if (waits && status.get(message.workspaceId) === 'needs-feedback') {
           this.deps.dismiss?.(message.workspaceId);
         }
-        this.deps.holdTurn?.(message.workspaceId, message.status === 'working' && message.waiting === true);
+        this.deps.holdTurn?.(message.workspaceId, waits);
         // The store's onChange (wired in WsServer) broadcasts the refreshed workspace to
         // every connection, so the sender and other devices both observe the new status.
         status.set(message.workspaceId, message.status);
@@ -674,8 +671,7 @@ export class ConnectionHandler {
     this.conn.send({ type: 'launchers', detected, custom });
   }
 
-  // A waiting or done pick on a row that needs feedback also marks it seen, like setStatus idle.
-  // Nothing else here moves the status: the stage says where the task is, not what runs now.
+  // The stage says where the task is, not what runs now, so a pick leaves the status alone.
   private async setStage(workspaceId: string, name: string): Promise<void> {
     const { stageConfig, status, parked } = this.deps;
     if (!stageConfig) return;
@@ -684,13 +680,7 @@ export class ConnectionHandler {
     if (projectPath === undefined) return;
     const stage = findStage(await stageConfig.stagesFor(projectPath), name);
     if (!stage) return;
-    // Before setStage, whose change listener pushes the row.
-    if (stage.kind !== 'waiting') this.deps.clearStaged?.(workspaceId);
     status.setStage(workspaceId, { name: stage.name, kind: stage.kind });
-    if (stage.kind !== 'active' && status.get(workspaceId) === 'needs-feedback') {
-      this.deps.dismiss?.(workspaceId);
-      status.set(workspaceId, 'idle');
-    }
   }
 
   private async allowedRoots(): Promise<string[]> {

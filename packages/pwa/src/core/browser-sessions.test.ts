@@ -12,7 +12,7 @@ function ws(id: string): Workspace {
     command: 'claude',
     createdAt: 0,
     lastActivityAt: 0,
-    status: 'idle',
+    status: 'needs-feedback',
   };
 }
 

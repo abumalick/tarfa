@@ -52,7 +52,7 @@ describe('findWorkspaceIds', () => {
 });
 
 describe('linkTarget', () => {
-  const ws = (machineId: string, id: string, status = 'idle') => ({ machineId, id, status });
+  const ws = (machineId: string, id: string, status = 'needs-feedback') => ({ machineId, id, status });
 
   it('returns the listed workspace with that id', () => {
     expect(linkTarget([ws('mac', 'perch-aaaaaa')], 'perch-aaaaaa', null)).toEqual(ws('mac', 'perch-aaaaaa'));

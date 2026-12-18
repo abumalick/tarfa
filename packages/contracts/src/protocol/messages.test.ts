@@ -426,6 +426,13 @@ describe('setStage', () => {
 });
 
 describe('workspaceSchema', () => {
+  // An older peer still sends the retired statuses; a strict enum would drop its whole message.
+  it.each(['idle', 'needs-hands'])('reads the retired status %s as needs-feedback, both ways', (status) => {
+    expect(workspaceSchema.parse({ ...sampleWorkspace, status }).status).toBe('needs-feedback');
+    expect(parseClientMessage({ type: 'setStatus', workspaceId: 'a', status })).toMatchObject({ status: 'needs-feedback' });
+    expect(workspaceSchema.safeParse({ ...sampleWorkspace, status: 'busy' }).success).toBe(false);
+  });
+
   it('keeps stage, stages and waiting on the wire', () => {
     const staged = {
       ...sampleWorkspace,

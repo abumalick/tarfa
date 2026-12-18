@@ -83,8 +83,6 @@ interface Marks {
   deferred: Set<string>;
   messagedLast: MarkSet;
   sentDuringTool: MarkSet;
-  stagedLast: MarkSet;
-  stagedDuringTool: MarkSet;
   questionPending: Set<string>;
   // The sessions whose needs-feedback the phone dismissed; optional, as only WsServer has a phone.
   dismissed?: Set<string>;
@@ -117,27 +115,11 @@ export function markSent(marks: Pick<Marks, 'sentDuringTool' | 'messagedLast'>, 
   marks.messagedLast.add(id);
 }
 
-// `tarfa stage` to a waiting stage, the same way: the turn that ends on it waits instead of asking.
-export function markStaged(marks: Pick<Marks, 'stagedDuringTool' | 'stagedLast'>, id: string): void {
-  marks.stagedDuringTool.add(id);
-  marks.stagedLast.add(id);
-}
-
-// `tarfa stage` to an active or done stage: the turn waits only if the last stage set was a waiting one.
-export function clearStaged(marks: Pick<Marks, 'stagedDuringTool' | 'stagedLast'>, id: string): void {
-  marks.stagedDuringTool.delete(id);
-  marks.stagedLast.delete(id);
-}
-
-// The sessions whose needs-feedback an OSC 7501 turn end set (applyProgramStatus); optional, as
-// only WsServer reads OSC.
-
 function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): HookEntryState {
   return {
     ...(status ? { status } : {}),
     deferred: marks.deferred.has(id),
     messagedLast: marks.messagedLast.has(id),
-    stagedLast: marks.stagedLast.has(id),
     questionPending: marks.questionPending.has(id),
     ...(marks.dismissed ? { dismissed: marks.dismissed.has(id) } : {}),
     ...(marks.turnEnded ? { turnEnded: marks.turnEnded.has(id) } : {}),
@@ -149,8 +131,7 @@ function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): H
 // `deferred` is deliberately in-memory: losing it on restart costs at most one extra "Needs
 // you", never a missed one. `messagedLast` holds the sessions whose last main-loop tool call was
 // SendMessage; WsServer backs it with the status store, since it also drives a child's
-// `waitingOn` that `tarfa ls` reads. `stagedLast` holds those whose last one ran `tarfa stage`;
-// durable like `messagedLast`, but it drives nothing else.
+// `waitingOn` that `tarfa ls` reads.
 // `questionPending` holds the Codex sessions with a question waiting on the user.
 // `turnEnded` holds those whose turn is over though `working` is held. It is not `deferred`, which
 // outlives the turn that resumes; durable, so the row does not read "Working" again after a restart.
@@ -158,7 +139,7 @@ function state(marks: Marks, status: WorkspaceStatus | undefined, id: string): H
 // `oscTurnEnded` holds the sessions whose needs-feedback an OSC 7501 turn end set (applyProgramStatus).
 export function applyHookEvent(
   deps: {
-    store: Pick<StatusStorePort, 'get' | 'set' | 'setClaudeSessionId'> & Partial<Pick<StatusStorePort, 'getStage'>>;
+    store: Pick<StatusStorePort, 'get' | 'set' | 'setClaudeSessionId'>;
     log?: HookEventLogPort;
     oscTurnEnded?: Set<string>;
   } & Marks,
@@ -174,17 +155,12 @@ export function applyHookEvent(
 
   const currentStatus = deps.store.get(input.sessionName);
   const before = state(deps, currentStatus, input.sessionName);
-  // A turn that ends on a waiting stage, however the stage was set, waits like one that ran
-  // `tarfa stage` last: only a question or a permission prompt raises needs-feedback.
-  const heldByStage = input.event === 'Stop' && deps.store.getStage?.(input.sessionName)?.kind === 'waiting';
   const decision = attentionDecision({
     event: input.event,
     claude: input.claude,
     wasDeferred: before.deferred,
     messagedLast: before.messagedLast,
     sentDuringTool: deps.sentDuringTool.has(input.sessionName),
-    stagedLast: before.stagedLast || heldByStage,
-    stagedDuringTool: deps.stagedDuringTool.has(input.sessionName),
     questionPending: before.questionPending,
     currentStatus,
     endedByOsc: deps.oscTurnEnded?.has(input.sessionName),
@@ -198,14 +174,11 @@ export function applyHookEvent(
     deps.deferred.delete(input.sessionName);
   }
   const startsCodexCall = input.agent === 'codex' && input.event === 'PreToolUse' && decision.reason === 'tool';
-  const endsMarkedCall = decision.reason === 'tarfa-send' || decision.reason === 'tarfa-stage';
-  if (startsCodexCall || (endsMarkedCall && input.agent !== 'codex')) {
+  if (startsCodexCall || (decision.reason === 'tarfa-send' && input.agent !== 'codex')) {
     deps.sentDuringTool.delete(input.sessionName);
-    deps.stagedDuringTool.delete(input.sessionName);
   }
   if (startsCodexCall) {
     deps.messagedLast.delete(input.sessionName);
-    deps.stagedLast.delete(input.sessionName);
   }
   if (decision.messagedLast === 'set') {
     deps.messagedLast.add(input.sessionName);
@@ -214,12 +187,6 @@ export function applyHookEvent(
     deps.messagedLast.delete(input.sessionName);
     deps.sentDuringTool.delete(input.sessionName);
   }
-  if (decision.stagedLast === 'clear') {
-    deps.stagedLast.delete(input.sessionName);
-    deps.stagedDuringTool.delete(input.sessionName);
-  }
-  if (decision.reason === 'stop-staged') deps.stagedLast.add(input.sessionName);
-
   if (HOLDS_ENDED_TURN.has(decision.reason)) {
     // Each held turn end starts the hold limit over (expireHeldTurns), even one with nothing between.
     deps.turnEnded?.delete(input.sessionName);

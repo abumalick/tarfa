@@ -21,7 +21,7 @@ export const settings: Messages['settings'] = {
   showProjectChips: 'Pastilles de projet',
   showProjectChipsHint: 'Une pastille par projet sous le filtre : touchez-en une ou plusieurs pour n’afficher que leurs espaces de travail, touchez Tous pour revoir tous les projets.',
   stagesView: 'Étapes des tâches',
-  stagesViewHint: 'Regroupe la liste par étape, les étapes actives d’abord, chaque fil sous l’étape de son orchestrateur. Demande une machine à jour. Un tour qu’un agent termine sur une étape d’attente s’affiche En attente dans tous les cas.',
+  stagesViewHint: 'Regroupe la liste par étape, les étapes actives d’abord, chaque fil sous l’étape de son orchestrateur. Demande une machine à jour.',
   dictation: 'Dictée',
   elevenLabsKey: 'Clé API ElevenLabs',
   openRouterKey: 'Clé API OpenRouter',

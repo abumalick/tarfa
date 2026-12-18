@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { isWorkspaceStatus, stageKindSchema, type StageKind, type WorkspaceStage, type WorkspaceStatus } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, isWorkspaceStatus, migrateWorkspaceStatus, stageKindSchema, type StageKind, type WorkspaceStage, type WorkspaceStatus } from '@tarfa/contracts';
 import type { StatusStorePort } from '../ports/status-store-port';
 
 interface Entry {
@@ -14,8 +14,6 @@ interface Entry {
   // Last main-loop tool call was SendMessage. Absent means false.
   messagedLast?: true;
   stage?: WorkspaceStage;
-  // Last main-loop tool call was `tarfa stage`. Absent means false.
-  stagedLast?: true;
   // Epoch ms the turn ended while `working` is held. Absent means no such hold.
   turnEndedAt?: number;
 }
@@ -65,9 +63,9 @@ export class FileStatusStore implements StatusStorePort {
     if ((current?.urgent ?? false) === urgent) {
       return;
     }
-    // An id with no status entry yet resolves to the default `idle`; keep its changedAt
+    // An id with no status entry yet resolves to the default status; keep its changedAt
     // untouched so pinning never reshuffles the within-group oldest-first order.
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     this.statuses.set(workspaceId, { ...current, status, urgent });
     for (const listener of this.listeners) {
       listener(workspaceId, status);
@@ -84,7 +82,7 @@ export class FileStatusStore implements StatusStorePort {
     if (current?.claudeSessionId === sessionId) {
       return;
     }
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     this.statuses.set(workspaceId, { ...current, status, claudeSessionId: sessionId });
     this.persist();
   }
@@ -97,7 +95,7 @@ export class FileStatusStore implements StatusStorePort {
     if (this.getMessagedLast(workspaceId) === value) {
       return;
     }
-    const { messagedLast: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: 'idle' as const };
+    const { messagedLast: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: DEFAULT_WORKSPACE_STATUS };
     this.statuses.set(workspaceId, value ? { ...current, messagedLast: true } : current);
     this.persist();
   }
@@ -108,25 +106,12 @@ export class FileStatusStore implements StatusStorePort {
 
   setStage(workspaceId: string, stage: { name: string; kind: StageKind }): void {
     const current = this.statuses.get(workspaceId);
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     const since = current?.stage?.name === stage.name ? current.stage.since : this.now();
     this.statuses.set(workspaceId, { ...current, status, stage: { ...stage, since } });
     for (const listener of this.listeners) {
       listener(workspaceId, status);
     }
-    this.persist();
-  }
-
-  getStagedLast(workspaceId: string): boolean {
-    return this.statuses.get(workspaceId)?.stagedLast === true;
-  }
-
-  setStagedLast(workspaceId: string, value: boolean): void {
-    if (this.getStagedLast(workspaceId) === value) {
-      return;
-    }
-    const { stagedLast: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: 'idle' as const };
-    this.statuses.set(workspaceId, value ? { ...current, stagedLast: true } : current);
     this.persist();
   }
 
@@ -142,7 +127,7 @@ export class FileStatusStore implements StatusStorePort {
     if (this.getTurnEnded(workspaceId) === value) {
       return;
     }
-    const { turnEndedAt: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: 'idle' as const };
+    const { turnEndedAt: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: DEFAULT_WORKSPACE_STATUS };
     this.statuses.set(workspaceId, value ? { ...current, turnEndedAt: this.now() } : current);
     this.persist();
   }
@@ -204,11 +189,12 @@ export class FileStatusStore implements StatusStorePort {
   }
 }
 
-// `postponed` was renamed to `parked`. Existing ~/.tarfa/status.json files on each agent
-// machine still hold the old literal, and nothing syncs config between machines — so
+// `postponed` was renamed to `parked`, and two statuses were merged into `needs-feedback`
+// (migrateWorkspaceStatus). Existing ~/.tarfa/status.json files on each agent
+// machine still hold the old literals, and nothing syncs config between machines — so
 // migrate at read rather than requiring a manual step per machine.
 function migrateStatus(value: unknown): unknown {
-  return value === 'postponed' ? 'parked' : value;
+  return value === 'postponed' ? 'parked' : migrateWorkspaceStatus(value);
 }
 
 // Accept both the current `{ status, changedAt }` shape and the legacy bare-string
@@ -229,7 +215,10 @@ function parseEntry(value: unknown): Entry | undefined {
       stagedLast?: unknown;
       turnEndedAt?: unknown;
     };
-    const migrated = migrateStatus(status);
+    // `stagedLast` used to hold a turn that had ended on a waiting stage at `working`, where nothing
+    // would end it now; with another hold beside it, the row still waits on that one.
+    const heldByStage = status === 'working' && stagedLast === true && messagedLast !== true && typeof turnEndedAt !== 'number';
+    const migrated = heldByStage ? 'needs-feedback' : migrateStatus(status);
     if (isWorkspaceStatus(migrated)) {
       return {
         status: migrated,
@@ -238,7 +227,6 @@ function parseEntry(value: unknown): Entry | undefined {
         claudeSessionId: typeof claudeSessionId === 'string' ? claudeSessionId : undefined,
         ...(messagedLast === true ? { messagedLast: true as const } : {}),
         ...(parseStage(stage) ? { stage: parseStage(stage) } : {}),
-        ...(stagedLast === true ? { stagedLast: true as const } : {}),
         ...(typeof turnEndedAt === 'number' ? { turnEndedAt } : {}),
       };
     }

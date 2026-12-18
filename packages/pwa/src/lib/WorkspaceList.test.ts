@@ -622,7 +622,7 @@ describe('WorkspaceList orchestrator nesting', () => {
   const childWaits = {
     ...ws, id: 'perch-c2', name: 'child-waits', status: 'working', parentId: 'perch-o', waitingOn: 'parent',
   };
-  const other = { ...ws, id: 'perch-x', name: 'other', status: 'idle' };
+  const other = { ...ws, id: 'perch-x', name: 'other', status: 'needs-feedback' };
   const list = [childAsks, other, childWaits, parent];
   // jsdom has no Web Animations API; reduced motion makes the fold's slide a no-op.
   beforeEach(() => {
@@ -838,7 +838,7 @@ describe('WorkspaceList grouped by project', () => {
   });
 
   it('drops the folder a row shares with its header, and keeps one that differs', () => {
-    const child = at('c', 'tools', 'idle', { parentId: 'a1' });
+    const child = at('c', 'tools', 'needs-feedback', { parentId: 'a1' });
     const store = { ...fakeStore([...list, child], machines), groupByProject: true };
     store.expandedParents.add('mac:a1');
     const { container } = render(WorkspaceList, { props: { store: store as never } });
@@ -945,9 +945,9 @@ describe('WorkspaceList stages', () => {
   const list = [
     at('asks', 'needs-feedback', 'In review'),
     at('runs', 'working', 'In progress'),
-    at('r1', 'idle', 'In review'),
+    at('r1', 'needs-feedback', 'In review'),
     at('r2', 'working', 'In review', { waiting: true }),
-    at('d1', 'idle', 'Done'),
+    at('d1', 'needs-feedback', 'Done'),
   ];
   const stagedStore = (...args: Parameters<typeof fakeStore>) => ({
     ...fakeStore(...args),
@@ -1020,10 +1020,10 @@ describe('WorkspaceList stages', () => {
   });
 
   it('heads the rows with no stage only when other stages are listed', () => {
-    const { unmount } = render(WorkspaceList, { props: { store: stagedStore([at('a', 'idle'), at('b', 'working')]) as never } });
+    const { unmount } = render(WorkspaceList, { props: { store: stagedStore([at('a', 'needs-feedback'), at('b', 'working')]) as never } });
     expect(headings()).toEqual([]);
     unmount();
-    render(WorkspaceList, { props: { store: stagedStore([at('a', 'idle'), at('d', 'idle', 'Done')]) as never } });
+    render(WorkspaceList, { props: { store: stagedStore([at('a', 'needs-feedback'), at('d', 'needs-feedback', 'Done')]) as never } });
     expect(headings()).toEqual(['Done — ready to close 1 ›', 'No stage 1 ›']);
   });
 
@@ -1066,7 +1066,7 @@ describe('WorkspaceList stages', () => {
 
   it('puts no ✕ outside the done section: not on a done child of an orchestrator under another stage', () => {
     const parent = at('lead', 'working', 'In progress');
-    const child = at('helper', 'idle', 'Done', { parentId: 'lead' });
+    const child = at('helper', 'needs-feedback', 'Done', { parentId: 'lead' });
     const { container } = render(WorkspaceList, {
       props: { store: { ...stagedStore([child, parent]), expandedParents: new Set(['mac:lead']) } as never },
     });
@@ -1076,7 +1076,7 @@ describe('WorkspaceList stages', () => {
 
   it('puts a ✕ on a done orchestrator only, not on its children under other stages', () => {
     const parent = at('lead', 'needs-feedback', 'Done');
-    const child = at('helper', 'idle', 'In progress', { parentId: 'lead' });
+    const child = at('helper', 'needs-feedback', 'In progress', { parentId: 'lead' });
     render(WorkspaceList, {
       props: { store: { ...stagedStore([child, parent]), expandedParents: new Set(['mac:lead']) } as never },
     });
@@ -1098,8 +1098,8 @@ describe('WorkspaceList stages', () => {
   });
 
   it('puts a ▶ on an orchestrator under review, and on its review child, each moving its own row', async () => {
-    const parent = at('lead', 'idle', 'In review');
-    const child = at('helper', 'idle', 'In review', { parentId: 'lead' });
+    const parent = at('lead', 'needs-feedback', 'In review');
+    const child = at('helper', 'needs-feedback', 'In review', { parentId: 'lead' });
     const store = { ...stagedStore([child, parent]), expandedParents: new Set(['mac:lead']), setStage: vi.fn() };
     render(WorkspaceList, { props: { store: store as never } });
     const resumes = screen.getAllByRole('button', { name: /^Move / });
@@ -1116,7 +1116,7 @@ describe('WorkspaceList stages', () => {
 
   it('puts a ▶ on a To do row, toward In progress, and none on an In progress row', () => {
     const withTodo = [{ name: 'To do', kind: 'active' as const }, ...stages];
-    const row = (id: string, s: (typeof withTodo)[number]) => ({ ...at(id, 'idle'), stages: withTodo, stage: { ...s, since: 0 } });
+    const row = (id: string, s: (typeof withTodo)[number]) => ({ ...at(id, 'needs-feedback'), stages: withTodo, stage: { ...s, since: 0 } });
     render(WorkspaceList, { props: { store: stagedStore([row('later', withTodo[0]!), row('now', withTodo[1]!)]) as never } });
     expect(screen.getAllByRole('button', { name: /^Move / }).map((b) => b.getAttribute('aria-label'))).toEqual([
       'Move later to In progress',
@@ -1135,7 +1135,7 @@ describe('WorkspaceList stages', () => {
   it('with the setting off and grouped, glows only the row that lifted its project, as before', async () => {
     const machines = [{ id: 'mac', name: 'Mac', defaultPath: '/home/u/workspace' }];
     const inP = (folder: string, w: object) => ({ ...w, projectPath: `/home/u/workspace/${folder}` });
-    const before = [inP('web', at('w1', 'idle')), inP('api', at('a1', 'working')), inP('api', at('a2', 'working'))];
+    const before = [inP('web', at('w1', 'needs-feedback')), inP('api', at('a1', 'working')), inP('api', at('a2', 'working'))];
     const store = { ...fakeStore(before, machines), groupByProject: true };
     const { container, rerender } = render(WorkspaceList, { props: { store: store as never } });
     const after = [inP('api', at('a1', 'needs-feedback')), inP('api', at('a2', 'needs-feedback')), before[0]];

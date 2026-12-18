@@ -6,7 +6,7 @@ import type { MachineConfig } from './settings-store';
 
 const machines: MachineConfig[] = [{ id: 'm', name: 'm', addresses: ['wss://m'], agentKey: 'k', defaultPath: '/home/u/workspace' }];
 const at = (id: string, root: string | null, over: Partial<Workspace> = {}): Workspace => ({
-  machineId: 'm', id, name: id, projectPath: `/home/u/workspace/${root ?? 'plain'}`, command: 'bash', createdAt: 0, lastActivityAt: 0, status: 'idle',
+  machineId: 'm', id, name: id, projectPath: `/home/u/workspace/${root ?? 'plain'}`, command: 'bash', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback',
   ...(root === null ? {} : { project: { root: `/home/u/workspace/${root}` } }),
   ...over,
 });

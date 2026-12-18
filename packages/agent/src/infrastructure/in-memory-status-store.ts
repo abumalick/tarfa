@@ -1,4 +1,4 @@
-import type { StageKind, WorkspaceStage, WorkspaceStatus } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, type StageKind, type WorkspaceStage, type WorkspaceStatus } from '@tarfa/contracts';
 import type { StatusStorePort } from '../ports/status-store-port';
 
 interface Entry {
@@ -9,12 +9,11 @@ interface Entry {
   claudeSessionId?: string;
   messagedLast?: boolean;
   stage?: WorkspaceStage;
-  stagedLast?: boolean;
   turnEndedAt?: number;
 }
 
 // Last-write-wins, in-memory. Both hook events and the PWA's setStatus message write here;
-// the value resets on agent restart (sessions then show `idle` until the next hook event).
+// the value resets on agent restart (sessions then show `needs-feedback` until the next hook event).
 export class InMemoryStatusStore implements StatusStorePort {
   private readonly statuses = new Map<string, Entry>();
   private readonly listeners: Array<(id: string, status: WorkspaceStatus) => void> = [];
@@ -50,7 +49,7 @@ export class InMemoryStatusStore implements StatusStorePort {
     if ((current?.urgent ?? false) === urgent) {
       return;
     }
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     // Keep changedAt untouched so pinning never reshuffles the within-group order; a
     // brand-new entry gets `now()` to satisfy the required field.
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, urgent });
@@ -68,7 +67,7 @@ export class InMemoryStatusStore implements StatusStorePort {
     if (current?.claudeSessionId === sessionId) {
       return;
     }
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, claudeSessionId: sessionId });
   }
 
@@ -81,7 +80,7 @@ export class InMemoryStatusStore implements StatusStorePort {
       return;
     }
     const current = this.statuses.get(workspaceId);
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, messagedLast: value });
   }
 
@@ -91,25 +90,12 @@ export class InMemoryStatusStore implements StatusStorePort {
 
   setStage(workspaceId: string, stage: { name: string; kind: StageKind }): void {
     const current = this.statuses.get(workspaceId);
-    const status = current?.status ?? 'idle';
+    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
     const since = current?.stage?.name === stage.name ? current.stage.since : this.now();
     this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, stage: { ...stage, since } });
     for (const listener of this.listeners) {
       listener(workspaceId, status);
     }
-  }
-
-  getStagedLast(workspaceId: string): boolean {
-    return this.statuses.get(workspaceId)?.stagedLast ?? false;
-  }
-
-  setStagedLast(workspaceId: string, value: boolean): void {
-    if (this.getStagedLast(workspaceId) === value) {
-      return;
-    }
-    const current = this.statuses.get(workspaceId);
-    const status = current?.status ?? 'idle';
-    this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, stagedLast: value });
   }
 
   getTurnEnded(workspaceId: string): boolean {
@@ -124,7 +110,7 @@ export class InMemoryStatusStore implements StatusStorePort {
     if (this.getTurnEnded(workspaceId) === value) {
       return;
     }
-    const { turnEndedAt: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: 'idle' as const, changedAt: this.now() };
+    const { turnEndedAt: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: DEFAULT_WORKSPACE_STATUS, changedAt: this.now() };
     this.statuses.set(workspaceId, value ? { ...current, turnEndedAt: this.now() } : current);
   }
 

@@ -374,12 +374,12 @@ use them:
 - `tarfa peek <workspace id> [-n <lines>]`: its status line and the last 40 (or N) non-blank lines
   of its pane.
 - `tarfa wait <workspace id>... [--timeout <seconds, at least 10>]`: blocks until a named child stops working
-  and prints `<id> <state>` for each one stopped (`needs-orchestrator`, `needs-feedback`, `idle`,
+  and prints `<id> <state>` for each one stopped (`needs-orchestrator`, `needs-feedback`,
   `finished`, `parked`, `gone`). Exit 0 for a stop, 124 for the timeout, 2 for bad arguments, 1 for
   anything else. It gives a state left over from before a `tarfa send` or `tarfa spawn` time to
   change, so a stop it finds already there takes about 10 s to report. It reads the reported status:
   a Codex child whose hooks are untrusted on a stock tmux, or a Pi child without the Tarfa extension,
-  reads `idle` while it works. A workspace that is not a child and ended its turn on `tarfa send`
+  reads `needs-feedback` while it works. A workspace that is not a child and ended its turn on `tarfa send`
   stays `working`, so name a `--timeout` for those.
 
 `tarfa unpark <workspace id>...` reopens parked workspaces and `tarfa close <workspace id>...`

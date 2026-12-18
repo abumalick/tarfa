@@ -35,7 +35,7 @@ import { connectBrowserUpstream } from '../infrastructure/ws-browser-stream-sock
 import { wsFrameSocket } from '../infrastructure/ws-frame-socket';
 import type { HookEventEntry } from '../ports/hook-event-log-port';
 import type { MessageLogEntry } from '../ports/message-log-port';
-import type { AgentMessage } from '@tarfa/contracts';
+import type { AgentMessage, Workspace } from '@tarfa/contracts';
 import {
   SecureSession,
   IkInitiator,
@@ -1027,7 +1027,7 @@ describe('WsServer (E2E, real tmux)', () => {
     });
   });
 
-  it('pushes Waiting when the pane ends a turn on a waiting stage before the Stop hook lands', async () => {
+  it('pushes Needs you when the pane ends a turn on a waiting stage before the Stop hook lands', async () => {
     const home = await mkdtemp(join(tmpdir(), 'perch-held-'));
     dirs.push(home);
     const config = testConfig(home);
@@ -1074,15 +1074,15 @@ describe('WsServer (E2E, real tmux)', () => {
     await new Promise((r) => socket.once('open', r));
     socket.send(JSON.stringify({ type: 'auth', token: '' }));
     await nextMessage(socket); // authResult
-    const updates: Array<boolean | undefined> = [];
+    const updates: Workspace[] = [];
     socket.on('message', (raw) => {
       const msg = JSON.parse(raw.toString()) as AgentMessage;
-      if (msg.type === 'workspaceUpdated' && msg.workspace.id === 'perch-ask') updates.push(msg.workspace.waiting);
+      if (msg.type === 'workspaceUpdated' && msg.workspace.id === 'perch-ask') updates.push(msg.workspace);
     });
     await new Promise((r) => setTimeout(r, 200));
     state = 'done';
-    await vi.waitFor(() => expect(updates.at(-1)).toBe(true));
-    expect(status.get('perch-ask')).toBe('working');
+    await vi.waitFor(() => expect(updates.at(-1)).toMatchObject({ status: 'needs-feedback', stage: { name: 'Blocked' } }));
+    expect(updates.at(-1)).not.toHaveProperty('waiting');
     await new Promise<void>((resolve) => {
       socket.on('close', () => resolve());
       socket.close();
@@ -1302,7 +1302,7 @@ describe('WsServer (E2E, real tmux)', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ result: 'unparked' });
     expect(await deps.parked.get(name)).toBeUndefined();
-    expect(deps.status.get(name)).toBe('idle');
+    expect(deps.status.get(name)).toBe('needs-feedback');
     const { stdout } = await exec('tmux', ['display-message', '-p', '-t', name, '#{pane_title}|#{@tarfa_parent}']);
     expect(stdout.trim()).toBe('✳ audit workflows #1077|perch-orch');
     expect(await (await post({ id: name })).json()).toEqual({ result: 'not-parked' });
@@ -2827,7 +2827,7 @@ describe('WsServer POST /stage', () => {
     await post('/hooks', { sessionName: 'perch-child-1', event: 'Stop', claude: {} });
   };
 
-  it('stores a waiting stage from the project of the workspace and its turn end waits', async () => {
+  it('stores a waiting stage from the project of the workspace, and its turn end needs the user', async () => {
     const { status, asked, post } = await stageServer();
     const res = await post('/stage', stage);
     expect(res.status).toBe(200);
@@ -2835,25 +2835,15 @@ describe('WsServer POST /stage', () => {
     // The broadcast that follows reads the same project's list again.
     expect(new Set(asked)).toEqual(new Set(['/w/proj']));
     expect(status.getStage('perch-child-1')).toMatchObject({ name: 'In review', kind: 'waiting' });
-    expect(status.getStagedLast('perch-child-1')).toBe(true);
-    await endTurn(post);
     expect(status.get('perch-child-1')).toBe('working');
-  });
-
-  it('stores an active stage without marking the turn', async () => {
-    const { status, post } = await stageServer();
-    expect(await (await post('/stage', { ...stage, stage: 'In progress' })).json()).toMatchObject({ result: 'set' });
-    expect(status.getStage('perch-child-1')).toMatchObject({ name: 'In progress', kind: 'active' });
-    expect(status.getStagedLast('perch-child-1')).toBe(false);
     await endTurn(post);
     expect(status.get('perch-child-1')).toBe('needs-feedback');
   });
 
-  it('a non-waiting stage set after a waiting one in the same turn clears the wait', async () => {
+  it('stores an active stage', async () => {
     const { status, post } = await stageServer();
-    await post('/stage', stage);
-    await post('/stage', { ...stage, stage: 'In progress' });
-    expect(status.getStagedLast('perch-child-1')).toBe(false);
+    expect(await (await post('/stage', { ...stage, stage: 'In progress' })).json()).toMatchObject({ result: 'set' });
+    expect(status.getStage('perch-child-1')).toMatchObject({ name: 'In progress', kind: 'active' });
     await endTurn(post);
     expect(status.get('perch-child-1')).toBe('needs-feedback');
   });
@@ -2886,42 +2876,37 @@ describe('WsServer POST /stage', () => {
     return { send: (m: unknown) => socket.send(JSON.stringify(m)), received, close: () => socket.close() };
   }
 
-  it('a phone pick of a waiting stage on a needs-feedback row outlasts the idle prompt', async () => {
+  it('a phone pick of a waiting stage, and the pick back, leave a row needing you', async () => {
     const { status, post } = await stageServer();
     status.set('perch-child-1', 'needs-feedback');
     const client = await phone();
-    client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'in review' });
-    await until(async () => status.get('perch-child-1') === 'idle');
-    await post('/hooks', idlePrompt);
-    expect(status.get('perch-child-1')).toBe('idle');
-    const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
-    expect(updated?.type === 'workspaceUpdated' && updated.workspace).toMatchObject({
-      stage: { name: 'In review', kind: 'waiting' },
-      stages: [{ name: 'In progress' }, { name: 'In review' }],
-    });
-    client.close();
-  });
-
-  it('a phone "Seen" on a needs-feedback row outlasts the idle prompt', async () => {
-    const { status, post } = await stageServer();
-    status.set('perch-child-1', 'needs-feedback');
-    const client = await phone();
-    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'idle' });
-    await until(async () => status.get('perch-child-1') === 'idle');
-    await post('/hooks', idlePrompt);
-    expect(status.get('perch-child-1')).toBe('idle');
+    for (const name of ['In review', 'In progress']) {
+      const before = client.received.length;
+      client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: name });
+      await until(async () => client.received.slice(before).some((m) => m.type === 'workspaceUpdated'));
+      expect(status.get('perch-child-1')).toBe('needs-feedback');
+      await post('/hooks', idlePrompt);
+      const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+      expect(updated?.type === 'workspaceUpdated' && updated.workspace).toMatchObject({
+        status: 'needs-feedback',
+        stage: { name },
+        stages: [{ name: 'In progress' }, { name: 'In review' }],
+      });
+    }
     client.close();
   });
 
   // Claude Code under the patched tmux with no hooks reports only by OSC 7501: a dismissal must
   // not hold back its next turn end.
-  it('a phone "Seen" never holds back the next OSC turn end', async () => {
+  it('a phone "Waiting" never holds back the next OSC turn end', async () => {
     const program = { current: { state: 'done', changedAt: 1 } };
     const { status } = await stageServer({ program });
     status.set('perch-child-1', 'needs-feedback');
     const client = await phone();
-    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'idle' });
-    await until(async () => status.get('perch-child-1') === 'idle');
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.get('perch-child-1') === 'working');
+    // Moved by hand, so that its return to working shows the poll saw the new turn start.
+    status.set('perch-child-1', 'needs-feedback');
     program.current = { state: 'working', changedAt: 2 };
     await until(async () => status.get('perch-child-1') === 'working');
     program.current = { state: 'done', changedAt: 3 };
@@ -2929,18 +2914,31 @@ describe('WsServer POST /stage', () => {
     client.close();
   });
 
-  it('a phone "Seen" holds only for its own turn: the next turn end asks again', async () => {
+  it('a phone "Waiting" holds only for its own turn: the next turn end asks again', async () => {
     const { status, post } = await stageServer();
     status.set('perch-child-1', 'needs-feedback');
     const client = await phone();
-    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'idle' });
-    await until(async () => status.get('perch-child-1') === 'idle');
+    client.send({ type: 'setStatus', workspaceId: 'perch-child-1', status: 'working', waiting: true });
+    await until(async () => status.get('perch-child-1') === 'working');
     await post('/hooks', { sessionName: 'perch-child-1', event: 'UserPromptSubmit', claude: {} });
     await post('/hooks', { sessionName: 'perch-child-1', event: 'Stop', claude: {} });
     expect(status.get('perch-child-1')).toBe('needs-feedback');
     // Nothing deferred the turn, so its own idle prompt changes nothing either way.
     await post('/hooks', idlePrompt);
     expect(status.get('perch-child-1')).toBe('needs-feedback');
+    client.close();
+  });
+
+  it('a turn that ends on a waiting stage the phone picked while it ran needs the user', async () => {
+    const { status, post } = await stageServer();
+    const client = await phone();
+    client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'In review' });
+    await until(async () => status.getStage('perch-child-1') !== undefined);
+    expect(status.get('perch-child-1')).toBe('working');
+    await endTurn(post);
+    const last = () => client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
+    await until(async () => JSON.stringify(last()).includes('needs-feedback'));
+    expect(last()).toMatchObject({ workspace: { status: 'needs-feedback', stage: { name: 'In review' } } });
     client.close();
   });
 
@@ -2951,21 +2949,6 @@ describe('WsServer POST /stage', () => {
     await until(async () => status.getStage('perch-child-1') !== undefined);
     expect(status.get('perch-child-1')).toBe('working');
     await post('/hooks', idlePrompt);
-    expect(status.get('perch-child-1')).toBe('needs-feedback');
-    client.close();
-  });
-
-  it('a phone pick of an active stage after a waiting `tarfa stage` drops the waiting mark', async () => {
-    const { status, post } = await stageServer();
-    await post('/stage', stage);
-    expect(status.getStagedLast('perch-child-1')).toBe(true);
-    const client = await phone();
-    client.send({ type: 'setStage', workspaceId: 'perch-child-1', stage: 'In progress' });
-    await until(async () => client.received.some((m) => m.type === 'workspaceUpdated' && m.workspace.stage?.name === 'In progress'));
-    expect(status.getStagedLast('perch-child-1')).toBe(false);
-    const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
-    expect(updated?.type === 'workspaceUpdated' && updated.workspace).not.toHaveProperty('waiting');
-    await endTurn(post);
     expect(status.get('perch-child-1')).toBe('needs-feedback');
     client.close();
   });
@@ -3037,20 +3020,6 @@ describe('WsServer POST /stage', () => {
     await post('/hooks', idlePrompt);
     expect(status.get('perch-child-1')).toBe('working');
     expect(status.getTurnEnded('perch-child-1')).toBe(true);
-    client.close();
-  });
-
-  it('pushes the row again when a tool call clears the staged mark with the status unchanged', async () => {
-    const { status, post } = await stageServer();
-    await post('/stage', stage);
-    await post('/hooks', { sessionName: 'perch-child-1', event: 'PostToolUse', claude: { tool_name: 'Bash' } });
-    const client = await phone();
-    const before = client.received.length;
-    await post('/hooks', { sessionName: 'perch-child-1', event: 'PreToolUse', claude: { tool_name: 'Bash' } });
-    expect(status.getStagedLast('perch-child-1')).toBe(false);
-    await until(async () => client.received.slice(before).some((m) => m.type === 'workspaceUpdated'));
-    const updated = client.received.filter((m) => m.type === 'workspaceUpdated').at(-1);
-    expect(updated?.type === 'workspaceUpdated' && updated.workspace).not.toHaveProperty('waiting');
     client.close();
   });
 

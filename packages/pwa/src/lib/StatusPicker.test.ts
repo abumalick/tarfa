@@ -7,8 +7,8 @@ const names = () => screen.getAllByRole('option').map((o) => o.textContent?.trim
 
 describe('StatusPicker without stages', () => {
   it('shows only the activity pill, and no menu until tapped', () => {
-    render(StatusPicker, { props: { status: 'needs-hands', onSelect: vi.fn() } });
-    expect(screen.getByRole('button', { name: 'Activity: Needs hands' }).textContent).toBe('Needs hands');
+    render(StatusPicker, { props: { status: 'review', onSelect: vi.fn() } });
+    expect(screen.getByRole('button', { name: 'Activity: Review' }).textContent).toBe('Review');
     expect(screen.queryByRole('button', { name: /^stage:/i })).toBeNull();
     expect(screen.queryByRole('listbox')).toBeNull();
   });
@@ -22,9 +22,9 @@ describe('StatusPicker without stages', () => {
     expect(screen.getByRole('option', { name: /parked/i })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('checks nothing on a row an older status left Idle or Needs hands, whose pill still names it', async () => {
-    render(StatusPicker, { props: { status: 'idle', onSelect: vi.fn() } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
+  it('checks nothing on a row an old manual status still holds, whose pill still names it', async () => {
+    render(StatusPicker, { props: { status: 'review', onSelect: vi.fn() } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Review' }));
     expect(screen.getAllByRole('option').filter((o) => o.getAttribute('aria-selected') === 'true')).toEqual([]);
   });
 
@@ -49,8 +49,8 @@ describe('StatusPicker without stages', () => {
 
   it('offers Waiting just above Working to an agent that takes it, sent as its own pick', async () => {
     const onSelect = vi.fn();
-    render(StatusPicker, { props: { status: 'idle', canWait: true, onSelect } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Idle' }));
+    render(StatusPicker, { props: { status: 'review', canWait: true, onSelect } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Activity: Review' }));
     expect(names()).toEqual(['● Needs you', '● Waiting', '● Working', '● Parked']);
     await fireEvent.click(screen.getByRole('option', { name: /waiting/i }));
     expect(onSelect).toHaveBeenCalledWith('waiting');

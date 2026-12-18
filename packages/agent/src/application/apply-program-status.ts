@@ -10,14 +10,10 @@ export interface ProgramStatusPane {
   program?: { state: string; changedAt: number };
 }
 
-// `idle` is Codex's turn end (and an Esc interrupt).
-const TURN_ENDS = new Set(['done', 'error', 'idle']);
-
 export interface ApplyProgramStatusDeps {
-  store: Pick<StatusStorePort, 'get' | 'set'> & Partial<Pick<StatusStorePort, 'getStage'>>;
+  store: Pick<StatusStorePort, 'get' | 'set'>;
   deferred: Set<string>;
   messagedLast: MarkSet;
-  stagedLast: MarkSet;
   questionPending: Set<string>;
   // The phone's dismissals (attentionDecision): never read here, only ended by a new turn.
   dismissed?: Set<string>;
@@ -37,7 +33,6 @@ function marks(deps: ApplyProgramStatusDeps, status: WorkspaceStatus | undefined
     ...(status ? { status } : {}),
     deferred: deps.deferred.has(id),
     messagedLast: deps.messagedLast.has(id),
-    stagedLast: deps.stagedLast.has(id),
     questionPending: deps.questionPending.has(id),
     ...(deps.dismissed ? { dismissed: deps.dismissed.has(id) } : {}),
     ...(deps.turnEnded ? { turnEnded: deps.turnEnded.has(id) } : {}),
@@ -60,17 +55,12 @@ export function applyProgramStatus(deps: ApplyProgramStatusDeps, panes: ProgramS
 
     const currentStatus = deps.store.get(name);
     const before = marks(deps, currentStatus, name);
-    // A turn end on a waiting stage is held like one after `tarfa stage` (applyHookEvent).
-    const heldByStage =
-      TURN_ENDS.has(program.state) && deps.store.getStage?.(name)?.kind === 'waiting';
     const decision = programStatusDecision({
       state: program.state,
       currentStatus,
       deferred: before.deferred,
       messagedLast: before.messagedLast,
-      stagedLast: before.stagedLast || heldByStage,
     });
-    if (decision.reason === 'osc-staged') deps.stagedLast.add(name);
     if (decision.deferral === 'clear') deps.deferred.delete(name);
     if (program.state === 'working') deps.dismissed?.delete(name);
     const turnEnd = decision.reason === 'osc-done' || decision.reason === 'osc-idle';
