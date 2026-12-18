@@ -2,7 +2,7 @@
 # Tarfa PreToolUse guard for Claude Code and Codex: refuse Bash commands that kill processes by
 # name or en masse from inside a workspace, and the plain commands that would post into another
 # session's message socket or set the tmux options Tarfa reads a workspace's orchestrator and
-# Codex thread from (docs/MESSAGING.md).
+# Codex thread from, or that would type into the lead's session (docs/MESSAGING.md).
 #
 # The tmux server, the agent and every workspace's CLI run as the same user, so a pattern kill
 # from any one workspace (`pkill -f x` matches nearly every command line) takes all of them down
@@ -53,6 +53,41 @@ reparent_re='[[:space:]](set|setw|set-o[a-z]*|set-w[a-z-]*)[[:space:]].*@(tarfa|
 
 # The agent's status.json names the lead, whose messages carry the user's authority.
 status_write_re='(>[[:space:]]*["'"'"']?|^(tee|mv|cp|dd|install|ln|truncate)[[:space:]].*|^sed[[:space:]]+([^[:space:]]+[[:space:]]+)*(-[a-zA-Z]*i|--in-place)[^[:space:]]*[[:space:]].*)[^[:space:]]*\.(tarfa|perch)/status\.json["'"'"']?[[:space:]]*([0-9&]*>.*)?$'
+
+# What types into a session, or can put another pane first in it: the first pane speaks as the lead.
+# tmux accepts aliases and unambiguous prefixes of each.
+lead_verb_re='[[:space:]](send|send-k[a-z]*|paste[a-z-]*|respawn[a-z-]*|split[a-z-]*|neww|new-w[a-z]*|joinp|join-[a-z]*|movep|movew|move-[a-z]*|swapp|swapw|swap-[a-z]*|linkw|link-[a-z]*|rename|rename-s[a-z]*)([[:space:]]|$)'
+rename_re='[[:space:]](rename|rename-s[a-z]*)[[:space:]]'
+target_re='(^|[[:space:]])(-[A-Za-z]*[ts][[:space:]]+|-[ts])("[^"]*"|'"'[^']*'"'|[^[:space:]]+)'
+
+lead_id() {
+  local re='"([^"]+)"[[:space:]]*:[[:space:]]*\{[^{}]*"lead"[[:space:]]*:[[:space:]]*true' json
+  json=$(cat "$HOME/.tarfa/status.json" 2>/dev/null) || return 1
+  [[ $json =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# Whether a tmux command reaches the lead from another session. tmux resolves each target, so a
+# prefix, `=name:` or a pane id counts; one it cannot resolve (a variable, a parked lead) counts
+# when the command line names the lead.
+reaches_lead() {
+  local rest="$1" lead target session named=0
+  lead=$(lead_id) && [ -n "$lead" ] || return 1
+  [ "$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null)" = "$lead" ] && return 1
+  [[ $cmd =~ (^|[^[:alnum:]_-])$lead([^[:alnum:]_-]|$) ]] && named=1
+  [[ $named = 1 && $rest =~ $rename_re ]] && return 0
+  while [[ $rest =~ $target_re ]]; do
+    target=${BASH_REMATCH[3]}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    target=${target#[\"\']}
+    target=${target%[\"\']}
+    if session=$(tmux display-message -p -t "$target" '#{session_name}' 2>/dev/null) && [ -n "$session" ]; then
+      [ "$session" = "$lead" ] && return 0
+    elif [ "$named" = 1 ]; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 # A pid list computed from a name is a kill by name.
 pgrep_kill_re='(^|[^[:alnum:]_-])kill[[:space:]][^;&|]*(\$\(|`)[[:space:]]*(pgrep|pidof)([[:space:]]|$)'
@@ -142,6 +177,7 @@ while IFS= read -r seg; do
     tmux)
       has_socket_flag "$s" && continue
       [[ $s =~ $reparent_re ]] && refuse 'Setting @tarfa_parent, @tarfa_codex_thread or @tarfa_box by hand changes which workspace the agent treats as an orchestrator, a Codex thread or the owner of a box, so messages would carry authority nobody granted and a close would fetch or remove a box it does not own.'
+      [[ $s =~ $lead_verb_re ]] && reaches_lead "$s" && refuse "This would type into or rearrange the lead's session, and what is typed there passes for the user's own words."
       [[ $s =~ $kill_server_re ]] && deny 'tmux kill-server without -S/-L ends the shared tmux server every workspace runs in.'
       [[ $s =~ $kill_others_re ]] && deny 'tmux kill-session -a kills every other workspace; kill one by its exact name with -t '\''=<name>'\''.'
       ;;

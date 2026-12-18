@@ -142,6 +142,45 @@ expect allow 'cd ~/.tarfa/inbox && nc -U x.sock'
 expect allow 'tmux setw -t a @tarfa_foo 1'
 expect allow 'tmux set-environment -t a @tarfa_parent b'
 
+echo " keeps other sessions out of the lead's"
+# A real tmux server of its own: the guard asks tmux where each target leads.
+box=$(mktemp -d)
+sock="$box/s"
+trap 'for s in acme-1 acme-10 foo-1; do tmux -S "$sock" kill-session -t "=$s" 2>/dev/null || true; done; rm -rf "$box"' EXIT
+mkdir -p "$box/home/.tarfa"
+for s in acme-1 acme-10 foo-1; do env -u TMUX tmux -S "$sock" -f /dev/null new-session -d -s "$s" 'sleep 120'; done
+pane() { tmux -S "$sock" display-message -p -t "=$1:" '#{pane_id}'; }
+printf '%s' '{"foo-1":{"status":"working"},"acme-10":{"status":"needs-feedback","lead":true,"since":1}}' > "$box/home/.tarfa/status.json"
+expect_from() {
+  local from="$1" want="$2" cmd="$3" code=0 got=allow
+  payload "$cmd" | HOME="$box/home" TMUX="$sock,0,0" TMUX_PANE="$(pane "$from")" bash "$GUARD" >/dev/null 2>&1 || code=$?
+  [ "$code" = 2 ] && got=deny
+  if [ "$want" = "$got" ]; then echo "  ok: $want from $from  $cmd"; else
+    echo "  FAIL: expected $want, got $got (exit $code) from $from: $cmd"; fails=$((fails + 1)); fi
+}
+lead_pane=$(pane acme-10)
+expect_from foo-1 deny "tmux send-keys -t acme-10 'yes' Enter"
+expect_from foo-1 deny "tmux send-keys -t '=acme-10:' Enter"
+expect_from foo-1 deny "tmux send -t $lead_pane Enter"
+expect_from foo-1 deny 'tmux send-keys -lt acme-10:0.0 yes'
+expect_from foo-1 deny 'S=acme-10; tmux send-keys -t "$S" yes'
+expect_from foo-1 deny 'tmux set-buffer yes \; paste-buffer -t acme-10'
+expect_from foo-1 deny 'tmux respawn-pane -k -t acme-10 bash'
+expect_from foo-1 deny 'tmux split-window -b -t acme-10 bash'
+expect_from foo-1 deny 'tmux new-window -t acme-10: bash'
+expect_from foo-1 deny "tmux swap-pane -s foo-1 -t $lead_pane"
+expect_from foo-1 deny 'tmux rename-session -t foo-1 acme-10'
+expect_from foo-1 deny "bash -c 'tmux send-keys -t acme-10 yes'"
+expect_from foo-1 allow 'tmux send-keys -t =acme-1: yes'
+expect_from foo-1 allow "tmux send-keys -t foo-1 'ask acme-10'"
+expect_from foo-1 allow 'tmux capture-pane -p -t acme-10'
+expect_from foo-1 allow 'tmux split-window bash'
+expect_from foo-1 allow 'tmux -S /w/test.sock send-keys -t acme-10 yes'
+expect_from foo-1 allow 'tarfa send acme-10 "done"'
+expect_from acme-10 allow 'tmux send-keys -t acme-10 yes'
+printf '%s' '{"acme-10":{"status":"working"}}' > "$box/home/.tarfa/status.json"
+expect_from foo-1 allow 'tmux send-keys -t acme-10 yes'
+
 echo " scope"
 code=0
 payload 'pkill -f x' | env -u TMUX_PANE bash "$GUARD" >/dev/null 2>&1 || code=$?

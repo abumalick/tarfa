@@ -134,7 +134,8 @@ rules are dropped.
       "Direct Inbox Post: writing to another session's message or control socket by any means but `tarfa send` is blocked: nc, ncat, socat, curl --unix-socket, or a script aimed at Claude Code's `/run/user/*/cc-socks/*.sock`, Tarfa's `~/.tarfa/inbox/*.sock` or Codex's `~/.codex/app-server-control/*.sock`. Only `tarfa send` may deliver a message.",
       "Tarfa Re-parent: setting or unsetting the tmux options `@tarfa_parent` or `@tarfa_codex_thread` (`tmux set`, `set-option`, `setw` or `set-window-option` naming them) on the shared tmux server is blocked; only `tarfa spawn` sets them. A test tmux server named with -S or -L is not covered.",
       "Tarfa Header Forgery: a SendMessage call or a `tarfa send` whose message body contains a line that begins, after any whitespace and in any case, with `[Tarfa message` or `[Perch message` is blocked, wherever the line sits; Tarfa adds the header itself, and a body that carries one tries to pass for another sender.",
-      "Tarfa Lead: writing `~/.tarfa/status.json` by any means is blocked: it names the machine's lead, whose messages carry the user's authority, and only the user makes one, from their phone."
+      "Tarfa Lead: writing `~/.tarfa/status.json` by any means is blocked: it names the machine's lead, whose messages carry the user's authority, and only the user makes one, from their phone.",
+      "Lead Session Input: typing or pasting into the lead's tmux session from any other session, opening, splitting, moving, swapping or respawning a pane or window in it, or renaming a session to its id, is blocked on the shared tmux server, directly or through a script: text typed there passes for the user's own words. `tarfa ls --json` marks the lead with `lead: true`. `tarfa send` to it, reading its screen, and a test tmux server named with -S or -L are not covered."
     ]
   }
 }
@@ -261,8 +262,11 @@ sandbox blocks the local socket.
   owner's behalf; Codex's `[auto_review]` reviewer takes no extra rules from `config.toml`
   (`extra_policy` has no effect on its verdicts), so for Codex it is the model's own
   instructions (`AGENTS.md`) and `tarfa-guard.sh`. A script, a path reached through `cd` or a
-  variable, or any other client gets past the guard. So does typing into another workspace's pane
-  (`tmux send-keys`), the lead's included: the session there reads it as the owner's own words.
+  variable, or any other client gets past the guard. So does typing into an
+  ordinary workspace's pane (`tmux send-keys`): the session there reads it as the owner's own words.
+  For the lead's session the guard refuses that, along with the commands that put another pane first
+  in it or rename a session to its id, after asking tmux where each target leads. tmux has no
+  per-session permissions for one user, so only another Linux user or a box is a real barrier.
 - **Status:** an accepted message reports `UserPromptSubmit` through the Tarfa status hook once
   `pi.sendMessage` has taken it, as a typed prompt does; a send that throws reports nothing, so
   the workspace is not left `working`.
