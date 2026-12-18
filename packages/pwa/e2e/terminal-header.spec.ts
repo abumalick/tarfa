@@ -52,7 +52,7 @@ for (const { width, inHeader } of [
 }
 
 // "Next" walks the sessions that may need the user without going back to the list: in the
-// header from 601px, in the drawer on a phone. demo needs you, other is idle; it cycles.
+// header from 601px, in the drawer on a phone. both need you; it cycles.
 for (const { width, inHeader } of [
   { width: 601, inHeader: true },
   { width: 390, inHeader: false },

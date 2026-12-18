@@ -3,8 +3,6 @@ import type { Messages } from '../en';
 export const status: Messages['status'] = {
   labels: {
     'needs-feedback': 'Vous attend',
-    'needs-hands': 'À faire à la main',
-    idle: 'Inactif',
     finished: 'Terminé',
     review: 'À relire',
     blocked: 'Bloqué',

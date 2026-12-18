@@ -1,4 +1,4 @@
-import { defaultStage, type ProjectStage, type Workspace, type WorkspaceProject, type WorkspaceStage } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, defaultStage, type ProjectStage, type Workspace, type WorkspaceProject, type WorkspaceStage } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { RepoRemotePort } from '../ports/repo-remote-port';
@@ -53,7 +53,7 @@ export async function listWorkspaces(deps: ListWorkspacesDeps): Promise<Workspac
       .map(async (s) => {
         const github = (await deps.repoRemote?.getGithubRepo(s.startPath)) ?? undefined;
         const agentAddress = addresses[s.name];
-        const status = deps.status.get(s.name) ?? 'idle';
+        const status = deps.status.get(s.name) ?? DEFAULT_WORKSPACE_STATUS;
         // The mark outlives the turn (a permission prompt after a progress message), so it
         // counts only while the child is otherwise just `working`.
         const waitingOnParent = s.parent !== undefined && status === 'working' && (deps.messagedLast?.has(s.name) ?? false);

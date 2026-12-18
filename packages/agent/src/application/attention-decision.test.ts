@@ -455,9 +455,9 @@ describe('attentionDecision', () => {
       ).toEqual({ status: 'needs-feedback', deferral: 'clear', messagedLast: 'clear', stagedLast: 'clear', question: 'clear' });
     });
 
-    // An unpark sets `idle` and its resume fires SessionStart; a status the user or a hook set
+    // An unpark sets `needs-feedback` and its resume fires SessionStart; a status the user or a hook set
     // is not this event's to overwrite.
-    it.each(['idle', 'needs-feedback', 'finished', undefined] as const)('leaves a %s status alone', (currentStatus) => {
+    it.each(['needs-feedback', 'finished', undefined] as const)('leaves a %s status alone', (currentStatus) => {
       expect(
         attentionDecision({ event: 'SessionStart', claude: { source: 'resume' }, wasDeferred: false, currentStatus }),
       ).toEqual({ status: null, deferral: 'clear', messagedLast: 'clear', stagedLast: 'clear', question: 'clear' });

@@ -12,13 +12,13 @@ describe('isWorkspaceStatus', () => {
     expect(isWorkspaceStatus('busy')).toBe(false);
     expect(isWorkspaceStatus(42)).toBe(false);
     expect(isWorkspaceStatus(undefined)).toBe(false);
+    expect(isWorkspaceStatus('idle')).toBe(false);
+    expect(isWorkspaceStatus('needs-hands')).toBe(false);
   });
 
   it('lists statuses in the canonical priority order', () => {
     expect([...WORKSPACE_STATUSES]).toEqual([
       'needs-feedback',
-      'needs-hands',
-      'idle',
       'finished',
       'parked',
       'blocked',

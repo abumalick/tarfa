@@ -382,7 +382,7 @@ describe('TarfaStore', () => {
       ({ machineId: 'mac', id, name: id, projectPath, command: 'claude', createdAt: 0, lastActivityAt: 0, status });
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
-      workspaces: [w('a', '/a', 'needs-feedback'), w('hidden', '/h', 'needs-feedback'), w('b', '/a', 'idle'), w('busy', '/a', 'working')],
+      workspaces: [w('a', '/a', 'needs-feedback'), w('hidden', '/h', 'needs-feedback'), w('b', '/a', 'needs-feedback'), w('busy', '/a', 'working')],
     });
     store.setFolderFilterMode('hide');
     store.setFolderHidden(['/h']);
@@ -404,7 +404,7 @@ describe('TarfaStore', () => {
       ({ machineId: 'mac', id, name: id, projectPath, command: 'claude', createdAt: 0, lastActivityAt: 0, status });
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
-      workspaces: [w('a1', '/a', 'idle'), w('b1', '/b', 'idle'), w('a2', '/a', 'idle')],
+      workspaces: [w('a1', '/a', 'needs-feedback'), w('b1', '/b', 'needs-feedback'), w('a2', '/a', 'needs-feedback')],
     });
     store.open(store.workspaces.find((ws) => ws.id === 'a1')!);
     expect(store.nextWorkspace?.id).toBe('b1');
@@ -417,7 +417,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     let out = '';
     store.onOutput = (d) => (out += d);
     store.open(ws);
@@ -433,7 +433,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     store.sendPutFile('pasted-image.png', new Uint8Array([1, 2, 3]));
     const sent = sockets['wss://mac']!.sent.map((s) => JSON.parse(s));
@@ -453,7 +453,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     const before = sockets['wss://mac']!.sent.length;
     store.sendPutFile('huge.zip', new Uint8Array(MAX_UPLOAD_BYTES + 1));
@@ -468,7 +468,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     const atLimit = Object.defineProperty(new Uint8Array([1, 2, 3]), 'byteLength', { value: MAX_UPLOAD_BYTES });
     expect(store.sendPutFile('archive.zip', atLimit)).toBe(true);
@@ -484,7 +484,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     const size = 1024 * 1024;
     expect(store.sendPutFile('archive.zip', new Uint8Array(size))).toBe(true);
@@ -499,7 +499,7 @@ describe('TarfaStore', () => {
       built.sockets['wss://mac']!.open();
       built.sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
       built.sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces: [], claudeVoice: true });
-      built.store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const });
+      built.store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const });
       return built;
     }
     const sentVoice = (sockets: ReturnType<typeof opened>['sockets']) =>
@@ -622,7 +622,7 @@ describe('TarfaStore', () => {
       expect(store.presetKeys.claude).toBe('ok');
       store.open({ machineId: 'mac', id: 'perch-c', name: 'c', projectPath: '/c', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const, asking: true });
       expect(store.presetKeys.claude).toBe('asking');
-      store.open({ machineId: 'mac', id: 'perch-b', name: 'b', projectPath: '/b', command: 'codex --no-daemon', createdAt: 0, lastActivityAt: 0, status: 'idle' as const });
+      store.open({ machineId: 'mac', id: 'perch-b', name: 'b', projectPath: '/b', command: 'codex --no-daemon', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const });
       expect(store.presetKeys.claude).toBe('not-claude');
     });
 
@@ -668,7 +668,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     store.handleMessage('mac', { type: 'fileStored', workspaceId: 'perch-a', path: '.tmp/files/pasted-image.png' });
     const sent = sockets['wss://mac']!.sent.map((s) => JSON.parse(s));
@@ -680,7 +680,7 @@ describe('TarfaStore', () => {
   });
 
   describe('openUrl', () => {
-    const wsA = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const wsA = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     function viewing() {
       const { store, sockets } = build([mac]);
       store.start();
@@ -738,7 +738,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     const order: string[] = [];
     store.onInjectedInput = () => order.push(`injected after ${sockets['wss://mac']!.sent.length} sends`);
@@ -762,7 +762,7 @@ describe('TarfaStore', () => {
     expect(c.deleteCount()).toBe(0);
   });
 
-  const sharedWs = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+  const sharedWs = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
   const putFiles = (socket: { sent: string[] }) => socket.sent.map((s) => JSON.parse(s)).filter((m) => m.type === 'putFile');
 
   // A page that hides its referrer can still POST a file to the share target, so a shared file is
@@ -855,7 +855,7 @@ describe('TarfaStore', () => {
   it('marks the terminal moved on detached opened-elsewhere', () => {
     const { store } = build([mac]);
     store.start();
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     store.handleMessage('mac', { type: 'detached', workspaceId: 'perch-a', reason: 'opened-elsewhere' });
     expect(store.terminalState).toBe('moved');
@@ -866,7 +866,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     store.handleMessage('mac', { type: 'detached', workspaceId: 'perch-a', reason: 'opened-elsewhere' });
     expect(store.terminalState).toBe('moved');
@@ -936,7 +936,7 @@ describe('TarfaStore', () => {
   it('opens an existing workspace without auto-focusing the terminal', () => {
     const { store } = build([mac]);
     store.start();
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     expect(store.view).toBe('terminal');
     expect(store.autoFocus).toBe(false);
@@ -951,7 +951,7 @@ describe('TarfaStore', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-old', name: 'old', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-old', name: 'old', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     store.requestCreate('mac', '/p', 'claude');
@@ -959,8 +959,8 @@ describe('TarfaStore', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-old', name: 'old', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
-        { machineId: 'mac', id: 'perch-new', name: 'new', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+        { machineId: 'mac', id: 'perch-old', name: 'old', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
+        { machineId: 'mac', id: 'perch-new', name: 'new', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
       ],
     });
     expect(store.view).toBe('terminal');
@@ -979,7 +979,7 @@ describe('TarfaStore', () => {
     sockets['wss://mini']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mini', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mini', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     store.goCreate();
@@ -987,7 +987,7 @@ describe('TarfaStore', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+        { machineId: 'mac', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
       ],
     });
     expect(store.view).toBe('terminal');
@@ -1004,7 +1004,7 @@ describe('TarfaStore', () => {
     }
     const output: string[] = [];
     store.onOutput = (bytes) => output.push(bytes);
-    store.open({ machineId: 'mac', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' });
+    store.open({ machineId: 'mac', id: 'perch-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' });
     sockets['wss://mini']!.deliver({ type: 'output', workspaceId: 'perch-1', data: btoa('x') });
     sockets['wss://mini']!.deliver({ type: 'closed', workspaceId: 'perch-1' });
     expect(output).toEqual([]);
@@ -1037,7 +1037,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     store.goCreate();
     expect(store.view).toBe('create');
@@ -1073,7 +1073,7 @@ describe('TarfaStore', () => {
       expect(store.creating).toBe(true);
       sockets['wss://mac']!.deliver({
         type: 'workspaceUpdated',
-        workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+        workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
       });
       expect(store.creating).toBe(false);
       expect(store.active?.id).toBe('demo-1');
@@ -1090,14 +1090,14 @@ describe('TarfaStore', () => {
     store.requestCreate('mac', '/home/u/workspace/demo/', 'claude');
     sockets['wss://mac']!.deliver({
       type: 'workspaceUpdated',
-      workspace: { machineId: 'mac', id: 'else-1', name: 'else', projectPath: '/home/u/elsewhere', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+      workspace: { machineId: 'mac', id: 'else-1', name: 'else', projectPath: '/home/u/elsewhere', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
     });
     expect(store.creating).toBe(true);
     expect(store.view).toBe('create');
     expect(store.active).toBeNull();
     sockets['wss://mac']!.deliver({
       type: 'workspaceUpdated',
-      workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+      workspace: { machineId: 'mac', id: 'demo-1', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
     });
     expect(store.creating).toBe(false);
     expect(store.active?.id).toBe('demo-1');
@@ -1143,7 +1143,7 @@ describe('TarfaStore', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-new', name: 'new', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+        { machineId: 'mac', id: 'perch-new', name: 'new', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
       ],
     });
     expect(store.view).toBe('terminal');
@@ -1208,7 +1208,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     const sentBeforeClose = sockets['wss://mac']!.sent.length;
     store.closeActive();
@@ -1223,7 +1223,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open({ ...base, id: 'perch-a', name: 'a' });
     const before = sockets['wss://mac']!.sent.length;
     store.close({ ...base, id: 'perch-b', name: 'b' });
@@ -1241,7 +1241,7 @@ describe('TarfaStore', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const base = { machineId: 'mac', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     const before = sockets['wss://mac']!.sent.length;
     store.setStage({ ...base, id: 'perch-b', name: 'b' }, 'In progress');
     const parsed = sockets['wss://mac']!.sent.slice(before).map((s) => JSON.parse(s));
@@ -1304,7 +1304,7 @@ describe('TarfaStore file browser', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     return { store, sockets, ws };
   }
@@ -1508,7 +1508,7 @@ describe('TarfaStore folder picker', () => {
     const { store, sockets } = connected();
     store.goCreate();
     store.requestCreate('mac', '/p', 'claude');
-    sockets['wss://mac']!.deliver({ type: 'workspaceUpdated', workspace: { machineId: 'x', id: 'p-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' } });
+    sockets['wss://mac']!.deliver({ type: 'workspaceUpdated', workspace: { machineId: 'x', id: 'p-1', name: 'p', projectPath: '/p', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' } });
     expect(store.creating).toBe(false);
   });
 
@@ -1707,7 +1707,7 @@ describe('TarfaStore file viewer', () => {
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
     store.setStatus('mac', 'online');
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     return { store, sockets, ws };
   }
@@ -2047,7 +2047,7 @@ describe('TarfaStore dictation', () => {
     };
     const store = new TarfaStore({ settings, manager, aggregator, recorder, transcriber, ...prompts });
     store.start();
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
     return { store, sent };
   }
@@ -2125,7 +2125,7 @@ describe('TarfaStore update prompt', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
 
     store.setWorkspaceStatus('blocked');
@@ -2146,7 +2146,7 @@ describe('TarfaStore update prompt', () => {
     expect(store.supportsWaiting('mac')).toBe(false);
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true, agent: { protocol: 1, features: ['setWaiting'] } });
     expect(store.supportsWaiting('mac')).toBe(true);
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
 
     store.setWorkspaceStatus('waiting');
@@ -2159,7 +2159,7 @@ describe('TarfaStore update prompt', () => {
     store.start();
     sockets['wss://mac']!.open();
     sockets['wss://mac']!.deliver({ type: 'authResult', ok: true });
-    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
     store.open(ws);
 
     store.setWorkspaceUrgent(true);
@@ -2181,13 +2181,13 @@ describe('TarfaStore update prompt', () => {
     expect(store.supportsStages('mac')).toBe(false);
     store.setAgent('mac', { features: ['stages'] });
     expect(store.supportsStages('mac')).toBe(true);
-    store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' });
+    store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' });
     store.setWorkspaceStage('In review');
     const sent = sockets['wss://mac']!.sent.map((s) => JSON.parse(s));
     expect(sent).toContainEqual({ type: 'setStage', workspaceId: 'perch-a', stage: 'In review' });
   });
 
-  const openWs = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+  const openWs = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
 
   it('re-attaches the active terminal after its machine drops and reconnects', () => {
     const { store } = build([mac]);
@@ -2315,7 +2315,7 @@ describe('TarfaStore browser view', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'agent-mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'agent-mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     sockets['wss://mac']!.deliver({ type: 'browserSessions', sessions: [{ name: 'perch-a' }, { name: 'github' }] });
@@ -2330,7 +2330,7 @@ describe('TarfaStore browser view', () => {
     expect(store.supportsBrowser('mac')).toBe(false);
     sockets['wss://mac']!.deliver({ type: 'browserSessions', sessions: [] });
     expect(store.supportsBrowser('mac')).toBe(true);
-    expect(store.browserSessionsFor({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' })).toEqual([]);
+    expect(store.browserSessionsFor({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' })).toEqual([]);
   });
 
   it('startBrowser sends on the chosen connection only', () => {
@@ -2348,7 +2348,7 @@ describe('TarfaStore browser view', () => {
     sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     sockets['wss://mac']!.deliver({ type: 'browserSessions', sessions: [{ name: 'perch-a' }, { name: 'github' }] });
@@ -2365,7 +2365,7 @@ describe('TarfaStore browser view', () => {
     expect(store.browserTarget).toBeNull();
 
     // From an open terminal, closing returns to the terminal.
-    store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' });
+    store.open({ machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' });
     store.openBrowserView('mac', 'perch-a');
     store.closeBrowserView();
     expect(store.view).toBe('terminal');
@@ -2687,7 +2687,7 @@ describe('TarfaStore reconnect UX', () => {
 describe('TarfaStore machines carry the side channels inside the session', () => {
   const key = 'A'.repeat(42) + 'Q';
   const keyedMac = { ...mac, addresses: ['wss://box.example/abu'], agentKey: key };
-  const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const };
+  const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/home/u/proj', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
   const settle = () => new Promise((r) => setTimeout(r, 0));
 
   function buildKeyed(extra: Partial<ConstructorParameters<typeof TarfaStore>[0]> = {}) {
@@ -3416,7 +3416,7 @@ describe('TarfaStore dictation presets', () => {
   it("leaves the terminal for the attached machine's page, at the key a setup explanation pointed to", () => {
     const { store } = build([mac]);
     store.start();
-    store.open({ machineId: 'mac', id: 'w', name: 'w', projectPath: '/w', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const });
+    store.open({ machineId: 'mac', id: 'w', name: 'w', projectPath: '/w', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const });
     store.openDictationKeySettings('openrouter');
     expect(store.view).toBe('settings');
     expect(store.active).toBeNull();
@@ -3488,7 +3488,7 @@ describe('TarfaStore stages setting', () => {
 describe('TarfaStore project colors', () => {
   const machine = { ...mac, defaultPath: '/home/u/workspace' };
   const row = (id: string, projectPath: string, over: Record<string, unknown> = {}) => ({
-    machineId: 'mac', id, name: id, projectPath, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle', ...over,
+    machineId: 'mac', id, name: id, projectPath, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback', ...over,
   });
   function listed(workspaces: unknown[]) {
     const { store, sockets } = build([machine]);
@@ -3538,7 +3538,7 @@ describe('TarfaStore project colors', () => {
 describe('TarfaStore project chips', () => {
   const machine = { ...mac, defaultPath: '/home/u/workspace' };
   const row = (id: string, folder: string | null, over: Record<string, unknown> = {}) => ({
-    machineId: 'mac', id, name: id, projectPath: `/home/u/workspace/${folder ?? 'plain'}`, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle',
+    machineId: 'mac', id, name: id, projectPath: `/home/u/workspace/${folder ?? 'plain'}`, command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback',
     ...(folder === null ? {} : { project: { root: `/home/u/workspace/${folder}` } }),
     ...over,
   });
@@ -3599,7 +3599,7 @@ describe('TarfaStore project chips', () => {
   });
 
   it('counts the hidden workspaces that need you', () => {
-    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b', { status: 'needs-feedback' }), row('c', null, { status: 'needs-hands' }), row('d', 'foo/b')]);
+    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b', { status: 'needs-feedback' }), row('c', null, { status: 'needs-feedback' }), row('d', 'foo/b', { status: 'finished' })]);
     store.setShowProjectChips(true);
     expect(store.hiddenNeedingYou).toBe(0);
     store.togglePickedProject('foo/a');

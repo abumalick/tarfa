@@ -9,7 +9,7 @@ const ws = (over: Partial<Workspace> & Pick<Workspace, 'id' | 'machineId' | 'pro
   command: 'bash',
   createdAt: 0,
   lastActivityAt: 0,
-  status: 'idle',
+  status: 'needs-feedback',
   ...over,
 });
 

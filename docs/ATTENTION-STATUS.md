@@ -17,7 +17,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   `needs-feedback`; and **`SessionStart`** with source `startup`/`resume`/`clear`/`fork` (a new
   `claude` process or conversation, which has none of the old one's background tasks) drops all
   three marks and turns a `working` into `needs-feedback`, leaving any other status
-  alone (an unpark sets `idle` just before its resume fires it). Source `compact` fires
+  alone. Source `compact` fires
   mid-turn on auto-compaction and changes nothing. An Esc interrupt fires no hook at all, so it
   still leaves `working` behind unless tmux reports OSC 7501 (next item).
 - **A tmux patched for OSC 7501 is a second status source; the hooks stay.** Claude Code and
@@ -119,7 +119,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   when the work finishes and the session resumes; one that resumes after it just goes back to
   `working`. The phone's "Waiting" pick sets the same mark, so it, too, comes back after 30
   minutes, counted from the last pick; any other pick clears it. On a needs-feedback row it also
-  dismisses, like an Idle pick, or the turn's idle prompt would bring the row straight back.
+  dismisses, or the turn's idle prompt would bring the row straight back.
 - **A question in the closing paragraph beats the background hold (`stop-question`).** The turn
   asks the user, so it ends as needs-feedback with no deferral, whatever still runs. Read from
   `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a
@@ -156,13 +156,16 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   stage beside it. Accepted
   hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
   `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
-- **An "Idle" pick and a waiting/done stage pick must outlast the turn's `idle_prompt`, through their own
+- **A phone pick that holds a row must outlast the turn's `idle_prompt`, through its own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
-  only suppressed it for a deferred session, so a phone "Idle" pick (manual `idle`, once labelled
-  "Seen") flipped back to needs-feedback. The phone's Idle (an older app; the picker now offers Waiting instead, which dismisses the
-  same way), and a waiting/done stage pick on a row that is in
-  needs-feedback (never on `working` or `needs-hands`), set an in-memory `dismissed` mark
-  instead of the deferral. It suppresses every `idle_prompt` until it is cleared, by
+  only suppressed it for a deferred session, so a pick flipped back to needs-feedback. The phone's
+  Waiting, and a waiting stage picked on a row that is in needs-feedback, set an in-memory
+  `dismissed` mark instead of the deferral. The stage pick also sets `working` and `stagedLast`, so
+  the row reads "Waiting" as if its turn had ended on that stage; an active or done pick on a row
+  held by its stage alone, its turn over (`turnOver`: the staged mark also stands while the turn that
+  ran `tarfa stage` goes on), puts it back to needs-feedback, since "Working" would claim a run that
+  is over. A done pick never hides a row: like a done stage the agent sets, it reads Needs you, in the
+  section of rows ready to close. The `dismissed` mark suppresses every `idle_prompt` until it is cleared, by
   `UserPromptSubmit`, `PreToolUse`, `Stop`/`StopFailure`, `SessionStart`, OSC `working` or the
   close. **It is deliberately not the deferral**: the deferral also holds the OSC `done` and the
   `Stop` decision, so reusing it would keep a dismissed row `working`; the OSC decision never

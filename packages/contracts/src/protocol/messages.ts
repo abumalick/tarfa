@@ -1,12 +1,13 @@
 import { z } from 'zod';
-import { WORKSPACE_STATUSES, type WorkspaceStatus } from '../domain/workspace-status';
+import { WORKSPACE_STATUSES, migrateWorkspaceStatus, type WorkspaceStatus } from '../domain/workspace-status';
 import type { Workspace } from '../domain/workspace';
 import { sessionAgentMessageSchemas, sessionClientMessageSchemas } from './session-channels';
 import { stageKindSchema } from '../domain/stage';
 import { isOpenableUrl } from '../domain/openable-url';
 
-const workspaceStatusSchema = z.enum(
-  WORKSPACE_STATUSES as unknown as [WorkspaceStatus, ...WorkspaceStatus[]],
+const workspaceStatusSchema = z.preprocess(
+  migrateWorkspaceStatus,
+  z.enum(WORKSPACE_STATUSES as unknown as [WorkspaceStatus, ...WorkspaceStatus[]]),
 );
 
 export const workspaceSchema = z.object({

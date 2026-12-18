@@ -176,7 +176,7 @@ test("the mic menu's Add preset opens a new preset in Settings, above the highli
 
 test('a Claude voice preset falls back on a machine whose agent cannot do Claude voice', async ({ page }) => {
   const claudeAgent = await startFakeAgent([
-    { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+    { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
   ]);
   try {
     claudeAgent.dictationKeys.elevenlabs = 'sk-el-test';
@@ -208,7 +208,7 @@ test('a Claude voice preset falls back on a machine whose agent cannot do Claude
 
 test('out of the box, Claude voice is the mic where the machine can do it, and Scribe v3 elsewhere', async ({ page }) => {
   const claudeAgent = await startFakeAgent([
-    { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'idle' },
+    { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback' },
   ]);
   try {
     claudeAgent.claudeVoice = true;

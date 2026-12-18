@@ -14,7 +14,7 @@ function props(overrides: Record<string, unknown> = {}) {
     fontSize: 16,
     canZoomIn: true,
     canZoomOut: true,
-    status: 'idle' as WorkspaceStatus,
+    status: 'needs-feedback' as WorkspaceStatus,
     urgent: false,
     browserSessions: [] as string[],
     browserWorkspaceId: 'perch-a',
@@ -50,7 +50,7 @@ describe('WorkspaceMenu', () => {
     expect(screen.getByText('16')).toBeTruthy();
     expect(screen.getByRole('button', { name: /files/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /new workspace/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /activity: idle/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /activity: needs you/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^close$/i })).toBeTruthy();
   });
 
@@ -151,7 +151,7 @@ describe('WorkspaceMenu', () => {
   it('sets a new status through the picker', async () => {
     const p = props();
     render(WorkspaceMenu, { props: p as never });
-    await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
+    await fireEvent.click(screen.getByRole('button', { name: /activity: needs you/i }));
     await fireEvent.click(screen.getByRole('option', { name: /working/i }));
     expect(p.onSetStatus).toHaveBeenCalledWith('working');
   });

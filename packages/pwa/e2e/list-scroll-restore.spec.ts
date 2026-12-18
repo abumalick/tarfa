@@ -11,7 +11,7 @@ const workspaces = Array.from({ length: 30 }, (_, i) => ({
   command: 'bash',
   createdAt: 1,
   lastActivityAt: 1,
-  status: 'idle',
+  status: 'needs-feedback',
 }));
 
 test.beforeAll(async () => {

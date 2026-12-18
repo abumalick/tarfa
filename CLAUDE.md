@@ -185,7 +185,7 @@ automatically: open the matching one before changing that area.
   `tmux list-sessions` (no in-memory session registry), so workspaces reappear on the PWA's
   next `list`. Status is **durable** (`FileStatusStore` → `~/.tarfa/status.json`): it reloads
   on startup, so each session keeps its last status across a restart instead of resetting to
-  `idle`, and entries for sessions that no longer exist are pruned at startup. After changing
+  `needs-feedback`, and entries for sessions that no longer exist are pruned at startup. After changing
   the unit, re-deploy it and `systemctl --user daemon-reload`; this and `install-hooks` must
   be redone per machine.
 

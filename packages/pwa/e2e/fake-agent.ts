@@ -159,7 +159,7 @@ type FakeWorkspace = {
 // different shape (e.g. a long-named session for the list-overflow guard) without disturbing it.
 export const DEFAULT_WORKSPACES: FakeWorkspace[] = [
   { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'bash', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback', agentAddress: 'demo-7f', github: { owner: 'Acme-Org', repo: 'acme-app', ownerType: 'org' } },
-  { machineId: 'agent-machine-id', id: 'perch-other', name: 'other', projectPath: '/home/u/workspace/other', command: 'bash', createdAt: 2, lastActivityAt: 2, status: 'idle' },
+  { machineId: 'agent-machine-id', id: 'perch-other', name: 'other', projectPath: '/home/u/workspace/other', command: 'bash', createdAt: 2, lastActivityAt: 2, status: 'needs-feedback' },
 ];
 
 // A machine entry for this fake, as a pairing link stores it: with a live pairing code, which the
@@ -366,12 +366,19 @@ export async function startFakeAgent(
           }
           case 'setStage': {
             // Faithful to the real agent: a name from the list (case-insensitive, stored with the
-            // list's spelling); a waiting or done pick on a row that needs feedback also marks it seen.
+            // list's spelling); a waiting pick on a row that needs feedback holds it as Waiting, and
+            // any other pick on a row held so puts it back.
             const ws = workspaces.find((w) => w.id === String(msg.workspaceId));
             const stage = stages?.find((s) => s.name.toLowerCase() === String(msg.stage).toLowerCase());
             if (ws && stage) {
               ws.stage = { name: stage.name, kind: stage.kind, since: Date.now() };
-              if (stage.kind !== 'active' && ws.status === 'needs-feedback') ws.status = 'idle';
+              if (stage.kind === 'waiting' && ws.status === 'needs-feedback') {
+                ws.status = 'working';
+                ws.waiting = true;
+              } else if (stage.kind !== 'waiting' && ws.waiting) {
+                ws.status = 'needs-feedback';
+                delete ws.waiting;
+              }
               broadcast(ws);
             }
             break;
@@ -436,7 +443,7 @@ export async function startFakeAgent(
               ...(boxed ? { box: id } : {}),
               createdAt: 100 + created.length,
               lastActivityAt: 100 + created.length,
-              status: 'idle',
+              status: 'needs-feedback',
             };
             workspaces.push(ws);
             broadcast(ws);

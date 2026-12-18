@@ -102,7 +102,7 @@ function fakeStore(
 ) {
   return {
     machines: machines.map((m) => ({ agentKey: AGENT_KEY, addresses: ['wss://m/'], ...m })),
-    active: { machineId: 'mac', id: 'perch-a', name: 'api', projectPath: '/home/u/workspace/tarfa', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' as const },
+    active: { machineId: 'mac', id: 'perch-a', name: 'api', projectPath: '/home/u/workspace/tarfa', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const },
     terminalState: 'live' as const,
     autoFocus,
     terminalFontSize,
@@ -177,7 +177,7 @@ describe('TerminalView', () => {
     const store = fakeStore();
     render(TerminalView, { props: { store: store as never } });
     await openMenu();
-    await fireEvent.click(screen.getByRole('button', { name: /activity: idle/i }));
+    await fireEvent.click(screen.getByRole('button', { name: /activity: needs you/i }));
     // Choosing a status from the picker routes through the store.
     await fireEvent.click(screen.getByRole('option', { name: /needs you/i }));
     expect(store.setWorkspaceStatus).toHaveBeenCalledWith('needs-feedback');

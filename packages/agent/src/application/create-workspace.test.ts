@@ -26,7 +26,7 @@ function fakes(resolvePath: PathResolver = (p) => p) {
 }
 
 describe('createWorkspace', () => {
-  it('creates a tmux session and returns an idle workspace', async () => {
+  it('creates a tmux session and returns a workspace that needs you', async () => {
     const f = fakes();
     const ws = await createWorkspace(
       {
@@ -49,7 +49,7 @@ describe('createWorkspace', () => {
       command: 'claude',
       createdAt: 1000,
       lastActivityAt: 1000,
-      status: 'idle',
+      status: 'needs-feedback',
     });
     expect(f.created).toEqual([
       { name: 'perch-ab12cd', cwd: '/home/u/workspace/tarfa', command: 'claude' },

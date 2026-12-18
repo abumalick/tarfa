@@ -47,10 +47,29 @@ describe('FileStatusStore', () => {
 
   it('drops entries with an unknown status string', async () => {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify({ 'perch-a': 'busy', 'perch-b': 'idle' }), 'utf8');
+    await writeFile(file, JSON.stringify({ 'perch-a': 'busy', 'perch-b': 'review' }), 'utf8');
     const store = new FileStatusStore(file);
     expect(store.get('perch-a')).toBeUndefined();
-    expect(store.get('perch-b')).toBe('idle');
+    expect(store.get('perch-b')).toBe('review');
+  });
+
+  it('reads a retired status as needs-feedback, keeping the rest of the entry', async () => {
+    await mkdir(dirname(file), { recursive: true });
+    const stage = { name: 'In progress', kind: 'active', since: 1 };
+    const rest = { changedAt: 7, urgent: true, claudeSessionId: 's1', stage };
+    await writeFile(file, JSON.stringify({ a: { status: 'idle', ...rest }, b: { status: 'needs-hands', ...rest }, c: 'idle' }), 'utf8');
+    const store = new FileStatusStore(file);
+    expect(['a', 'b', 'c'].map((id) => store.get(id))).toEqual(Array(3).fill('needs-feedback'));
+    for (const id of ['a', 'b']) {
+      expect([store.getChangedAt(id), store.getUrgent(id), store.getClaudeSessionId(id), store.getStage(id)]).toEqual([7, true, 's1', stage]);
+    }
+  });
+
+  it('reads an idle row on a waiting stage as held by it, not as needing you', async () => {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ a: { status: 'idle', stage: { name: 'Review', kind: 'waiting', since: 1 } } }), 'utf8');
+    const store = new FileStatusStore(file);
+    expect([store.get('a'), store.getStagedLast('a')]).toEqual(['working', true]);
   });
 
   it('does not broadcast on a no-op set', () => {
@@ -128,7 +147,7 @@ describe('FileStatusStore', () => {
     store.setUrgent('perch-a', false); // no-op from default
     store.setUrgent('perch-a', true);
     store.setUrgent('perch-a', true); // no-op
-    expect(events).toEqual([['perch-a', 'idle']]);
+    expect(events).toEqual([['perch-a', 'needs-feedback']]);
   });
 
   it('loads urgent from a pre-existing object entry; legacy string reads as not urgent', async () => {
@@ -306,7 +325,7 @@ describe('FileStatusStore', () => {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(
       file,
-      JSON.stringify({ 'perch-a': { status: 'working' }, 'perch-b': { status: 'idle', stage: { name: 'X', kind: 'nope', since: 1 } } }),
+      JSON.stringify({ 'perch-a': { status: 'working' }, 'perch-b': { status: 'needs-feedback', stage: { name: 'X', kind: 'nope', since: 1 } } }),
     );
     const store = new FileStatusStore(file);
     expect(store.getStage('perch-a')).toBeUndefined();

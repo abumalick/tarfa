@@ -9,7 +9,7 @@ description: Use when asked to set up stages for a project, or when a Tarfa work
 
 A workspace has two separate facts:
 
-- **Activity** is what the agent is doing right now: working, needs you, idle. Hooks set it
+- **Activity** is what the agent is doing right now: working, waiting, needs you. Hooks set it
   and nobody should.
 - **Stage** is where the task stands: in progress, in review, blocked on someone
   outside, done. **Only an explicit `tarfa stage` call or a phone pick changes it**; no hook
@@ -88,8 +88,9 @@ Adapt the external moves to the project's workflow:
 ## The phone side (for the maintainer)
 
 With Settings → Task stages on, a workspace shows two pickers for an agent that supports
-stages: a stage pill listing the five stages, and an activity pill (Needs you, Working,
-Idle, Needs hands, Parked). Picking a `waiting` or `done` stage on a row that needs you also marks it seen,
-so it stops reading "Needs you" in one tap. An activity set by hand lasts until the next hook changes it. An "Idle" or such a
-pick holds only until the agent's next turn: until then it suppresses the idle reminders Claude
+stages: a stage pill listing the five stages, and an activity pill (Needs you, Waiting,
+Working, Parked). Picking a `waiting` stage on a row that needs you makes it read "Waiting" in one
+tap; moving it back to an active stage makes it read "Needs you" again. An activity set by hand
+lasts until the next hook changes it. Either pick holds only until the agent's next turn: until
+then it suppresses the idle reminders Claude
 Code sends after a turn ends, nothing more.

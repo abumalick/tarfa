@@ -4,8 +4,6 @@ import { msg } from '../i18n.svelte';
 // Getters, so each read at a call site takes the current language.
 export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
   get 'needs-feedback'() { return msg().status.labels['needs-feedback']; },
-  get 'needs-hands'() { return msg().status.labels['needs-hands']; },
-  get idle() { return msg().status.labels.idle; },
   get finished() { return msg().status.labels.finished; },
   get review() { return msg().status.labels.review; },
   get blocked() { return msg().status.labels.blocked; },

@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_STATUS } from '@tarfa/contracts';
 import type { TmuxPort } from '../ports/tmux-port';
 import type { StatusStorePort } from '../ports/status-store-port';
 import type { ParkedStorePort } from '../ports/parked-store-port';
@@ -81,7 +82,7 @@ export async function unparkWorkspace(
   await restoreName(deps.tmux, record.id, record.name).catch(() => undefined);
   await deps.parked.remove(record.id);
   // Back to a normal live workspace. The next hook event moves it to `working`.
-  deps.status.set(record.id, 'idle');
+  deps.status.set(record.id, DEFAULT_WORKSPACE_STATUS);
   return 'unparked';
 }
 

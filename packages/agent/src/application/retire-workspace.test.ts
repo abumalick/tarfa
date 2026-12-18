@@ -4,7 +4,7 @@ import type { WorkspaceLogEntry } from '../ports/workspace-log-port';
 
 const entry: WorkspaceLogEntry = {
   id: 'perch-a', name: 'acme', projectPath: '/w/acme', machineId: 'dev', createdAt: 1, closedAt: 2,
-  reason: 'closed-by-user', lastStatus: 'idle', claudeSessionId: undefined,
+  reason: 'closed-by-user', lastStatus: 'finished', claudeSessionId: undefined,
 };
 const box: BoxToCollect = { name: 'acme-1', projectPath: '/w/acme', entry };
 

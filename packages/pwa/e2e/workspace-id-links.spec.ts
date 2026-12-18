@@ -6,7 +6,7 @@ failOnCspViolation(test);
 
 let agent: FakeAgent;
 
-const at = (id: string, name: string, lastActivityAt: number, status = 'idle') => ({
+const at = (id: string, name: string, lastActivityAt: number, status = 'needs-feedback') => ({
   machineId: 'agent-machine-id',
   id,
   name,

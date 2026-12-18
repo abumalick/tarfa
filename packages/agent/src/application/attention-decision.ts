@@ -144,7 +144,7 @@ export function attentionDecision(input: {
   currentStatus?: WorkspaceStatus;
   // Whether the current needs-feedback was set by an OSC 7501 turn end (applyProgramStatus).
   endedByOsc?: boolean;
-  // Whether the phone dismissed this turn's needs-feedback (an Idle pick, or a waiting/done stage).
+  // Whether the phone dismissed this turn's needs-feedback (a Waiting pick, or a waiting stage).
   dismissed?: boolean;
 }): AttentionDecision {
   const endsQuestion = input.questionPending ? ({ question: 'clear' } as const) : {};
@@ -172,7 +172,7 @@ export function attentionDecision(input: {
     case 'SessionStart':
       if (!startsNewSession(input.claude)) return { reason: 'compact', status: null, deferral: 'keep' };
       // A `working` left behind by the previous process can never be ended by it. Any other
-      // status was set on purpose (an unpark sets `idle` just before its resume fires this).
+      // status was set on purpose (by the user, or a turn end).
       return {
         reason: 'session-start',
         status: input.currentStatus === 'working' ? 'needs-feedback' : null,

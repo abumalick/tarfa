@@ -249,7 +249,10 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   Waiting (only against an agent that names `setWaiting`; the pick is `working` with the turn
   held as over, `turnEnded`), Working, Parked (folded at the end of the list), worded as the pill and the list word them. It offers the agent's
   own states and the park gesture only: what the task waits on (later, someone else) is its
-  stage, so Idle and Needs hands are not offered, though a row set to one keeps its label.
+  stage. **A workspace needs you until something says otherwise:** one nothing has reported on yet
+  (just created, unparked, a plain shell) reads `needs-feedback` (`DEFAULT_WORKSPACE_STATUS`). The retired
+  `idle` and `needs-hands` are read as `needs-feedback` from older agents, phones and `status.json`
+  files (`migrateWorkspaceStatus`); without that, one old value would drop a whole workspace list.
   The list sorts a row that reads Waiting just above the working ones (`statusRank`), so a
   session nothing works on is seen before those still busy. The waiting
   hold is the agent's, so it shows either way: a turn ended on a waiting stage stays `working`,
@@ -269,8 +272,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   ended on a waiting stage (`working` with `waiting`) reads `waiting` in `ls` and `wait`, and takes the 10 s for the same reason.
   A turn that ended with background work running or on a message (`turnEnded`) reads `waiting` in
   `ls` but still counts as working for `wait`: the child resumes by itself. One held on background
-  work for 30 minutes turns `needs-feedback` (`docs/ATTENTION-STATUS.md`), which `wait` reports. **`idle` under 60 s old counts as starting**, since a
-  workspace with no status entry reads `idle` until its first hook; past that it is reported, so a
+  work for 30 minutes turns `needs-feedback` (`docs/ATTENTION-STATUS.md`), which `wait` reports. **A child under 60 s old whose status nothing
+  has set counts as starting**: it reads `needs-feedback` until its first hook, told from one that
+  really asks by its activity time still being its creation time. Past that it is reported, so a
   child stuck before its first hook cannot hang the wait. **`gone` and `parked` report at once.**
   **tmux listing no session at all on the first look is an error, not `gone`:** tmux says
   `error connecting to` for a socket a Codex sandbox blocks too, which `isNoServer` reads as no

@@ -9,8 +9,8 @@ export interface Workspace {
   command: string;
   createdAt: number;
   lastActivityAt: number;
-  // Single flat status. Set by hooks (working/needs-feedback/finished/idle) or manually from
-  // the PWA (any value); the next hook event overrides a manual choice. Defaults to `idle`.
+  // Single flat status. Set by hooks (working/needs-feedback) or manually from
+  // the PWA (any value); the next hook event overrides a manual choice. Defaults to `needs-feedback`.
   status: WorkspaceStatus;
   // The GitHub owner/repo parsed from the project's `origin` remote, when it is a GitHub URL.
   // Absent for non-GitHub or non-git projects. Additive/optional so a version-skewed rollout

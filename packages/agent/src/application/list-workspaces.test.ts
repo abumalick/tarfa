@@ -28,7 +28,7 @@ const baseDeps = {
 };
 
 describe('listWorkspaces', () => {
-  it('maps tmux sessions to workspaces, defaulting status to idle', async () => {
+  it('maps tmux sessions to workspaces, defaulting status to needs-feedback', async () => {
     const tmux: TmuxPort = {
       listSessions: async () => [
         {
@@ -60,7 +60,7 @@ describe('listWorkspaces', () => {
         command: 'claude',
         createdAt: 5000,
         lastActivityAt: 5000,
-        status: 'idle',
+        status: 'needs-feedback',
         urgent: false,
       },
     ]);
@@ -106,7 +106,7 @@ describe('listWorkspaces', () => {
     expect((await listWorkspaces({ ...baseDeps, tmux }))[0]?.name).toBe('Fix parser | api');
   });
 
-  it('uses the stored status when present, defaulting others to idle', async () => {
+  it('uses the stored status when present, defaulting others to needs-feedback', async () => {
     const tmux: TmuxPort = {
       listSessions: async () => [
         { name: 'perch-bb', startPath: '/p/web', command: 'claude', createdAt: 1, title: '' },
@@ -124,7 +124,7 @@ describe('listWorkspaces', () => {
 
     const result = await listWorkspaces({ tmux, machineId: 'm', sessionPrefix: 'perch-', status });
     expect(result.find((w) => w.id === 'perch-bb')?.status).toBe('blocked');
-    expect(result.find((w) => w.id === 'perch-cc')?.status).toBe('idle');
+    expect(result.find((w) => w.id === 'perch-cc')?.status).toBe('needs-feedback');
   });
 
   it('stamps the urgent flag from the store', async () => {
@@ -513,7 +513,7 @@ describe('listWorkspaces stages', () => {
   });
 
   it('gives no default stage to an old manual status, which stands for its own', async () => {
-    const status = { ...noStatus, get: (id: string) => (id === 'perch-a' ? ('review' as const) : ('idle' as const)) };
+    const status = { ...noStatus, get: (id: string) => (id === 'perch-a' ? ('review' as const) : ('needs-feedback' as const)) };
     const stageConfig = { stagesFor: async () => fooStages };
     const result = await listWorkspaces({ ...baseDeps, tmux, parked, status, stageConfig });
     expect(byId(result, 'perch-a')).not.toHaveProperty('stage');

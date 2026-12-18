@@ -59,7 +59,7 @@ describe.skipIf(!BINARY)('TmuxAdapter against a tmux patched for OSC 7501', () =
   it("moves a plain workspace's status on OSC 7501 and never a boxed one's, while tmux keeps the box's record", async () => {
     await adapter.createSession({ name: 'perch-osc4', cwd: sandbox, command: 'sh', storedCommand: 'box', box: 'acme-1' });
     await adapter.createSession({ name: 'perch-osc5', cwd: sandbox, command: 'sh' });
-    const statuses = new Map<string, WorkspaceStatus>([['perch-osc4', 'idle'], ['perch-osc5', 'idle']]);
+    const statuses = new Map<string, WorkspaceStatus>([['perch-osc4', 'review'], ['perch-osc5', 'review']]);
     const deps = {
       store: { get: (id: string) => statuses.get(id), set: (id: string, s: WorkspaceStatus) => void statuses.set(id, s) },
       deferred: new Set<string>(),
@@ -80,7 +80,7 @@ describe.skipIf(!BINARY)('TmuxAdapter against a tmux patched for OSC 7501', () =
     await report('working');
     await report('blocked');
     expect(statuses.get('perch-osc5')).toBe('needs-feedback');
-    expect(statuses.get('perch-osc4')).toBe('idle');
+    expect(statuses.get('perch-osc4')).toBe('review');
     expect(await named('perch-osc4')).not.toHaveProperty('program');
   });
 

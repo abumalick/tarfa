@@ -229,7 +229,7 @@ describe('ConnectionManager', () => {
     h.sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     expect(h.aggregator.snapshot().map((w) => w.id)).toEqual(['perch-a']);
@@ -252,7 +252,7 @@ describe('ConnectionManager', () => {
     h.sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     h.sockets['wss://mac']!.socket.close();
@@ -299,7 +299,7 @@ describe('ConnectionManager', () => {
     h.sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     h.manager.setMachines([{ ...mac, enabled: false }]);
@@ -324,7 +324,7 @@ describe('ConnectionManager', () => {
     h.sockets['wss://mac']!.deliver({
       type: 'workspaces',
       workspaces: [
-        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'idle' },
+        { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' },
       ],
     });
     h.manager.setMachines([]);

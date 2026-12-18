@@ -16,10 +16,10 @@ const at = (id: string, status: string, extra: Record<string, unknown> = {}) => 
 });
 
 // A working orchestrator with one child asking a question and one waiting on it: the parent
-// sorts with its most urgent child, ahead of an idle workspace.
+// sorts with its most urgent child, ahead of a finished workspace.
 test.beforeAll(async () => {
   agent = await startFakeAgent([
-    at('perch-other', 'idle'),
+    at('perch-other', 'finished'),
     at('perch-orchestrator', 'working'),
     at('perch-asks', 'needs-feedback', { parentId: 'perch-orchestrator' }),
     at('perch-waits', 'working', { parentId: 'perch-orchestrator', waitingOn: 'parent' }),
@@ -75,7 +75,7 @@ test.describe('a child working in another project', () => {
     split = await startFakeAgent([
       at('perch-orchestrator', 'working'),
       at('perch-asks', 'needs-feedback', { parentId: 'perch-orchestrator', projectPath: '/home/u/workspace/other' }),
-      at('perch-elsewhere', 'idle', { projectPath: '/home/u/workspace/other' }),
+      at('perch-elsewhere', 'needs-feedback', { projectPath: '/home/u/workspace/other' }),
     ]);
   });
   test.afterAll(async () => {

@@ -51,7 +51,7 @@ describe('InMemoryStatusStore', () => {
     store.setUrgent('w1', true);
     store.setUrgent('w1', true); // no-op
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(listener).toHaveBeenCalledWith('w1', 'idle');
+    expect(listener).toHaveBeenCalledWith('w1', 'needs-feedback');
   });
 
   it('preserves urgent across a status change and leaves changedAt untouched on pin', () => {

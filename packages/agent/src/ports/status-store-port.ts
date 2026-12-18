@@ -20,7 +20,7 @@ export interface StatusStorePort {
   setMessagedLast(workspaceId: string, value: boolean): void;
   // The workspace's stage (see docs/WORKSPACES.md), orthogonal to status. `since` moves only when
   // the name changes. Setting it fires onChange so the row is re-broadcast; an unknown id
-  // resolves to the default `idle` status.
+  // resolves to the default status (`needs-feedback`).
   getStage(workspaceId: string): WorkspaceStage | undefined;
   setStage(workspaceId: string, stage: { name: string; kind: StageKind }): void;
   // Whether the session's last main-loop tool call was `tarfa stage` (see applyHookEvent).

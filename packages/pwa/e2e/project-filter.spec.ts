@@ -53,7 +53,7 @@ test.describe('nested project folders', () => {
     command: 'bash',
     createdAt,
     lastActivityAt: createdAt,
-    status: 'idle',
+    status: 'needs-feedback',
   });
 
   test.beforeAll(async () => {
@@ -95,7 +95,7 @@ test.describe('a selection on a folder the tree has folded away', () => {
     command: 'bash',
     createdAt,
     lastActivityAt: createdAt,
-    status: 'idle',
+    status: 'needs-feedback',
   });
 
   test.beforeAll(async () => {
@@ -191,7 +191,7 @@ test.describe('a long project list', () => {
         command: 'bash',
         createdAt: i + 1,
         lastActivityAt: i + 1,
-        status: 'idle',
+        status: 'needs-feedback',
       })),
     );
   });

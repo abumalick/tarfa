@@ -1,6 +1,6 @@
 import { exactTarget } from '../infrastructure/tmux-adapter';
 import type { OpenRequest, OpenRequests } from '../application/open-requests';
-import { findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats } from '@tarfa/contracts';
+import { DEFAULT_WORKSPACE_STATUS, findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats } from '@tarfa/contracts';
 import type { ClientConnection } from '../ports/client-connection';
 import type { PtyPort, PtySession } from '../ports/pty-port';
 import type { ViewerRegistry, Viewer } from './viewer-registry';
@@ -101,11 +101,15 @@ export interface ConnectionHandlerDeps {
   // Marks the workspace dismissed in WsServer, so the idle prompt Claude Code sends 60s after a
   // turn ends does not put back the "Needs you" the phone just dismissed.
   dismiss?: (id: string) => void;
-  // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
+  // The phone's "Waiting" pick sets the turn-ended mark, any other activity pick clears it and the
+  // staged mark, which would keep the row on "Waiting" (WsServer).
   holdTurn?: (id: string, held: boolean) => void;
   // Drops WsServer's staged mark (clearStaged), as a non-waiting `tarfa stage` does: the row
   // must stop reading "Waiting" once the phone moves it out of a waiting stage.
   clearStaged?: (id: string) => void;
+  // Whether a row held by its waiting stage has ended its turn: the staged mark alone also stands
+  // while the turn that ran `tarfa stage` goes on (WsServer).
+  turnOver?: (id: string) => boolean;
   repoRemote?: RepoRemotePort;
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
@@ -413,12 +417,12 @@ export class ConnectionHandler {
           }
           return;
         }
-        // An "Idle" or "Waiting" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
-        const waits = message.status === 'idle' || (message.status === 'working' && message.waiting === true);
+        // A "Waiting" pick: dismissing a needs-feedback row must outlast the turn's idle prompt.
+        const waits = message.status === 'working' && message.waiting === true;
         if (waits && status.get(message.workspaceId) === 'needs-feedback') {
           this.deps.dismiss?.(message.workspaceId);
         }
-        this.deps.holdTurn?.(message.workspaceId, message.status === 'working' && message.waiting === true);
+        this.deps.holdTurn?.(message.workspaceId, waits);
         // The store's onChange (wired in WsServer) broadcasts the refreshed workspace to
         // every connection, so the sender and other devices both observe the new status.
         status.set(message.workspaceId, message.status);
@@ -654,22 +658,35 @@ export class ConnectionHandler {
     this.conn.send({ type: 'launchers', detected, custom });
   }
 
-  // A waiting or done pick on a row that needs feedback also marks it seen, like setStatus idle.
-  // Nothing else here moves the status: the stage says where the task is, not what runs now.
+  // A waiting pick on a row that needs feedback holds it as Waiting, as a turn that ended on that
+  // stage is; another pick on a row held so puts it back, or it would read Working with nothing
+  // running. Nothing else here moves the status: the stage says where the task is, not what runs now.
   private async setStage(workspaceId: string, name: string): Promise<void> {
     const { stageConfig, status, parked } = this.deps;
     if (!stageConfig) return;
     // An id that is neither live nor parked would leave an entry a reused id inherits.
-    const projectPath = (await this.workspacePath(workspaceId)) ?? (await parked.get(workspaceId))?.projectPath;
+    const livePath = await this.workspacePath(workspaceId);
+    const projectPath = livePath ?? (await parked.get(workspaceId))?.projectPath;
     if (projectPath === undefined) return;
     const stage = findStage(await stageConfig.stagesFor(projectPath), name);
     if (!stage) return;
+    const current = livePath === undefined ? undefined : (status.get(workspaceId) ?? DEFAULT_WORKSPACE_STATUS);
+    // Held by the stage alone: not by background work, nor by a message another session owes a reply to.
+    const heldByStage =
+      current === 'working' &&
+      status.getStagedLast(workspaceId) &&
+      !status.getTurnEnded(workspaceId) &&
+      !status.getMessagedLast(workspaceId) &&
+      (this.deps.turnOver?.(workspaceId) ?? false);
     // Before setStage, whose change listener pushes the row.
     if (stage.kind !== 'waiting') this.deps.clearStaged?.(workspaceId);
     status.setStage(workspaceId, { name: stage.name, kind: stage.kind });
-    if (stage.kind !== 'active' && status.get(workspaceId) === 'needs-feedback') {
+    if (stage.kind === 'waiting' && current === 'needs-feedback') {
       this.deps.dismiss?.(workspaceId);
-      status.set(workspaceId, 'idle');
+      status.setStagedLast(workspaceId, true);
+      status.set(workspaceId, 'working');
+    } else if (stage.kind !== 'waiting' && heldByStage) {
+      status.set(workspaceId, 'needs-feedback');
     }
   }
 

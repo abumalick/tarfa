@@ -205,7 +205,13 @@ export class WsServer {
   // The last OSC 7501 record seen per pane, so only a change is applied (applyProgramStatus).
   private readonly programSeen = new Map<string, string>();
 
-  constructor(private readonly deps: WsServerDeps) {}
+  constructor(private readonly deps: WsServerDeps) {
+    // The marks that say a turn is over died with the last agent. A row it left held by its stage
+    // is taken as over: at worst it reads "Needs you" until the next tool call, not "Working" for good.
+    for (const id of deps.status.ids()) {
+      if (deps.status.get(id) === 'working' && deps.status.getStagedLast(id)) this.dismissed.add(id);
+    }
+  }
 
   // Removes and returns the last-known snapshot for a workspace id, if the poll has ever
   // observed it. Used by ConnectionHandler on an explicit close, both to build the log
@@ -375,12 +381,14 @@ export class WsServer {
       dismiss: (id: string) => this.dismissed.add(id),
       // The mark flips with the status often unchanged, so onChange alone would push nothing.
       holdTurn: (id: string, held: boolean) => {
-        const was = this.turnEnded.has(id);
+        const was = this.turnEnded.has(id) || this.stagedLast.has(id);
         // A pick of Waiting again starts the hold limit over.
         this.turnEnded.delete(id);
         if (held) this.turnEnded.add(id);
+        else clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id);
         if (was !== held) void this.broadcastWorkspace(id).catch(() => undefined);
       },
+      turnOver: (id: string) => (this.deferred.has(id) || this.dismissed.has(id)) && !this.stagedDuringTool.has(id),
       clearStaged: (id: string) => clearStaged({ stagedDuringTool: this.stagedDuringTool, stagedLast: this.stagedLast }, id),
       lastReplies: this.lastReplies,
       openRequests: this.openRequests,

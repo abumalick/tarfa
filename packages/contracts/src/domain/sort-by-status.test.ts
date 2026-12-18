@@ -30,14 +30,10 @@ describe('sortByStatus', () => {
       ws('blocked', 'blocked', 100),
       ws('review', 'review', 100),
       ws('finished', 'finished', 100),
-      ws('idle', 'idle', 100),
       ws('feedback', 'needs-feedback', 100),
-      ws('hands', 'needs-hands', 100),
     ];
     expect(sortByStatus(input).map((w) => w.id)).toEqual([
       'feedback',
-      'hands',
-      'idle',
       'finished',
       'parked',
       'blocked',
@@ -54,10 +50,10 @@ describe('sortByStatus', () => {
       // A child waiting on its orchestrator reads Needs orchestrator, not Waiting.
       { ...ws('child', 'working', 5), turnEnded: true as const, waitingOn: 'parent' as const },
       ws('review', 'review', 40),
-      ws('idle', 'idle', 50),
+      ws('finished', 'finished', 50),
       ws('blocked', 'blocked', 60),
     ];
-    expect(sortByStatus(input).map((w) => w.id)).toEqual(['idle', 'blocked', 'review', 'staged', 'held', 'working', 'child']);
+    expect(sortByStatus(input).map((w) => w.id)).toEqual(['finished', 'blocked', 'review', 'staged', 'held', 'working', 'child']);
   });
 
   it('breaks ties by oldest activity first (drain top-to-bottom)', () => {
@@ -92,20 +88,20 @@ describe('sortByStatus', () => {
 
   it('orders multiple urgent workspaces in a group oldest-first among themselves', () => {
     const input = [
-      ws('u-new', 'idle', 30, true),
-      ws('plain', 'idle', 5),
-      ws('u-old', 'idle', 10, true),
+      ws('u-new', 'needs-feedback', 30, true),
+      ws('plain', 'needs-feedback', 5),
+      ws('u-old', 'needs-feedback', 10, true),
     ];
     expect(sortByStatus(input).map((w) => w.id)).toEqual(['u-old', 'u-new', 'plain']);
   });
 
   it('treats a missing urgent flag as not urgent', () => {
-    const input = [ws('plain', 'idle', 10), ws('urgent', 'idle', 20, true)];
+    const input = [ws('plain', 'needs-feedback', 10), ws('urgent', 'needs-feedback', 20, true)];
     expect(sortByStatus(input).map((w) => w.id)).toEqual(['urgent', 'plain']);
   });
 
   it('does not mutate the input array', () => {
-    const input = [ws('a', 'idle', 1), ws('b', 'needs-feedback', 1)];
+    const input = [ws('a', 'finished', 1), ws('b', 'needs-feedback', 1)];
     const snapshot = input.map((w) => w.id);
     sortByStatus(input);
     expect(input.map((w) => w.id)).toEqual(snapshot);

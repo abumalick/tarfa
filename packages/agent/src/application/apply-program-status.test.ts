@@ -61,7 +61,7 @@ describe('applyProgramStatus', () => {
 
   // A whole turn can fit between two polls; tmux's change time still moves.
   it('applies the same state again when it was reported anew', () => {
-    const { deps, sets } = setup({ 'perch-aa': 'idle' });
+    const { deps, sets } = setup({ 'perch-aa': 'needs-feedback' });
     applyProgramStatus(deps, [pane('perch-aa', 'idle', 1)]);
     deps.store.set('perch-aa', 'working');
     sets.length = 0;
@@ -236,7 +236,7 @@ describe('OSC 7501 and the Stop hook together', () => {
 
 describe('applyProgramStatus and a phone dismissal', () => {
   it('a dismissal never holds back an OSC turn end, and OSC working ends it', () => {
-    const { deps, sets } = setup({ 'perch-aa': 'idle' });
+    const { deps, sets } = setup({ 'perch-aa': 'needs-feedback' });
     const dismissed = new Set(['perch-aa']);
     const withDismissed = { ...deps, dismissed };
     applyProgramStatus(withDismissed, [pane('perch-aa', 'done', 1)]);

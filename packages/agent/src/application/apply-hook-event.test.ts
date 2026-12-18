@@ -171,8 +171,8 @@ describe('applyHookEvent', () => {
     expect(deps.deferred.has('perch-aa')).toBe(false);
   });
 
-  it('an unparked session keeps the idle its unpark set', () => {
-    const f = fakeStore({ 'perch-aa': 'idle' });
+  it('an unparked session keeps the needs-feedback its unpark set', () => {
+    const f = fakeStore({ 'perch-aa': 'needs-feedback' });
     applyHookEvent(
       { store: f.store, deferred: new Set(), messagedLast: new Set(), sentDuringTool: new Set<string>(), stagedLast: new Set<string>(), stagedDuringTool: new Set<string>(), questionPending: new Set<string>() },
       { sessionName: 'perch-aa', event: 'SessionStart', claude: { source: 'resume' } },
@@ -527,7 +527,7 @@ describe('applyHookEvent dismissal', () => {
   });
 
   it('swallows the idle prompt of a dismissed session, keeps the mark, and never touches the deferral', () => {
-    const f = fakeStore({ 'perch-aa': 'idle' });
+    const f = fakeStore({ 'perch-aa': 'needs-feedback' });
     const dismissed = new Set(['perch-aa']);
     const deferred = new Set<string>();
     const entries: HookEventEntry[] = [];
@@ -544,7 +544,7 @@ describe('applyHookEvent dismissal', () => {
 
   it('ends the dismissal on the next prompt, tool call, turn end or session start', () => {
     for (const event of ['UserPromptSubmit', 'PreToolUse', 'Stop', 'StopFailure', 'SessionStart']) {
-      const f = fakeStore({ 'perch-aa': 'idle' });
+      const f = fakeStore({ 'perch-aa': 'needs-feedback' });
       const dismissed = new Set(['perch-aa']);
       applyHookEvent(deps(f, dismissed), { sessionName: 'perch-aa', event, claude: { tool_name: 'Bash', source: 'startup' } });
       expect(dismissed.has('perch-aa'), event).toBe(false);
@@ -552,7 +552,7 @@ describe('applyHookEvent dismissal', () => {
   });
 
   it('a prompt after a dismissal lets the next turn end ask again', () => {
-    const f = fakeStore({ 'perch-aa': 'idle' });
+    const f = fakeStore({ 'perch-aa': 'needs-feedback' });
     const dismissed = new Set(['perch-aa']);
     applyHookEvent(deps(f, dismissed), { sessionName: 'perch-aa', event: 'UserPromptSubmit' });
     applyHookEvent(deps(f, dismissed), { sessionName: 'perch-aa', event: 'Stop', claude: {} });
