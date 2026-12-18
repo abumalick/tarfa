@@ -168,7 +168,11 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   `app-server-control/`; a client on any other socket passes), and `tmux set`/`set-option`/
   `setw`/`set-window-option` of `@tarfa_parent`, `@tarfa_codex_thread` or `@tarfa_box` (the box
   a close collects, docs/WORKSPACES.md) on the default server;
-  it points at `tarfa send` and `tarfa spawn --child`. It parses the JSON without `jq`, like
+  it points at `tarfa send` and `tarfa spawn --child`. **It also keeps other sessions out of the
+  lead's** (docs/MESSAGING.md): the tmux commands that type into that session, rearrange its panes or
+  windows, or give another session its name. These are read word by word, so quoted text is neither a
+  command nor a target, and tmux itself resolves each target, so a prefix, a pane id or a grouped
+  session counts. A variable counts only when the same command line sets it to the lead. It parses the JSON without `jq`, like
   `tarfa-hook.sh`. Table-tested in `tarfa-guard.test.sh`; re-run `install-hooks` per machine,
   and re-trust the Codex hooks in `/hooks`.
 - **Codex reports status through the same hook script, with `codex` as a third argument.**

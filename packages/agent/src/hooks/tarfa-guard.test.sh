@@ -21,8 +21,8 @@ payload() {
 expect() {
   local want="$1" cmd="$2" code=0
   payload "$cmd" | TMUX_PANE=%1 bash "$GUARD" >/dev/null 2>&1 || code=$?
-  local got=allow
-  [ "$code" = 2 ] && got=deny
+  local got=broken
+  case "$code" in 0) got=allow ;; 2) got=deny ;; esac
   if [ "$want" = "$got" ]; then
     echo "  ok: $want  $cmd"
   else
@@ -114,6 +114,11 @@ expect allow 'git commit -m "refuse killall in workspaces"'
 expect allow 'tmux -S /tmp/test.sock kill-server'
 expect allow 'tmux -L test kill-server'
 expect allow 'tmux -f /dev/null -S /w/t.sock kill-server'
+expect allow 'tmux -f/dev/null -L test kill-server'
+expect allow 'tmux -f "/w/my conf" -L test kill-server'
+expect allow "rg -l x | xargs grep -n 'use tmux kill-server'"
+expect deny 'echo x | xargs tmux kill-server'
+expect deny 'bash -c "echo \"hi\"; pkill -f x"'
 expect deny "tmux display-message 'ls -S' \\; kill-server"
 expect allow 'tmux kill-session -t perch-abc'
 expect allow "tmux kill-session -t '=perch-1'"
@@ -167,9 +172,9 @@ printf '%s' '{
   }
 }' > "$box/home/.tarfa/status.json"
 expect_from() {
-  local from="$1" want="$2" cmd="$3" code=0 got=allow
+  local from="$1" want="$2" cmd="$3" code=0 got=broken
   payload "$cmd" | HOME="$box/home" TMUX="$sock,0,0" TMUX_PANE="$(pane "$from")" bash "$GUARD" >/dev/null 2>&1 || code=$?
-  [ "$code" = 2 ] && got=deny
+  case "$code" in 0) got=allow ;; 2) got=deny ;; esac
   if [ "$want" = "$got" ]; then echo "  ok: $want from $from  $cmd"; else
     echo "  FAIL: expected $want, got $got (exit $code) from $from: $cmd"; fails=$((fails + 1)); fi
 }
@@ -205,6 +210,26 @@ expect_from foo-1 allow 'tmux rename-session -t foo-1 docs; tarfa send acme-10 "
 expect_from foo-1 allow 'tmux new-session -d -s scratch "tarfa send acme-10 hi"'
 expect_from foo-1 allow "tmux send-keys -t foo-1 'ls -t acme-10' Enter"
 expect_from foo-1 allow 'S=foo-1; tmux send-keys -t "$S" q; tarfa send acme-10 "done"'
+expect_from foo-1 deny 'bash -lc "tmux send-keys -t \"acme-10\" yes"'
+expect_from foo-1 deny 'tmux new-session -d -s acme-10 bash'
+expect_from foo-1 deny 'tmux new-session -dsacme-10 bash'
+expect_from foo-1 deny 'tmux kill-window -t acme-10:0'
+expect_from foo-1 deny 'tmux unlink-window -k -t acme-10:0'
+expect_from foo-1 deny 'tmux swap-pane -s acme-10 -t foo-1'
+expect_from foo-1 deny 'tmux swap-pane -ds acme-10 -t foo-1'
+expect_from foo-1 deny 'tmux -f /dev/null send-keys -t acme-10 yes'
+expect_from foo-1 deny 'while tmux send-keys -t acme-10 yes; do sleep 1; done'
+expect_from foo-1 deny 'until tmux send-keys -t acme-10 yes; do sleep 1; done'
+expect_from foo-1 deny 'tmux run-shell "sleep 1; tmux send-keys -t acme-10 yes"'
+expect_from foo-1 deny 'tmux run-shell "/usr/bin/tmux send-keys -t acme-10 yes"'
+expect_from foo-1 deny 'tmux if-shell -F 1 { send-keys -t acme-10 yes }'
+expect_from foo-1 deny 'echo yes | xargs /usr/bin/tmux send-keys -t acme-10'
+expect_from foo-1 deny 'echo acme-10 | xargs -I{} tmux send-keys -t {} yes'
+expect_from foo-1 deny 'S=acme-10; tmux send-keys -t "${S}:0" yes'
+expect_from foo-1 allow 'LEAD=acme-10; S=scratch; tmux new-session -d -s "$S" bash; tmux send-keys -t "$S" q; tarfa send "$LEAD" done'
+expect_from foo-1 allow 'tmux send-keys -t "$S" q; tarfa send foo-1 "look in acme-10"'
+expect_from foo-1 allow 'tmux new-session -d -s acme-100 bash'
+expect_from foo-1 allow 'tmux kill-window -t foo-1:3'
 expect_from foo-1 allow 'tmux send-keys -t =acme-1: yes'
 expect_from foo-1 allow "tmux send-keys -t foo-1 'ask acme-10'"
 expect_from foo-1 allow 'tmux capture-pane -p -t acme-10'
@@ -217,6 +242,7 @@ expect_from foo-1 deny 'tmux send-keys -t zz yes'
 tmux -S "$sock" kill-session -t =zz
 tmux -S "$sock" kill-session -t =acme-10
 expect_from foo-1 deny 'tmux rename-session acme-10'
+expect_from foo-1 deny 'tmux send-keys -t acme-10 yes'
 tmux -S "$sock" new-session -d -s acme-10 'sleep 120'
 printf '%s' '{"acme-10":{"status":"working"}}' > "$box/home/.tarfa/status.json"
 expect_from foo-1 allow 'tmux send-keys -t acme-10 yes'
