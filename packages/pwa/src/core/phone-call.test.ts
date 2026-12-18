@@ -151,10 +151,15 @@ describe('PhoneCall', () => {
     expect(c.mic.useSpeaker.mock.calls).toEqual([[false]]);
     expect(c.view()!.speaker).toBe(false);
     c.player.open.mockClear();
-    await c.call.toggleSpeaker();
+    let switched!: (v: undefined) => void;
+    c.mic.useSpeaker.mockReturnValueOnce(new Promise<undefined>((done) => (switched = done)));
+    const toggling = c.call.toggleSpeaker();
+    await tick();
     expect(c.mic.useSpeaker).toHaveBeenLastCalledWith(true);
+    expect(c.player.open).not.toHaveBeenCalled();
+    switched(undefined);
+    await toggling;
     expect(c.player.open).toHaveBeenCalledOnce();
-    expect(c.player.open.mock.invocationCallOrder[0]!).toBeGreaterThan(c.mic.useSpeaker.mock.invocationCallOrder.at(-1)!);
     expect(c.view()!.speaker).toBe(true);
   });
 

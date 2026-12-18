@@ -523,7 +523,7 @@
         {#each snapshot.lines as line}<div class="line">{#each line.rows as row, i}<span class="row" class:cont={i > 0} data-pad={' '.repeat(row.pad)}>{#each row.runs as run}<span style={runStyle(run, snapshot.metrics.fit)}>{run.text}</span>{/each}</span>{/each}</div>{/each}
       </div>
     {/if}
-    {#if copied}<div class="copied-toast" role="status">{msg().terminal.copied}</div>{/if}
+    {#if copied}<div class="copied-toast" class:above={!!store.call} role="status">{msg().terminal.copied}</div>{/if}
     <!-- To the right: Claude's questions, answered down here during a call, start at the left. -->
     {#if store.call}
       <div class="call-float"><CallControls call={store.call} onMute={() => store.toggleCallMute()} onSpeaker={() => store.toggleCallSpeaker()} onHangUp={() => store.hangUp()} /></div>
@@ -714,8 +714,8 @@
   }
   .term.selecting { touch-action: auto; -webkit-touch-callout: default; }
   /* Above xterm and select mode's snapshot: the card must be seen, and never shrinks the terminal. */
-  .call-float { position: absolute; right: 0.5rem; bottom: 0.5rem; max-width: calc(100% - 1rem); z-index: 11; }
   .overlays { position: absolute; top: 0.5rem; left: 0.5rem; right: 0.5rem; z-index: 11; display: flex; flex-direction: column; gap: 0.5rem; }
+  .call-float { position: absolute; right: 0.5rem; bottom: 0.5rem; max-width: calc(100% - 1rem); z-index: 11; }
   /* Drawn inside xterm's screen, under its helper layers and under select mode's snapshot. */
   .term :global(.workspace-id-underlines) { position: absolute; inset: 0; pointer-events: none; }
   .term :global(.workspace-id-underlines > div) { position: absolute; height: 1px; background: rgba(255, 255, 255, 0.7); }
@@ -811,6 +811,7 @@
     font: 600 13px system-ui, sans-serif;
     pointer-events: none;
   }
+  .copied-toast.above { bottom: 72px; }
   .overlay {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 1.25rem;

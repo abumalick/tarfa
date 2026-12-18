@@ -28,7 +28,7 @@ describe('WebAudioPcm routes', () => {
       mediaDevices: {
         enumerateDevices: async () => routes.map((label) => ({ kind: 'audioinput', label, deviceId: `id:${label}` })),
         getUserMedia: async ({ audio }: { audio: { deviceId?: { exact: string } } }) => {
-          const stream: Stream = { id: audio.deviceId?.exact.replace(/^id:/, '') ?? 'default', stopped: false };
+          const stream: Stream = { id: audio.deviceId?.exact ?? 'default', stopped: false };
           opened.push(stream);
           events.push(`open ${stream.id}`);
           return { of: stream, getTracks: () => [{ stop: () => ((stream.stopped = true), events.push(`stop ${stream.id}`)) }] };
@@ -53,8 +53,8 @@ describe('WebAudioPcm routes', () => {
     const mic = new WebAudioPcm();
     await mic.start(() => undefined);
     await mic.useSpeaker(true);
-    expect(events).toEqual(['open default', 'open Speakerphone', 'stop default']);
-    expect(heard!.id).toBe('Speakerphone');
+    expect(events).toEqual(['open default', 'open id:Speakerphone', 'stop default']);
+    expect(heard!.id).toBe('id:Speakerphone');
     mic.stop();
     expect(opened.every((s) => s.stopped)).toBe(true);
   });
@@ -64,7 +64,7 @@ describe('WebAudioPcm routes', () => {
     const mic = new WebAudioPcm();
     await mic.start(() => undefined);
     await mic.useSpeaker(false);
-    expect(heard!.id).toBe('Bluetooth headset');
+    expect(heard!.id).toBe('id:Bluetooth headset');
   });
 
   it('leaves no microphone open when the call ends during the switch', async () => {
