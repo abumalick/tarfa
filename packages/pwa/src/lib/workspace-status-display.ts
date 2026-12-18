@@ -12,8 +12,8 @@ export const STATUS_LABELS: Record<WorkspaceStatus, string> = {
 };
 
 // A child waiting on its orchestrator stays `working` (it never alarms the user), but
-// "Working" would hide that its orchestrator is the one who must act. A turn that ended on a
-// waiting stage, or with work still pending, is held `working` the same way.
+// "Working" would hide that its orchestrator is the one who must act. A turn that ended
+// with work still pending is held `working` the same way.
 type StatusFields = Pick<Workspace, 'status' | 'waitingOn' | 'waiting' | 'turnEnded'>;
 
 export { readsWaiting };

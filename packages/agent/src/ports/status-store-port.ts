@@ -23,10 +23,6 @@ export interface StatusStorePort {
   // resolves to the default status (`needs-feedback`).
   getStage(workspaceId: string): WorkspaceStage | undefined;
   setStage(workspaceId: string, stage: { name: string; kind: StageKind }): void;
-  // Whether the session's last main-loop tool call was `tarfa stage` (see applyHookEvent).
-  // False for an unknown id; setting it never fires onChange.
-  getStagedLast(workspaceId: string): boolean;
-  setStagedLast(workspaceId: string, value: boolean): void;
   // Whether the session's turn is over while its status is held `working` (see applyHookEvent),
   // and since when: setting the mark again keeps its first time. False / undefined for an unknown
   // id; setting it never fires onChange.

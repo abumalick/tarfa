@@ -3,7 +3,6 @@ import type { WorkspaceStatus } from '@tarfa/contracts';
 export interface HookMarks {
   deferred: boolean;
   messagedLast: boolean;
-  stagedLast: boolean;
   questionPending: boolean;
   // Present where the phone's dismissal mark is kept (WsServer).
   dismissed?: boolean;

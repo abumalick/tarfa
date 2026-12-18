@@ -64,7 +64,6 @@ describe.skipIf(!BINARY)('TmuxAdapter against a tmux patched for OSC 7501', () =
       store: { get: (id: string) => statuses.get(id), set: (id: string, s: WorkspaceStatus) => void statuses.set(id, s) },
       deferred: new Set<string>(),
       messagedLast: new Set<string>(),
-      stagedLast: new Set<string>(),
       questionPending: new Set<string>(),
       seen: new Map<string, string>(),
       oscTurnEnded: new Set<string>(),

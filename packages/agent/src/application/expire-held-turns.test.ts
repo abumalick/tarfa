@@ -19,8 +19,6 @@ function setup() {
     },
     messagedLast: new Set<string>(),
     sentDuringTool: new Set<string>(),
-    stagedLast: new Set<string>(),
-    stagedDuringTool: new Set<string>(),
     questionPending: new Set<string>(),
     log: { append: async (e: HookEventEntry) => void entries.push(e) },
   };
@@ -115,18 +113,15 @@ describe('expireHeldTurns', () => {
     expect(t.store.get('w1')).toBe('working');
   });
 
-  it('leaves a turn held on a waiting stage, even one that started its background work after setting it', () => {
+  it('ends a hold on background work under a waiting stage too', () => {
     const t = setup();
     t.hook('UserPromptSubmit');
     t.store.setStage('w1', { name: 'Blocked', kind: 'waiting' });
-    // The tool call that starts the background work comes after the stage was set.
-    t.hook('PreToolUse', { tool_name: 'Bash' });
-    t.hook('PostToolUse', { tool_name: 'Bash' });
     t.hook('Stop', { background_tasks: [{ id: 't1', type: 'shell', status: 'running' }], last_assistant_message: 'Waiting on CI.' });
-    expect(t.store.getTurnEnded('w1')).toBe(true);
-    t.advance(HOLD_LIMIT_MS * 4);
-    expect(t.expire()).toEqual([]);
     expect(t.store.get('w1')).toBe('working');
+    t.advance(HOLD_LIMIT_MS);
+    expect(t.expire()).toEqual(['w1']);
+    expect(t.store.get('w1')).toBe('needs-feedback');
   });
 
   it('does nothing to a session whose turn is not over, nor to one that already needs the user', () => {

@@ -52,7 +52,7 @@ From Codex it must run as an escalated command (the sandbox blocks the local soc
 
 `tarfa wait <id>... [--timeout <seconds, at least 10>]` blocks until a named child stops working, then prints
 one `<id> <state>` line for each one stopped: `needs-orchestrator`, `needs-feedback`,
-`waiting`, `finished`, `parked` or `gone`. Exit 0 for a stop, 124 for the timeout, 2 for bad arguments, 1 for
+`finished`, `parked` or `gone`. Exit 0 for a stop, 124 for the timeout, 2 for bad arguments, 1 for
 anything else.
 
 **From Claude Code, run it as `Bash` with `run_in_background: true`:** the harness wakes you when
@@ -99,7 +99,7 @@ or `waiting` again, wait on it again.
   `needs-feedback` means it stopped for the user (a permission prompt, an error, a question).
   `waiting` means its turn is over with something pending: a background command it resumes from
   by itself (`tarfa wait` keeps waiting, until the hold turns into `needs-feedback` after 30
-  minutes), or a waiting stage it set (`tarfa wait` returns).
+  minutes).
 - **Ending your turn right after a `tarfa send` puts your tile on "Waiting"**, which is
   correct while you wait on children (a child's tile in the same case reads "Needs
   orchestrator"). Your tile shows "Needs you" only when a turn ends

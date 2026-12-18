@@ -490,7 +490,7 @@ describe('the pruned payload', () => {
     { last_assistant_message: 'done' },
   ];
   const events = [...HOOK_EVENTS, 'PermissionRequest', 'Other'];
-  const flags = [{}, { wasDeferred: true }, { messagedLast: true }, { sentDuringTool: true }, { stagedLast: true }, { stagedDuringTool: true }, { questionPending: true }, { currentStatus: 'working' as const }, { dismissed: true }, { endedByOsc: true }];
+  const flags = [{}, { wasDeferred: true }, { messagedLast: true }, { sentDuringTool: true }, { questionPending: true }, { currentStatus: 'working' as const }, { dismissed: true }, { endedByOsc: true }];
 
   it('gives attention-decision the same answer', () => {
     let compared = 0;

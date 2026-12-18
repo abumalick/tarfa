@@ -101,15 +101,8 @@ export interface ConnectionHandlerDeps {
   // Marks the workspace dismissed in WsServer, so the idle prompt Claude Code sends 60s after a
   // turn ends does not put back the "Needs you" the phone just dismissed.
   dismiss?: (id: string) => void;
-  // The phone's "Waiting" pick sets the turn-ended mark, any other activity pick clears it and the
-  // staged mark, which would keep the row on "Waiting" (WsServer).
+  // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
   holdTurn?: (id: string, held: boolean) => void;
-  // Drops WsServer's staged mark (clearStaged), as a non-waiting `tarfa stage` does: the row
-  // must stop reading "Waiting" once the phone moves it out of a waiting stage.
-  clearStaged?: (id: string) => void;
-  // Whether a row held by its waiting stage has ended its turn: the staged mark alone also stands
-  // while the turn that ran `tarfa stage` goes on (WsServer).
-  turnOver?: (id: string) => boolean;
   repoRemote?: RepoRemotePort;
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
@@ -658,9 +651,7 @@ export class ConnectionHandler {
     this.conn.send({ type: 'launchers', detected, custom });
   }
 
-  // The stage says where the task is, not what runs now, so a pick leaves the status alone. One
-  // exception: a row held `working` by its waiting stage, its turn over, needs the user once it
-  // leaves that stage, or it would read Working with nothing running.
+  // The stage says where the task is, not what runs now, so a pick leaves the status alone.
   private async setStage(workspaceId: string, name: string): Promise<void> {
     const { stageConfig, status, parked } = this.deps;
     if (!stageConfig) return;
@@ -669,17 +660,7 @@ export class ConnectionHandler {
     if (projectPath === undefined) return;
     const stage = findStage(await stageConfig.stagesFor(projectPath), name);
     if (!stage) return;
-    // Held by the stage alone: not by background work, nor by a message another session owes a reply to.
-    const heldByStage =
-      status.get(workspaceId) === 'working' &&
-      status.getStagedLast(workspaceId) &&
-      !status.getTurnEnded(workspaceId) &&
-      !status.getMessagedLast(workspaceId) &&
-      (this.deps.turnOver?.(workspaceId) ?? false);
-    // Before setStage, whose change listener pushes the row.
-    if (stage.kind !== 'waiting') this.deps.clearStaged?.(workspaceId);
     status.setStage(workspaceId, { name: stage.name, kind: stage.kind });
-    if (stage.kind !== 'waiting' && heldByStage) status.set(workspaceId, 'needs-feedback');
   }
 
   private async allowedRoots(): Promise<string[]> {

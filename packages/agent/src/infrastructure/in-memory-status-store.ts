@@ -9,7 +9,6 @@ interface Entry {
   claudeSessionId?: string;
   messagedLast?: boolean;
   stage?: WorkspaceStage;
-  stagedLast?: boolean;
   turnEndedAt?: number;
 }
 
@@ -97,19 +96,6 @@ export class InMemoryStatusStore implements StatusStorePort {
     for (const listener of this.listeners) {
       listener(workspaceId, status);
     }
-  }
-
-  getStagedLast(workspaceId: string): boolean {
-    return this.statuses.get(workspaceId)?.stagedLast ?? false;
-  }
-
-  setStagedLast(workspaceId: string, value: boolean): void {
-    if (this.getStagedLast(workspaceId) === value) {
-      return;
-    }
-    const current = this.statuses.get(workspaceId);
-    const status = current?.status ?? DEFAULT_WORKSPACE_STATUS;
-    this.statuses.set(workspaceId, { changedAt: this.now(), ...current, status, stagedLast: value });
   }
 
   getTurnEnded(workspaceId: string): boolean {

@@ -14,8 +14,6 @@ interface Entry {
   // Last main-loop tool call was SendMessage. Absent means false.
   messagedLast?: true;
   stage?: WorkspaceStage;
-  // Last main-loop tool call was `tarfa stage`. Absent means false.
-  stagedLast?: true;
   // Epoch ms the turn ended while `working` is held. Absent means no such hold.
   turnEndedAt?: number;
 }
@@ -114,19 +112,6 @@ export class FileStatusStore implements StatusStorePort {
     for (const listener of this.listeners) {
       listener(workspaceId, status);
     }
-    this.persist();
-  }
-
-  getStagedLast(workspaceId: string): boolean {
-    return this.statuses.get(workspaceId)?.stagedLast === true;
-  }
-
-  setStagedLast(workspaceId: string, value: boolean): void {
-    if (this.getStagedLast(workspaceId) === value) {
-      return;
-    }
-    const { stagedLast: _drop, ...current } = this.statuses.get(workspaceId) ?? { status: DEFAULT_WORKSPACE_STATUS };
-    this.statuses.set(workspaceId, value ? { ...current, stagedLast: true } : current);
     this.persist();
   }
 
@@ -230,7 +215,10 @@ function parseEntry(value: unknown): Entry | undefined {
       stagedLast?: unknown;
       turnEndedAt?: unknown;
     };
-    const migrated = migrateStatus(status);
+    // `stagedLast` used to hold a turn that had ended on a waiting stage at `working`, where nothing
+    // would end it now; with another hold beside it, the row still waits on that one.
+    const heldByStage = status === 'working' && stagedLast === true && messagedLast !== true && typeof turnEndedAt !== 'number';
+    const migrated = heldByStage ? 'needs-feedback' : migrateStatus(status);
     if (isWorkspaceStatus(migrated)) {
       return {
         status: migrated,
@@ -239,7 +227,6 @@ function parseEntry(value: unknown): Entry | undefined {
         claudeSessionId: typeof claudeSessionId === 'string' ? claudeSessionId : undefined,
         ...(messagedLast === true ? { messagedLast: true as const } : {}),
         ...(parseStage(stage) ? { stage: parseStage(stage) } : {}),
-        ...(stagedLast === true ? { stagedLast: true as const } : {}),
         ...(typeof turnEndedAt === 'number' ? { turnEndedAt } : {}),
       };
     }

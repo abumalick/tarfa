@@ -288,30 +288,41 @@ describe('FileStatusStore', () => {
     expect(store.get('perch-a')).toBe('working');
   });
 
-  it('forget and prune drop the stage and the staged-last mark, so a reused id inherits nothing', () => {
+  it('forget and prune drop the stage, so a reused id inherits nothing', () => {
     const store = new FileStatusStore(file);
     store.setStage('perch-a', { name: 'Done', kind: 'done' });
-    store.setStagedLast('perch-a', true);
     store.forget('perch-a');
     expect(new FileStatusStore(file).getStage('perch-a')).toBeUndefined();
-    expect(new FileStatusStore(file).getStagedLast('perch-a')).toBe(false);
     store.setStage('perch-b', { name: 'Done', kind: 'done' });
-    store.setStagedLast('perch-b', true);
     store.prune([]);
     expect(new FileStatusStore(file).getStage('perch-b')).toBeUndefined();
-    expect(new FileStatusStore(file).getStagedLast('perch-b')).toBe(false);
   });
 
-  it('keeps the staged-last mark across instances without onChange', () => {
+  // Agents up to 0.1.18 held a turn ended on a waiting stage at `working` with this mark.
+  it('loads a row the old staged mark held as needing the user, unless something else holds it', async () => {
+    await mkdir(dirname(file), { recursive: true });
+    const stage = { name: 'Review', kind: 'waiting', since: 1 };
+    const held = { status: 'working', stage, stagedLast: true, claudeSessionId: 's1' };
+    await writeFile(
+      file,
+      JSON.stringify({
+        'perch-a': held,
+        'perch-b': { ...held, messagedLast: true },
+        'perch-c': { ...held, turnEndedAt: 5 },
+        'perch-d': { status: 'working', stage },
+        'perch-e': { ...held, status: 'finished' },
+      }),
+    );
     const store = new FileStatusStore(file);
-    const events: string[] = [];
-    store.set('perch-a', 'working');
-    store.onChange((id) => events.push(id));
-    store.setStagedLast('perch-a', true);
-    expect(new FileStatusStore(file).getStagedLast('perch-a')).toBe(true);
-    expect(events).toEqual([]);
-    store.setStagedLast('perch-a', false);
-    expect(new FileStatusStore(file).getStagedLast('perch-a')).toBe(false);
+    expect(store.ids().map((id) => [id, store.get(id)])).toEqual([
+      ['perch-a', 'needs-feedback'],
+      ['perch-b', 'working'],
+      ['perch-c', 'working'],
+      ['perch-d', 'working'],
+      ['perch-e', 'finished'],
+    ]);
+    expect(store.getStage('perch-a')).toEqual(stage);
+    expect(store.getClaudeSessionId('perch-a')).toBe('s1');
   });
 
   it('loads a legacy entry without a stage and ignores a malformed one', async () => {
@@ -323,7 +334,6 @@ describe('FileStatusStore', () => {
     const store = new FileStatusStore(file);
     expect(store.getStage('perch-a')).toBeUndefined();
     expect(store.getStage('perch-b')).toBeUndefined();
-    expect(store.getStagedLast('perch-a')).toBe(false);
   });
 
   it('keeps the turn-ended mark across instances, without onChange, until cleared or forgotten', () => {

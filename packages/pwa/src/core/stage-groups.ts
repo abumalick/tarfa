@@ -52,8 +52,8 @@ export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
 export const needsYou = (ws: Workspace): boolean =>
   !ws.waiting && ws.status === 'needs-feedback';
 
-// Rows under a waiting or done stage, children included, that are not asking for anything (a
-// permission prompt or a question still is): out of the way for "Next".
+// Rows under a waiting or done stage, children included, that do not need the user: out of the
+// way for "Next".
 export const outOfTheWay = (buckets: readonly StageBucket[]): Workspace[] =>
   buckets
     .filter((b) => b.kind === 'waiting' || b.kind === 'done')

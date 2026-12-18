@@ -545,19 +545,6 @@ describe('listWorkspaces stages', () => {
     for (const w of result) expect(w).not.toHaveProperty('stage');
   });
 
-  it('marks waiting only a working workspace whose last tool call staged, parent or not', async () => {
-    const status = {
-      ...noStatus,
-      get: (id: string) => (id === 'perch-c' ? ('needs-feedback' as const) : ('working' as const)),
-      getStagedLast: (id: string) => id !== 'perch-b',
-    };
-    const result = await listWorkspaces({ ...baseDeps, tmux, parked, status });
-    expect(byId(result, 'perch-a')?.waiting).toBe(true);
-    expect(byId(result, 'perch-b')).not.toHaveProperty('waiting');
-    expect(byId(result, 'perch-c')).not.toHaveProperty('waiting');
-    expect(byId(result, 'perch-p')).not.toHaveProperty('waiting');
-  });
-
   it('marks turnEnded only on a working workspace whose turn ended on pending work', async () => {
     const status = {
       ...noStatus,

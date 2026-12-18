@@ -29,10 +29,9 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   "simplify": **only a change is applied, and a first sighting only records** (no heartbeat: an
   hours-old `done` must not overwrite `status.json` after an agent restart, nor a `finished` the
   user set; the change time is in the key, since a whole turn fits between two polls); **a turn
-  end yields to the deferral, `messagedLast` and the waiting hold** (OSC says `done` while a
-  background shell runs, while a child waits on its orchestrator, and on a waiting stage); `idle`
-  moves only a `working` session, to `needs-feedback` (Codex says `idle` at a turn end), and
-  yields to the waiting hold; **a deferring `Stop` sets `working` only
+  end yields to the deferral and `messagedLast`** (OSC says `done` while a background shell runs
+  and while a child waits on its orchestrator); `idle` moves only a `working` session, to
+  `needs-feedback` (Codex says `idle` at a turn end); **a deferring `Stop` sets `working` only
   over a needs-feedback that an OSC turn end set** (the in-memory `oscTurnEnded` mark): OSC's
   `done` lands before the Stop hook's curl, so a poll in that gap would leave `needs-feedback`
   while the shell runs, but a needs-feedback from a permission prompt or an OSC `blocked` (a
@@ -102,9 +101,9 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   days. A `Stop` decided `stop-background` or `stop-messaged` sets a durable mark, sent as
   `Workspace.turnEnded`; a prompt, a main-loop tool event, any other turn end and `SessionStart`
   (not `compact`) clear it. The status stays `working`. Things not to "simplify": **it is not the
-  deferral**, which outlives the turn that resumes and dies with the agent; **it is not `waiting`**,
-  which `tarfa wait` reports as a stop, and a child whose tests run in the background has not
-  stopped (`tarfa ls` does show both as `waiting`); **OSC `working` does not clear it**, because
+  deferral**, which outlives the turn that resumes and dies with the agent; **`tarfa wait` does not
+  report it as a stop**, since a child whose tests run in the background has not stopped
+  (`tarfa ls` shows it as `waiting`); **OSC `working` does not clear it**, because
   a poll landing just after the `Stop` can report the turn that has just ended, and the mark would
   be lost until the next one.
 - **A background hold lasts 30 minutes at most (`hold-expired`).** "Waiting" keeps the row out
@@ -113,9 +112,8 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   mark. The poll moves a `working` row whose turn ended on background work 30 minutes ago to
   `needs-feedback` and drops its deferral and mark, logged as a `HoldExpired` event. The store keeps
   when the turn ended (`turnEndedAt` in status.json), so a restart does not start the count over;
-  each held turn end does, even one the session reached with no prompt or tool since the last. A hold on a message to another session (that session owes the reply) or
-  on a waiting stage (the agent chose it; read from the stage itself, since the tool call that
-  starts the background work after `tarfa stage` clears `stagedLast`) is left alone. Most holds end well before the limit,
+  each held turn end does, even one the session reached with no prompt or tool since the last. A hold on a message to another session (that session owes the reply)
+  is left alone. Most holds end well before the limit,
   when the work finishes and the session resumes; one that resumes after it just goes back to
   `working`. The phone's "Waiting" pick sets the same mark, so it, too, comes back after 30
   minutes, counted from the last pick; any other pick clears it. On a needs-feedback row it also
@@ -125,7 +123,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   `last_assistant_message` (never logged): the last paragraph, code and links removed, holding a
   question mark, not only ending on one, since "Should I merge? I recommend yes." is common. A
   wrong hit costs a glance. A question followed by another paragraph or a list of options is missed. It applies to the background hold alone: after a message to another
-  session the question is that session's, and a waiting stage keeps the rule below. Accepted hole:
+  session the question is that session's. Accepted hole:
   a question left unanswered is hidden again if a later turn ends on background work without
   repeating it.
 - **Activity and stage are separate; hooks never write the stage.** `status` is the activity
@@ -134,36 +132,19 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   `setStage`. Before this split every hook overwrote a manual review/blocked/finished, usually at
   the next prompt. A stored `review`/`blocked`/`finished` status is left alone by the agent and
   mapped to a stage kind for display by the phone.
-- **A turn that ends on a waiting stage is "waiting", not "Needs you" (`stagedLast`).** A
-  `tarfa stage` to a `waiting` stage sets a durable mark (`stagedLast`, in the status store like
-  `messagedLast`, but separate from it: that one derives `waitingOn: 'parent'`). A `Stop` with the
-  mark set and no later tool call holds `working` and sets the deferral (reason `stop-staged`), so
-  the 60 s `idle_prompt` is suppressed; the OSC `done` yields to it (`osc-staged`). The phone
-  shows it as `waiting: true`. Like `sentDuringTool`, `stagedDuringTool` makes the PostToolUse of
-  the Bash call that ran the command leave the mark alone; any later tool call and a prompt clear it, as do `StopFailure` and `SessionStart` (`DROP_MARKS`). A
-  permission prompt or a question does not clear it: it sets needs-feedback, which reads Needs you
-  (the phone shows waiting only over `working`), and the mark drops at the next tool call. **Only the last stage set
-  decides:** a non-waiting `tarfa stage` (active or done) in the same turn clears an earlier
-  waiting mark (`clearStaged`), so a turn that ends on "In progress" asks as usual; a phone pick
-  of an active or done stage clears it too, so the row stops reading "Waiting". **A turn that
-  ends while the workspace sits on a waiting stage is held the same way, however the stage was
-  set** (a phone pick, or a `tarfa stage` followed by more tool calls): `Stop` and the OSC `done` or
-  `error` treat the stage as the mark and set it, so the row reads "Waiting" instead of
-  climbing to Needs you each time the agent finishes. Only a question or a permission prompt
-  raises it. An active or done stage ends a turn as usual. The hold lasts as long as the stage:
-  an agent given new work on a task in review must set an active stage first (the
-  `tarfa-stages` skill says so), and with the stages view off the phone shows "Waiting" with no
-  stage beside it. Accepted
-  hole: a waiting stage set last, then a question in the closing text, stays out of Needs you; the
-  `tarfa-stages` skill tells the agent to use the question tool, which always raises "Needs you".
+- **A turn that ends on a waiting stage needs the user, like any other.** The stage is never read
+  when a turn ends, whoever set it: "Waiting" means something is pending that will set the session
+  going again, and Review or Blocked is not that. Agents up to 0.1.18 held such a turn at `working`
+  with a durable `stagedLast` mark, sent as `waiting: true`. Two reads remain for them: the phone
+  shows `waiting` as "Waiting", and a `status.json` entry that mark alone held loads as
+  `needs-feedback`, since nothing would end its `working` now.
 - **The phone's Waiting pick must outlast the turn's `idle_prompt`, through its own
   mark.** Claude Code sends an `idle_prompt` about 60 s after a turn ends; the Notification branch
   only suppressed it for a deferred session, so the pick flipped back to needs-feedback. On a row
   in needs-feedback it sets an in-memory `dismissed` mark instead of the deferral. **A stage pick
   never takes a row out of Needs you**: the stage says where the task is, and "Waiting" says
-  something is pending. A row held by its waiting stage alone, its turn over (`turnOver`: the
-  staged mark also stands while the turn that ran `tarfa stage` goes on), goes back to
-  needs-feedback on an active or done pick, since "Working" would claim a run that is over. The `dismissed` mark suppresses every `idle_prompt` until it is cleared, by
+  something is pending. No pick touches the activity at all: ▶ moves the
+  task back to In progress and the row goes on needing you. The `dismissed` mark suppresses every `idle_prompt` until it is cleared, by
   `UserPromptSubmit`, `PreToolUse`, `Stop`/`StopFailure`, `SessionStart`, OSC `working` or the
   close. **It is deliberately not the deferral**: the deferral also holds the OSC `done` and the
   `Stop` decision, so reusing it would keep a dismissed row `working`; the OSC decision never

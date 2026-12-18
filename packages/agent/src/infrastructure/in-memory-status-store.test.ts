@@ -124,18 +124,6 @@ describe('InMemoryStatusStore', () => {
     expect(store.getStage('w1')).toBeUndefined();
   });
 
-  it('stores the staged-last mark, false by default, without notifying', () => {
-    const store = new InMemoryStatusStore();
-    const events: string[] = [];
-    store.onChange((id) => events.push(id));
-    expect(store.getStagedLast('w1')).toBe(false);
-    store.setStagedLast('w1', true);
-    expect(store.getStagedLast('w1')).toBe(true);
-    store.setStagedLast('w1', false);
-    expect(store.getStagedLast('w1')).toBe(false);
-    expect(events).toEqual([]);
-  });
-
   it('stores the turn-ended mark, false by default, without notifying', () => {
     const store = new InMemoryStatusStore();
     const events: string[] = [];

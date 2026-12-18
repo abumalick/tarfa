@@ -366,15 +366,11 @@ export async function startFakeAgent(
           }
           case 'setStage': {
             // Faithful to the real agent: a name from the list (case-insensitive, stored with the
-            // list's spelling); the status stays, unless the row leaves the waiting stage that held it.
+            // list's spelling); the status stays.
             const ws = workspaces.find((w) => w.id === String(msg.workspaceId));
             const stage = stages?.find((s) => s.name.toLowerCase() === String(msg.stage).toLowerCase());
             if (ws && stage) {
               ws.stage = { name: stage.name, kind: stage.kind, since: Date.now() };
-              if (stage.kind !== 'waiting' && ws.waiting) {
-                ws.status = 'needs-feedback';
-                delete ws.waiting;
-              }
               broadcast(ws);
             }
             break;

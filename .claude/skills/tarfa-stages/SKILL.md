@@ -1,6 +1,6 @@
 ---
 name: tarfa-stages
-description: Use when asked to set up stages for a project, or when a Tarfa workspace should record where its task stands (to do, in progress, review, blocked, done). Triggers on "set up stages", "task stage", "in review status", "tarfa stage", "mark this workspace as waiting". Writes the rules an agent follows into the project and explains the mechanism.
+description: Use when asked to set up stages for a project, or when a Tarfa workspace should record where its task stands (to do, in progress, review, blocked, done). Triggers on "set up stages", "task stage", "in review status", "tarfa stage", "mark this workspace as blocked". Writes the rules an agent follows into the project and explains the mechanism.
 ---
 
 # Tarfa stages
@@ -33,9 +33,10 @@ The name must be one of the stages below (case does not matter; it is stored wit
 list's spelling). An unknown name fails and the error lists the valid ones. Re-running with the
 current stage is fine: it keeps the time the task entered the stage. It only works from inside a Tarfa workspace.
 
-**A turn that ends on a `waiting` stage shows "Waiting", not "Needs you"**, whoever set the
-stage. Only a question (the question tool) or a permission prompt lifts it into "Needs you"; a
-later `active` or `done` stage ends the turn as usual.
+**The stage never changes the activity.** A turn that ends shows "Needs you" on every stage,
+Review and Blocked included. "Waiting" is for something pending that will set the session going
+again: a background command, or a reply from another session. That reply is awaited only while the
+`tarfa send` is the turn's last act, so set the stage before the send.
 
 ## The stage list
 
@@ -49,7 +50,7 @@ The same five for every project; there is no per-project list:
 | Blocked | waiting | waiting on someone outside: QA, a supplier, an answer |
 | Done | done | finished |
 
-The kind drives the order on the phone and the waiting mark.
+The kind drives the order on the phone.
 
 ## Setting a project up
 
@@ -73,17 +74,10 @@ Adapt the external moves to the project's workflow:
   "Review"; waiting on QA or someone outside -> "Blocked"; merged, or ticket moved to done ->
   "Done". Work set aside for later -> "To do".
 - When the maintainer gives you new work on a task that sits on a waiting stage, set the active
-  stage first (`tarfa stage "In progress"`): while the stage is a waiting one, your turn ends
-  stay out of "Needs you".
+  stage first (`tarfa stage "In progress"`).
 - When you need the maintainer (a question, a decision, an approval), ask with the question
-  tool. Never close a turn on a waiting stage while the real state is "waiting for the
-  maintainer": a question written in the closing text stays under its stage, out of "Needs you".
+  tool.
 ```
-
-## Why the rules say what they say
-
-- *Question tool:* it always raises "Needs you", even on a waiting stage. The known gap is an
-  agent that sets a waiting stage and then asks in plain text: it stays out of "Needs you".
 
 ## The phone side (for the maintainer)
 
