@@ -16,7 +16,9 @@ export class WebAudioPlayer implements PcmPlayer {
 
   open(): void {
     this.close();
-    this.ctx = new AudioContext();
+    // At the voice's own rate: at the device's, each piece is converted on its own and every seam
+    // between two crackles.
+    this.ctx = new AudioContext({ sampleRate: CALL_REPLY_RATE });
     this.next = 0;
     void this.ctx.resume().catch(() => undefined);
   }

@@ -9,7 +9,7 @@ class FakeContext {
   starts: number[] = [];
   resume = vi.fn(async () => undefined);
   close = vi.fn(async () => undefined);
-  constructor() {
+  constructor(readonly options?: { sampleRate?: number }) {
     FakeContext.last = this;
   }
   createBuffer(_channels: number, length: number, rate: number) {
@@ -31,6 +31,11 @@ describe('WebAudioPlayer', () => {
     return { player, ctx: FakeContext.last };
   }
   const rounded = (ns: number[]) => ns.map((n) => Number(n.toFixed(2)));
+
+  // At any other rate the browser converts each piece on its own, and the voice crackles at every seam.
+  it('runs at the voice’s own rate', () => {
+    expect(open().ctx.options).toEqual({ sampleRate: 24_000 });
+  });
 
   it('plays pieces end to end, and starts a new phrase after a pause', () => {
     const { player, ctx } = open();

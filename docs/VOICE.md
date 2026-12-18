@@ -199,6 +199,10 @@ The 🎤 presets and their keys, Claude voice on Linux, 📞 voice calls with Cl
     unacknowledged frames towards the phone, whose player drops what it would play over a second late
     or while iOS has its sound suspended): after a stall a backlog would delay the rest of the
     call for good. The reply's silence is not sent at all.
+  - **Two rate conversions made the voice metallic** (measured with tones): ALSA's stock converter
+    halves 48 kHz without a filter, so `arecord` takes it whole and `HalveRate` filters it; and the
+    phone's `AudioContext` runs at the voice's 24 kHz, since at the device's rate each 40 ms piece
+    is converted on its own and leaves a seam (noise at -28 dB, against -161).
   - **Mute sends silence** rather than nothing, so `IDLE_MS` still tells a phone that is gone.
   - **A dictation and a call share one microphone** (`MicSlot`): the second is refused.
   - **The controls sit at the terminal's top**: Claude's questions are answered at its bottom.

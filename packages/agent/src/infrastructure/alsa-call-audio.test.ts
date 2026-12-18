@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { AlsaCallAudio, arecordArgs, callMicArgs } from './alsa-call-audio';
 
 describe('AlsaCallAudio', () => {
-  it('records the reply at 24 kHz and keeps both ALSA buffers short', () => {
-    expect(arecordArgs('plughw:Loopback,1,1').join(' ')).toBe('-B 200000 -F 40000 -q -D plughw:Loopback,1,1 -t raw -f S16_LE -c 1 -r 24000 -');
+  it('records the reply at the rate Claude plays it and keeps both ALSA buffers short', () => {
+    expect(arecordArgs('plughw:Loopback,1,1').join(' ')).toBe('-B 200000 -F 40000 -q -D plughw:Loopback,1,1 -t raw -f S16_LE -c 1 -r 48000 -');
     expect(callMicArgs('plughw:Loopback,0').join(' ')).toContain('-B 200000 -F 40000 -q -D plughw:Loopback,0 ');
   });
 
@@ -14,7 +14,7 @@ describe('AlsaCallAudio', () => {
 
   it('hands over whole 40 ms frames, however the pipe splits them', async () => {
     const frames: number[] = [];
-    const speaker = recording('head -c 1001 /dev/zero; sleep 0.1; head -c 3000 /dev/zero; exec sleep 30').openSpeaker((f) => void frames.push(f.byteLength), vi.fn());
+    const speaker = recording('head -c 1001 /dev/zero; sleep 0.1; head -c 7000 /dev/zero; exec sleep 30').openSpeaker((f) => void frames.push(f.byteLength), vi.fn());
     await vi.waitFor(() => expect(frames).toEqual([1920, 1920]), 3000);
     speaker.close();
   });
