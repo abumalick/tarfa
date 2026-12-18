@@ -2760,7 +2760,7 @@ describe('TarfaStore machines carry the side channels inside the session', () =>
     });
 
     it('offers a call only to Claude outside a box, on a machine that names it', () => {
-      const callAudio = { mic: { start: async () => undefined, stop: () => undefined }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
+      const callAudio = { mic: { start: async () => undefined, stop: () => undefined, prefersSpeaker: async () => null, useSpeaker: async () => undefined }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
       const { store } = buildKeyed({ callAudio });
       store.open(ws);
       expect(store.canCall).toBe(false);
@@ -2775,7 +2775,7 @@ describe('TarfaStore machines carry the side channels inside the session', () =>
     it('hangs up before leaving, switching or closing the workspace, and when the machine drops', async () => {
       for (const leave of ['back', 'open', 'closeActive', 'offline'] as const) {
         const stop = vi.fn();
-        const callAudio = { mic: { start: async () => undefined, stop }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
+        const callAudio = { mic: { start: async () => undefined, stop, prefersSpeaker: async () => null, useSpeaker: async () => undefined }, player: { open: () => undefined, play: () => undefined, close: () => undefined } };
         const { store, sent } = buildKeyed({ callAudio });
         store.open(ws);
         store.setAgent('mac', { features: ['voiceCall'] });

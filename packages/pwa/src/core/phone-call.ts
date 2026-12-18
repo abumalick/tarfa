@@ -1,7 +1,7 @@
 import type { ClientMessage } from '@tarfa/contracts';
 import { bytesToBase64 } from './base64';
 import type { PcmPlayer } from './ports/pcm-player';
-import type { PcmSource } from './ports/pcm-source';
+import type { CallMic } from './ports/pcm-source';
 import type { HeldLock } from './wake-lock-recorder';
 
 // The agent gives Claude 15 s to connect; past this it is the agent that does not answer.
@@ -12,12 +12,14 @@ export interface CallView {
   muted: boolean;
   // When Claude picked up (ms), or null while connecting.
   since: number | null;
+  // Whether Claude is on the loudspeaker, or null where the device offers no choice.
+  speaker: boolean | null;
 }
 
 export type CallFailure = { kind: 'microphone' | 'no-answer' | 'dropped' } | { kind: 'agent'; message: string };
 
 interface Deps {
-  mic: PcmSource;
+  mic: CallMic;
   player: PcmPlayer;
   send: (machineId: string, message: ClientMessage) => void;
   startTimer: (fn: () => void, ms: number) => () => void;
@@ -28,7 +30,7 @@ interface Deps {
   onFailure: (failure: CallFailure) => void;
 }
 
-type Current = { id: string; machineId: string; view: CallView; stopTimer: () => void; lock: Promise<HeldLock | null> | null };
+type Current = { id: string; machineId: string; view: CallView; stopTimer: () => void; switching: boolean; lock: Promise<HeldLock | null> | null };
 
 // The phone's side of a voice call with Claude Code: its microphone goes to the workspace's
 // machine and Claude's voice comes back, from the tap that calls until either side hangs up.
@@ -40,7 +42,7 @@ export class PhoneCall {
   // Must run inside the tap: both audio contexts are opened before the first await.
   async start(machineId: string, workspaceId: string): Promise<void> {
     if (this.current) return;
-    const call: Current = { id: this.deps.newId(), machineId, view: { state: 'connecting', muted: false, since: null }, stopTimer: () => undefined, lock: null };
+    const call: Current = { id: this.deps.newId(), machineId, view: { state: 'connecting', muted: false, since: null, speaker: null }, stopTimer: () => undefined, switching: false, lock: null };
     this.current = call;
     this.deps.onChange(call.view);
     this.deps.player.open();
@@ -59,6 +61,10 @@ export class PhoneCall {
       this.fail({ kind: 'no-answer' });
     }, CALL_ANSWER_MS);
     this.deps.send(machineId, { type: 'callStart', workspaceId, id: call.id });
+    // Chosen outright rather than left to the browser, whose default lands on either one.
+    const speaker = await this.deps.mic.prefersSpeaker();
+    if (this.current !== call) return;
+    if (speaker !== null) await this.useSpeaker(call, speaker);
   }
 
   started(machineId: string, id: string): void {
@@ -95,6 +101,11 @@ export class PhoneCall {
     if (this.current) this.update(this.current, { muted: !this.current.view.muted });
   }
 
+  async toggleSpeaker(): Promise<void> {
+    const call = this.current;
+    if (call && call.view.speaker !== null) await this.useSpeaker(call, !call.view.speaker);
+  }
+
   hangUp(): void {
     const call = this.current;
     if (!call) return;
@@ -107,6 +118,23 @@ export class PhoneCall {
     if (this.current !== call || call.view.state !== 'on') return;
     const data = bytesToBase64(call.view.muted ? new Uint8Array(pcm.byteLength) : pcm);
     this.deps.send(call.machineId, { type: 'callAudio', id: call.id, data });
+  }
+
+  private async useSpeaker(call: Current, on: boolean): Promise<void> {
+    if (call.switching) return;
+    call.switching = true;
+    try {
+      await this.deps.mic.useSpeaker(on);
+      if (this.current !== call) return;
+      // Android routes a sound by what was true when its output opened.
+      this.deps.player.open();
+      this.update(call, { speaker: on });
+    } catch {
+      // The call goes on where it was.
+      if (this.current === call) this.update(call, { speaker: call.view.speaker ?? !on });
+    } finally {
+      call.switching = false;
+    }
   }
 
   private holdScreen(call: Current): void {

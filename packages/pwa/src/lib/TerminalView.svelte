@@ -500,9 +500,8 @@
   <div class="term" class:android={androidDevice} class:selecting={selectMode} bind:this={container}>
     <!-- Over the terminal's top, never in the header or in the flow: the header keeps its buttons
          and the terminal keeps its size. A wide screen shows it in the sidebar instead. -->
-    {#if (!wide && store.updateReady) || store.openRequest || store.call}
+    {#if (!wide && store.updateReady) || store.openRequest}
       <div class="overlays">
-        {#if store.call}<CallControls call={store.call} onMute={() => store.toggleCallMute()} onHangUp={() => store.hangUp()} />{/if}
         {#if !wide && store.updateReady}<UpdateBar {store} />{/if}
         {#if store.openRequest}
           {@const request = store.openRequest}
@@ -525,6 +524,10 @@
       </div>
     {/if}
     {#if copied}<div class="copied-toast" role="status">{msg().terminal.copied}</div>{/if}
+    <!-- To the right: Claude's questions, answered down here during a call, start at the left. -->
+    {#if store.call}
+      <div class="call-float"><CallControls call={store.call} onMute={() => store.toggleCallMute()} onSpeaker={() => store.toggleCallSpeaker()} onHangUp={() => store.hangUp()} /></div>
+    {/if}
     {#if store.readAloud}
       <ReadAloudPlayer
         player={store.readAloud}
@@ -711,6 +714,7 @@
   }
   .term.selecting { touch-action: auto; -webkit-touch-callout: default; }
   /* Above xterm and select mode's snapshot: the card must be seen, and never shrinks the terminal. */
+  .call-float { position: absolute; right: 0.5rem; bottom: 0.5rem; max-width: calc(100% - 1rem); z-index: 11; }
   .overlays { position: absolute; top: 0.5rem; left: 0.5rem; right: 0.5rem; z-index: 11; display: flex; flex-direction: column; gap: 0.5rem; }
   /* Drawn inside xterm's screen, under its helper layers and under select mode's snapshot. */
   .term :global(.workspace-id-underlines) { position: absolute; inset: 0; pointer-events: none; }

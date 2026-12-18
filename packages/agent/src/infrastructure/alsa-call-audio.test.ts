@@ -1,7 +1,8 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { HalveRate } from '../application/halve-rate';
 import { AlsaCallAudio, arecordArgs, callMicArgs } from './alsa-call-audio';
 
 describe('AlsaCallAudio', () => {
@@ -17,6 +18,19 @@ describe('AlsaCallAudio', () => {
     const speaker = recording('head -c 1001 /dev/zero; sleep 0.1; head -c 7000 /dev/zero; exec sleep 30').openSpeaker((f) => void frames.push(f.byteLength), vi.fn());
     await vi.waitFor(() => expect(frames).toEqual([1920, 1920]), 3000);
     speaker.close();
+  });
+
+  it('filters the recording as one sound, not frame by frame', async () => {
+    const file = join(tmpdir(), `call-tone-${process.pid}`);
+    const tone = Buffer.alloc(3840 * 4);
+    for (let i = 0; i < tone.length / 2; i++) tone.writeInt16LE(Math.round(9000 * Math.sin(i / 3)), i * 2);
+    writeFileSync(file, tone);
+    const frames: Uint8Array[] = [];
+    const speaker = recording(`cat ${file}; exec sleep 30`).openSpeaker((f) => void frames.push(f), vi.fn());
+    await vi.waitFor(() => expect(frames).toHaveLength(4), 3000);
+    speaker.close();
+    rmSync(file);
+    expect(Buffer.concat(frames).equals(Buffer.from(new HalveRate().push(tone)))).toBe(true);
   });
 
   it('says why the recorder died, and nothing once closed', async () => {

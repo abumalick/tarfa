@@ -51,7 +51,7 @@ import type { Transcriber } from './core/ports/transcriber';
 import type { VoiceLink } from './core/claude-voice';
 import { PhoneCall, type CallFailure, type CallView } from './core/phone-call';
 import type { PcmPlayer } from './core/ports/pcm-player';
-import type { PcmSource } from './core/ports/pcm-source';
+import type { CallMic } from './core/ports/pcm-source';
 import type { HeldLock } from './core/wake-lock-recorder';
 import { resolveLanguage, type LanguageChoice } from './core/i18n/language';
 import { bytesToBase64 } from './core/base64';
@@ -414,7 +414,7 @@ export class TarfaStore {
       // The phone's own voice, for reading replies aloud; absent where the browser has none.
       speech?: SpeechPort | null;
       // A voice call's two ends on the phone; absent, no call is offered.
-      callAudio?: { mic: PcmSource; player: PcmPlayer; keepAwake?: () => Promise<HeldLock> };
+      callAudio?: { mic: CallMic; player: PcmPlayer; keepAwake?: () => Promise<HeldLock> };
       // ElevenLabs reading: the provider and the <audio> element it plays through.
       tts?: (TextToSpeech & VoiceCatalog) | null;
       audio?: AudioOutput | null;
@@ -1209,6 +1209,10 @@ export class TarfaStore {
 
   toggleCallMute(): void {
     this.phoneCall?.toggleMute();
+  }
+
+  toggleCallSpeaker(): void {
+    void this.phoneCall?.toggleSpeaker();
   }
 
   hangUp(): void {

@@ -185,7 +185,7 @@
 <!-- The terminal shows a call's controls itself; a file or a form opened during one must not hide
      a live microphone. -->
 {#if store.call && store.view !== 'terminal'}
-  <div class="call-elsewhere" class:top={store.view === 'browserView'}><CallControls call={store.call} onMute={() => store.toggleCallMute()} onHangUp={() => store.hangUp()} /></div>
+  <div class="call-elsewhere" class:top={store.view === 'browserView'}><CallControls call={store.call} onMute={() => store.toggleCallMute()} onSpeaker={() => store.toggleCallSpeaker()} onHangUp={() => store.hangUp()} /></div>
 {/if}
 <DictationErrorBanner {store} />
 <ActionErrorBanner {store} />

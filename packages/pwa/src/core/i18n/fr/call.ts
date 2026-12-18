@@ -8,6 +8,7 @@ export const call: Messages['call'] = {
   mute: 'Couper le micro',
   unmute: 'Réactiver le micro',
   muted: 'Micro coupé',
+  speaker: 'Haut-parleur',
   hangUp: 'Raccrocher',
   noAnswer: 'La machine n’a pas répondu à l’appel',
   dropped: 'Appel terminé : la connexion a été perdue',

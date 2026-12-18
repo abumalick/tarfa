@@ -5,7 +5,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(micStart: () => Promise<void> = async () => undefined) {
   let hear!: (pcm: Uint8Array) => void;
-  const mic = { start: vi.fn((on: typeof hear) => ((hear = on), micStart())), stop: vi.fn() };
+  const mic = { start: vi.fn((on: typeof hear) => ((hear = on), micStart())), stop: vi.fn(), prefersSpeaker: vi.fn(async (): Promise<boolean | null> => null), useSpeaker: vi.fn(async (_on: boolean) => undefined) };
   const player = { open: vi.fn(), play: vi.fn(), close: vi.fn() };
   const release = vi.fn(async () => undefined);
   const awake = vi.fn(async () => ({ release }));
@@ -43,7 +43,7 @@ describe('PhoneCall', () => {
     c.hear(1, 2, 3);
     expect(c.sent).toHaveLength(1);
     c.call.started('mac', 'c1');
-    expect(c.view()).toEqual({ state: 'on', muted: false, since: 5000 });
+    expect(c.view()).toEqual({ state: 'on', muted: false, since: 5000, speaker: null });
     expect(c.timers[0]).toMatchObject({ ms: CALL_ANSWER_MS, cancelled: true });
     c.hear(1, 2, 3);
     expect(c.sent.at(-1)).toEqual({ type: 'callAudio', id: 'c1', data: 'AQID' });
@@ -133,6 +133,72 @@ describe('PhoneCall', () => {
     c.call.hangUp();
     await tick();
     expect(c.release).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts on the loudspeaker when the device prefers it', async () => {
+    const c = setup();
+    c.mic.prefersSpeaker.mockResolvedValue(true);
+    await c.call.start('mac', 'w1');
+    expect(c.mic.useSpeaker.mock.calls).toEqual([[true]]);
+    expect(c.view()!.speaker).toBe(true);
+  });
+
+  it('starts on a headset and switches on a tap, with the voice following', async () => {
+    const c = setup();
+    c.mic.prefersSpeaker.mockResolvedValue(false);
+    await c.call.start('mac', 'w1');
+    await tick();
+    expect(c.mic.useSpeaker.mock.calls).toEqual([[false]]);
+    expect(c.view()!.speaker).toBe(false);
+    c.player.open.mockClear();
+    await c.call.toggleSpeaker();
+    expect(c.mic.useSpeaker).toHaveBeenLastCalledWith(true);
+    expect(c.player.open).toHaveBeenCalledOnce();
+    expect(c.player.open.mock.invocationCallOrder[0]!).toBeGreaterThan(c.mic.useSpeaker.mock.invocationCallOrder.at(-1)!);
+    expect(c.view()!.speaker).toBe(true);
+  });
+
+  it('offers no loudspeaker where there is nothing to choose', async () => {
+    const c = setup();
+    await c.call.start('mac', 'w1');
+    await tick();
+    expect(c.view()!.speaker).toBeNull();
+    await c.call.toggleSpeaker();
+    expect(c.mic.useSpeaker).not.toHaveBeenCalled();
+  });
+
+  it('keeps the call as it was when the switch fails, and ignores one that ends after it', async () => {
+    const c = setup();
+    c.mic.prefersSpeaker.mockResolvedValue(false);
+    await c.call.start('mac', 'w1');
+    await tick();
+    c.mic.useSpeaker.mockRejectedValueOnce(new Error('busy'));
+    await c.call.toggleSpeaker();
+    expect(c.view()!.speaker).toBe(false);
+    expect(c.failures).toEqual([]);
+
+    let done!: () => void;
+    c.mic.useSpeaker.mockReturnValueOnce(new Promise<undefined>((r) => (done = () => r(undefined))));
+    const switching = c.call.toggleSpeaker();
+    void c.call.toggleSpeaker();
+    expect(c.mic.useSpeaker).toHaveBeenCalledTimes(3);
+    c.call.hangUp();
+    c.player.open.mockClear();
+    done();
+    await switching;
+    expect(c.player.open).not.toHaveBeenCalled();
+    expect(c.view()).toBeNull();
+  });
+
+  it('gives the next call its loudspeaker though the last one ended in the middle of a switch', async () => {
+    const c = setup();
+    c.mic.prefersSpeaker.mockResolvedValue(true);
+    c.mic.useSpeaker.mockReturnValueOnce(new Promise<undefined>(() => undefined));
+    void c.call.start('mac', 'w1');
+    await tick();
+    c.call.hangUp();
+    await c.call.start('mac', 'w1');
+    expect(c.view()!.speaker).toBe(true);
   });
 
   it('keeps one call at a time, and can call again after it', async () => {

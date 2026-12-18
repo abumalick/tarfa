@@ -203,9 +203,16 @@ The 🎤 presets and their keys, Claude voice on Linux, 📞 voice calls with Cl
     halves 48 kHz without a filter, so `arecord` takes it whole and `HalveRate` filters it; and the
     phone's `AudioContext` runs at the voice's 24 kHz, since at the device's rate each 40 ms piece
     is converted on its own and leaves a seam (noise at -28 dB, against -161).
+  - **🔊 picks the route by opening a microphone** (`WebAudioPcm.useSpeaker`): Chrome on Android
+    sends a call's sound where the chosen `audioinput` points ("Speakerphone", "Headset earpiece",
+    fixed English names), and its own default landed on the earpiece. The new microphone opens
+    before the old one closes, or Android leaves call mode and forgets the route; the player
+    reopens after it. A call starts on the loudspeaker, or on a headset if one is connected. No
+    such entries (iOS, desktop, a tablet with no earpiece): no button.
   - **Mute sends silence** rather than nothing, so `IDLE_MS` still tells a phone that is gone.
   - **A dictation and a call share one microphone** (`MicSlot`): the second is refused.
-  - **The controls sit at the terminal's top**: Claude's questions are answered at its bottom.
+  - **The controls float at the terminal's bottom right**, small: the terminal keeps its size, and
+    the questions Claude asks down there start at the left.
   - The page must stay open: a locked phone or a suspended app stops the microphone.
 - **🔊 reads Claude's last reply with the phone's own voice (free), or with ElevenLabs.** The agent
   keeps each workspace's `last_assistant_message` from the `Stop`/`StopFailure` payload in memory

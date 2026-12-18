@@ -17,7 +17,16 @@ test.use({ viewport: { width: 320, height: 640 } });
 // A microphone humming at a steady level, and a speaker that counts what it is given to play.
 async function fakeSound(page: Page) {
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) }, configurable: true });
+    const w = window as unknown as { routes?: string[]; opened: string[] };
+    w.opened = [];
+    const mediaDevices = {
+      enumerateDevices: async () => (w.routes ?? []).map((label) => ({ kind: 'audioinput', label, deviceId: `id:${label}` })),
+      getUserMedia: async (c: { audio: { deviceId?: { exact: string } } }) => {
+        w.opened.push(c.audio.deviceId?.exact ?? 'default');
+        return { getTracks: () => [{ stop() {} }] };
+      },
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { value: mediaDevices, configurable: true });
     const played: number[] = [];
     (window as unknown as { played: number[] }).played = played;
     class FakeContext {
@@ -64,6 +73,7 @@ const sent = (type: string) => agent.received.filter((m) => m.type === type);
 
 test('calls Claude, carries both voices, mutes and hangs up', async ({ page }) => {
   await openDemo(page);
+  await page.screenshot({ path: test.info().outputPath('bar.png') });
   await button(page).click();
   await expect(controls(page).getByRole('timer')).toHaveText(/0:0\d/);
   expect(sent('callStart')).toEqual([expect.objectContaining({ workspaceId: 'perch-demo' })]);
@@ -79,6 +89,11 @@ test('calls Claude, carries both voices, mutes and hangs up', async ({ page }) =
 
   await controls(page).getByRole('button', { name: 'Mute the microphone' }).click();
   await expect(controls(page)).toContainText('Muted');
+  await expect(controls(page).locator('.mic.off')).toBeVisible();
+  const term = (await page.locator('.term').boundingBox())!;
+  const pill = (await controls(page).boundingBox())!;
+  expect(pill.y + pill.height).toBeLessThanOrEqual(term.y + term.height);
+  expect(pill.x).toBeGreaterThan(term.x + 40);
   await page.screenshot({ path: test.info().outputPath('call.png') });
   await expect.poll(() => /^A+=*$/.test(String(sent('callAudio').at(-1)!.data))).toBe(true);
 
@@ -86,6 +101,22 @@ test('calls Claude, carries both voices, mutes and hangs up', async ({ page }) =
   await expect(controls(page)).toHaveCount(0);
   await expect.poll(() => sent('callEnd').length).toBe(1);
   await expect(button(page)).toBeEnabled();
+});
+
+test('starts on the loudspeaker of a phone that also has an earpiece, and switches', async ({ page }) => {
+  await page.addInitScript(() => void Object.assign(window, { routes: ['Default', 'Speakerphone', 'Headset earpiece'] }));
+  await openDemo(page);
+  await button(page).click();
+  const speaker = controls(page).getByRole('button', { name: 'Loudspeaker' });
+  await expect(speaker).toHaveAttribute('aria-pressed', 'true');
+  await speaker.click();
+  await expect(speaker).toHaveAttribute('aria-pressed', 'false');
+  expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual(['default', 'id:Speakerphone', 'id:Headset earpiece']);
+  await controls(page).getByRole('button', { name: 'Mute the microphone' }).click();
+  const box = (await controls(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  await page.screenshot({ path: test.info().outputPath('speaker.png') });
 });
 
 test('keeps the call and its controls while a file is open', async ({ page }) => {

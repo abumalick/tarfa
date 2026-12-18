@@ -6,6 +6,7 @@ export const call = {
   mute: 'Mute the microphone',
   unmute: 'Unmute the microphone',
   muted: 'Muted',
+  speaker: 'Loudspeaker',
   hangUp: 'Hang up',
   noAnswer: 'The machine did not answer the call',
   dropped: 'Call ended: the connection dropped',
