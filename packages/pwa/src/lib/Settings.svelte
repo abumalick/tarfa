@@ -218,6 +218,20 @@
         </button>
       </div>
       <p class="hint">{msg().settings.stagesViewHint}</p>
+      <div class="row">
+        <span class="text"><span class="name">{msg().settings.offerLead}</span></span>
+        <button
+          type="button"
+          role="switch"
+          class="switch"
+          aria-checked={store.offerLead}
+          aria-label={msg().settings.offerLead}
+          onclick={() => store.setOfferLead(!store.offerLead)}
+        >
+          <span class="knob"></span>
+        </button>
+      </div>
+      <p class="hint">{msg().settings.offerLeadHint}</p>
     </div>
 
     <p class="group">{msg().settings.dictation}</p>

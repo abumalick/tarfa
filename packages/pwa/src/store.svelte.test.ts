@@ -3519,6 +3519,27 @@ describe('TarfaStore stages setting', () => {
   });
 });
 
+describe('TarfaStore lead setting', () => {
+  it('is off by default, persists, and gates the lead an agent offers', () => {
+    const { store, storage } = build([mac]);
+    store.start();
+    store.setAgent('mac', { features: ['lead'] });
+    expect(store.supportsLead('mac')).toBe(false);
+    store.setOfferLead(true);
+    expect(store.supportsLead('mac')).toBe(true);
+    expect(storage.read('tarfa.offerLead')).toBe('1');
+    store.setAgent('mac', { features: [] });
+    expect(store.supportsLead('mac')).toBe(false);
+  });
+
+  it('reads the setting back at start', () => {
+    const { store, storage } = build([mac]);
+    storage.write('tarfa.offerLead', '1');
+    store.start();
+    expect(store.offerLead).toBe(true);
+  });
+});
+
 describe('TarfaStore project colors', () => {
   const machine = { ...mac, defaultPath: '/home/u/workspace' };
   const row = (id: string, projectPath: string, over: Record<string, unknown> = {}) => ({

@@ -33,6 +33,9 @@ there is no file option, so a body cannot smuggle a path or a binary.
 - **The lead speaks for the owner to every workspace on its machine.** It is the one workspace the
   owner made the lead from a paired phone (the New workspace form's checkbox, or the workspace menu),
   so that they can run all the others through it, by voice for example (the `tarfa-lead` skill).
+  - **The app offers it only with Settings → Lead workspace on** (`tarfa.offerLead`, off by default, per
+    device and origin), since most people have no use for one. It hides the two controls, nothing else: a
+    workspace that already leads keeps its badge and can be stopped, as the agent knows no such setting.
   - **No command sets it,** and the agent keeps it in memory and in `status.json`: one per machine, a
     second takes the role from the first, and it goes with the workspace when that is closed, since
     ids are reused. Claude Code only, never a box or a shell. Only its first pane speaks as the lead:

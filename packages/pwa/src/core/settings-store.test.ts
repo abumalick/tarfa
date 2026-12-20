@@ -58,6 +58,16 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(storage).stagesView()).toBe(false);
   });
 
+  it('persists offering a lead, off by default', () => {
+    const storage = memStorage();
+    const store = new SettingsStore(storage);
+    expect(store.offerLead()).toBe(false);
+    store.setOfferLead(true);
+    expect(new SettingsStore(storage).offerLead()).toBe(true);
+    store.setOfferLead(false);
+    expect(new SettingsStore(storage).offerLead()).toBe(false);
+  });
+
   it('persists grouping the home list by project, off by default', () => {
     const storage = memStorage();
     const store = new SettingsStore(storage);

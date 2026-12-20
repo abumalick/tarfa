@@ -18,8 +18,8 @@ tarfa ls --json | jq -r '.[] | select(.lead) | .id'   # the machine's lead
 tmux display-message -p -t "$TMUX_PANE" '#S'          # you
 ```
 
-If they differ, stop and tell the user how to make you the lead: in the app, open this workspace's menu
-and tap "Make it the lead". Only they can. Without it your messages arrive `from a PEER`, which the
+If they differ, stop and tell the user how to make you the lead: in the app, turn on
+Settings → Lead workspace, then open this workspace's menu and tap "Make it the lead". Only they can. Without it your messages arrive `from a PEER`, which the
 others may ignore. Never try to set it yourself, and never send around it.
 
 ## The round
