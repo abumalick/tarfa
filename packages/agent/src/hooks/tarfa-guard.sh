@@ -70,7 +70,9 @@ status_write_re='(>[[:space:]]*["'"'"']?|^(tee|mv|cp|dd|install|ln|truncate)[[:s
 
 double_quoted_re='^"(([^"\\]|\\.)*)"'
 # tmux as the command xargs runs, not a word in its arguments.
-xargs_tmux_re='^xargs([[:space:]]+(-[^[:space:]]+|[0-9]+|[{]}|%))*[[:space:]]+([^[:space:]]*/)?tmux[[:space:]]+'
+xargs_value="('[^']*'|\"[^\"]*\"|[^[:space:]]+)"
+xargs_option="(-[a-zA-Z0-9]*[dIanPLsEJR]|--(delimiter|arg-file|max-args|max-procs|max-chars))[[:space:]]+$xargs_value"
+xargs_tmux_re="^xargs([[:space:]]+($xargs_option|-[^[:space:]]+))*[[:space:]]+([^[:space:]]*/)?tmux[[:space:]]+"
 
 # The workspace the agent's status.json names as the lead. An entry can hold one nested object (its stage).
 lead_id() {
@@ -106,18 +108,22 @@ words() {
 # it names the lead (parked), or is a variable the command line sets to it.
 targets_lead() {
   local target="$1" lead="$2" found
+  # $1 is a session id to tmux when quoted from the shell, and a parameter of the shell otherwise.
+  [[ $target =~ ^\$[0-9] && $cmd != *"'$target"* && $cmd != *"\\$target"* ]] && return 1
   if found=$(tmux display-message -p -t "$target" '#{session_name} #{session_group}' 2>/dev/null) && [ -n "${found% }" ]; then
     case " $found " in *" $lead "*) return 0 ;; esac
     return 1
   fi
   found=${target#=}
   [ "${found%%[:.]*}" = "$lead" ] && return 0
-  local end='([^[:alnum:]_-]|$)' name
-  # An xargs placeholder stands for whatever the line feeds it.
-  [[ $target == *'{}'* && $cmd =~ (^|[^[:alnum:]_-])$lead$end ]] && return 0
+  local end='([^[:alnum:]_-]|$)' name nl=$'\n'
+  # An xargs placeholder stands for what the line feeds it; only a literal list can be read here.
+  local fed="(echo|printf)[[:space:]]([^;&$nl]*[^[:alnum:]_-])?$lead([^[:alnum:]_;&$nl-][^;&$nl]*)?xargs"
+  [[ $target == *'{}'* && $cmd =~ $fed ]] && return 0
   [[ $target =~ \$\{?([A-Za-z_][A-Za-z0-9_]*) ]] || return 1
   name=${BASH_REMATCH[1]}
-  [[ $cmd =~ (^|[^[:alnum:]_])$name=[\"\']?=?$lead$end || $cmd =~ for[[:space:]]+$name[[:space:]]+in[[:space:]]([^\;]*[^[:alnum:]_-])?$lead$end ]]
+  local loop="for[[:space:]]+$name[[:space:]]+in[[:space:]]([^;$nl]*[^[:alnum:]_-])?$lead$end"
+  [[ $cmd =~ (^|[^[:alnum:]_])$name=[\"\']?=?$lead$end || $cmd =~ $loop ]]
 }
 
 # Whether a tmux command types into the lead's session from another one, or can put another pane

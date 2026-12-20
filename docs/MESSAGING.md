@@ -38,6 +38,12 @@ there is no file option, so a body cannot smuggle a path or a binary.
     ids are reused. Claude Code only, never a box or a shell. Only its first pane speaks as the lead:
     a window another workspace opens in its session sends as a `PEER`, and so does a session renamed
     to a parked lead's id.
+  - **Its session is told with every prompt** (`application/lead-note.ts`): the agent answers that
+    `UserPromptSubmit` hook with a note, and `tarfa-hook.sh` prints it, which Claude Code adds to the
+    context. It names the session as the lead and its scope (what needs the owner on the "In progress"
+    stage), so a lead works without the skill. Repeated, not sent once: the role can be given to a
+    session long running, be taken by another, or be forgotten by a compaction. `tarfa ls` marks the
+    lead beside its role, and `--json` with `lead: true`.
   - Its messages read `from your LEAD` (relation `lead`). Its own children still read `ORCHESTRATOR`,
     and a boxed workspace reads `PEER`: the session in a box has no rule that knows the lead.
   - **Its header asks for the answer in the session itself, not by `tarfa send`.** A turn that ends on

@@ -69,7 +69,11 @@ export async function sendMessage(
 
 // Only the lead's own pane speaks for the user: a window another workspace opened in its session, or
 // a session renamed to a parked lead's id, sends as anyone would.
-async function speaksAsLead(deps: SendMessageDeps, id: string, req: { pane: string; codexThread?: string }): Promise<boolean> {
+export async function speaksAsLead(
+  deps: Pick<SendMessageDeps, 'isLead' | 'parked' | 'tmux'>,
+  id: string,
+  req: { pane: string; codexThread?: string },
+): Promise<boolean> {
   if (!deps.isLead(id) || req.codexThread !== undefined || (await deps.parked.get(id))) return false;
   return (await deps.tmux.firstPaneId?.(id)) === req.pane;
 }

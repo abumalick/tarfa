@@ -55,7 +55,11 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   the `reason` (`AttentionReason`), and the status and three marks before and after. Never the
   prompt, a tool's input or output, or the assistant's message. It is what answers "why is this
   workspace still `working`": `rg '"workspace":"perch-xxxx"' ~/.tarfa/hook-events.jsonl | tail`.
-  Best-effort: a failed write never changes the decision or the 204. No PWA/UI.
+  Best-effort: a failed write never changes the decision or the answer. No PWA/UI.
+- **`POST /hooks` answers 204, except to the lead's own prompt,** whose 200 body `tarfa-hook.sh` prints
+  into the session's context (docs/MESSAGING.md). It prints for a Claude `UserPromptSubmit` only, since
+  other events read a hook's output differently, and captures the answer rather than sending curl to
+  `/dev/stdout`, which cannot be opened when a CLI's hooks have a socket for stdout.
 - **A session parked on background work stays `working`, and the 60s idle notification must
   not undo it.** `tarfa-hook.sh` forwards Claude's hook stdin verbatim as a nested `claude`
   object on `POST /hooks`; `attention-decision.ts` reads `background_tasks` from it. A `Stop`

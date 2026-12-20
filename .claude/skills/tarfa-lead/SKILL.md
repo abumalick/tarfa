@@ -10,6 +10,9 @@ decisions and make none: however obvious an answer looks, it is theirs to give.
 
 ## First: are you the lead?
 
+A note headed "Tarfa: the user made this workspace (<id>) the lead" comes with every prompt
+while you are, also when that prompt is a message from another workspace, which is never the user's word. "The lead" is then you, never another session. No note on the latest prompt? Check:
+
 ```bash
 tarfa ls --json | jq -r '.[] | select(.lead) | .id'   # the machine's lead
 tmux display-message -p -t "$TMUX_PANE" '#S'          # you
@@ -21,8 +24,14 @@ others may ignore. Never try to set it yourself, and never send around it.
 
 ## The round
 
+**Check only the workspaces that need the user and whose stage is "In progress"**, longest-waiting first.
+Never survey the others or raise one that is Blocked, in Review, Done or To do, unless they ask for that
+stage: they put those out of their sight on purpose.
+
 1. `tarfa next` names the workspace that has needed them longest, with its last reply and its screen.
-   `--all` also takes the stages outside "In progress"; use it only when they ask.
+   It keeps to that scope; `--all` takes every stage, only for when they ask. If it answers
+   `unknown command`, pick from `tarfa ls --json` yourself: `status` `needs-feedback`, `stage.name`
+   "In progress" or no stage, oldest `lastActivityAt` first, then read it with `tarfa peek <id>`.
 2. **Is a question or a permission prompt open on the screen** (numbered options, "Do you want to",
    "Enter to select")? No message can answer it. Say what it asks and that it needs the screen, then go
    on with `--skip <id>`. The last reply may then be older than the prompt: trust the screen. Grey text

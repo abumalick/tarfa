@@ -45,7 +45,7 @@ export function formatWorkspaceTable(workspaces: Array<Workspace & { role: Works
       w.agentAddress ?? '-',
       statusCell(w),
       formatAge(opts.now - w.lastActivityAt),
-      w.role,
+      w.lead ? `${w.role} (lead)` : w.role,
       w.parentId ?? '-',
       w.box ?? '-',
       shorten(w.name),

@@ -49,6 +49,12 @@ describe('formatWorkspaceTable', () => {
     expect(out).toContain('/home/user2/x');
   });
 
+  it('marks the lead beside its role', () => {
+    const out = formatWorkspaceTable([ws({ lead: true }), ws({ id: 'perch-bbbbbb', role: 'orchestrator' })], { now: NOW, home: '/home/u' });
+    expect(out).toMatch(/perch-aaaaaa .* normal \(lead\) /);
+    expect(out).toMatch(/perch-bbbbbb .* orchestrator +- /);
+  });
+
   it('shortens a long title', () => {
     const out = formatWorkspaceTable([ws({ name: 'x'.repeat(60) })], { now: NOW, home: '/home/u' });
     expect(out).toContain(`${'x'.repeat(39)}…`);

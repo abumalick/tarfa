@@ -34,7 +34,7 @@ payload=null
 [ -t 0 ] || payload="$(cat)"
 [ -z "$payload" ] && payload=null
 if session="$(pane_session)"; then
-  target="\"sessionName\":\"${session}\""
+  target="\"sessionName\":\"${session}\",\"pane\":\"${TMUX_PANE}\""
 elif [ "${3:-}" = codex ] && [[ "${payload}" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([0-9A-Za-z-]+)\" ]]; then
   # A Codex bound to the app-server daemon runs hooks in the daemon, under no pane; its
   # session_id is the thread id the agent recorded for the workspace, and the agent maps it.
@@ -47,9 +47,13 @@ token=""
 [ -r "${HOME}/.tarfa/token" ] && token="$(cat "${HOME}/.tarfa/token")"
 # Every local user can read a process's argv, so the secret goes in as a header file and the body
 # on stdin: `printf` is a shell builtin and puts neither on any command line.
-printf '{%s,"event":"%s"%s,"claude":%s}' "${target}" "${event}" "${agent_field}" "${payload}" |
+reply="$(printf '{%s,"event":"%s"%s,"claude":%s}' "${target}" "${event}" "${agent_field}" "${payload}" |
   curl -s -m 2 -X POST "http://127.0.0.1:${port}/hooks" \
     -H 'content-type: application/json' \
     -H @<(printf 'authorization: Bearer %s\n' "${token}") \
-    --data-binary @- >/dev/null 2>&1 || true
+    --data-binary @- 2>/dev/null)" || true
+# The agent answers the lead's prompt with a note saying that it is the lead, and Claude Code adds
+# what this prints to the prompt's context. Only a body that opens as that note does: with the agent
+# stopped, any other server may be answering on its port.
+[ "${event}" = UserPromptSubmit ] && [ -z "${agent_field}" ] && [[ "${reply}" == "Tarfa: "* ]] && printf '%s' "${reply}"
 exit 0

@@ -118,6 +118,9 @@ expect allow 'tmux -f/dev/null -L test kill-server'
 expect allow 'tmux -f "/w/my conf" -L test kill-server'
 expect allow "rg -l x | xargs grep -n 'use tmux kill-server'"
 expect deny 'echo x | xargs tmux kill-server'
+expect deny 'echo x | xargs -I X tmux kill-server'
+expect deny "echo x | xargs -0 -d '\\\\n' -n 1 tmux kill-server"
+expect allow "rg -l x | xargs -n 1 grep -n 'use tmux kill-server'"
 expect deny 'bash -c "echo \"hi\"; pkill -f x"'
 expect deny "tmux display-message 'ls -S' \\; kill-server"
 expect allow 'tmux kill-session -t perch-abc'
@@ -226,6 +229,20 @@ expect_from foo-1 deny 'tmux if-shell -F 1 { send-keys -t acme-10 yes }'
 expect_from foo-1 deny 'echo yes | xargs /usr/bin/tmux send-keys -t acme-10'
 expect_from foo-1 deny 'echo acme-10 | xargs -I{} tmux send-keys -t {} yes'
 expect_from foo-1 deny 'S=acme-10; tmux send-keys -t "${S}:0" yes'
+expect_from foo-1 deny "echo yes | xargs -d '\\n' tmux send-keys -t acme-10"
+expect_from foo-1 deny 'echo yes | xargs -I X tmux send-keys -t acme-10 X'
+expect_from foo-1 deny 'echo yes | xargs -a f tmux send-keys -t acme-10'
+expect_from foo-1 deny 'echo foo-1 acme-10 | xargs -n1 | xargs -I{} tmux send-keys -t {} yes'
+expect_from foo-1 deny "printf '%s\\n' foo-1 acme-10 | xargs -I{} tmux send-keys -t {} yes"
+expect_from foo-1 allow "tmux ls -F '#S' | grep -v acme-10 | xargs -I{} tmux send-keys -t {} q"
+expect_from foo-1 allow 'echo foo-1 | xargs -I{} tmux send-keys -t {} q; tarfa send acme-10 "done"'
+expect_from foo-1 allow $'for s in foo-1\ndo tmux send-keys -t "$s" q\ndone\ntarfa send acme-10 ok'
+expect_from foo-1 deny $'for s in foo-1 acme-10\ndo tmux send-keys -t "$s" q\ndone'
+# The lead's session id, as a target and as a shell parameter that only looks like one.
+lead_session="$(tmux -S "$sock" display-message -p -t '=acme-10:' '#{session_id}')"
+expect_from foo-1 deny "tmux send-keys -t '$lead_session' yes"
+expect_from foo-1 deny "tmux send-keys -t \\$lead_session yes"
+expect_from foo-1 allow "set -- foo-1 foo-1; tmux send-keys -t \"$lead_session\" q"
 expect_from foo-1 allow 'LEAD=acme-10; S=scratch; tmux new-session -d -s "$S" bash; tmux send-keys -t "$S" q; tarfa send "$LEAD" done'
 expect_from foo-1 allow 'tmux send-keys -t "$S" q; tarfa send foo-1 "look in acme-10"'
 expect_from foo-1 allow 'tmux new-session -d -s acme-100 bash'
@@ -237,6 +254,10 @@ expect_from foo-1 allow 'tmux split-window bash'
 expect_from foo-1 allow 'tmux -S /w/test.sock send-keys -t acme-10 yes'
 expect_from foo-1 allow 'tarfa send acme-10 "done"'
 expect_from acme-10 allow 'tmux send-keys -t acme-10 yes'
+# With acme-1 gone, its name is a prefix tmux would resolve to the lead: free to take all the same.
+tmux -S "$sock" kill-session -t =acme-1
+expect_from foo-1 deny 'tmux send-keys -t acme-1 yes'
+expect_from foo-1 allow 'tmux new-session -d -s acme-1 bash'
 tmux -S "$sock" new-session -d -s zz -t =acme-10
 expect_from foo-1 deny 'tmux send-keys -t zz yes'
 tmux -S "$sock" kill-session -t =zz

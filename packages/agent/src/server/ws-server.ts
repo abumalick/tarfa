@@ -44,7 +44,8 @@ import { ViewerRegistry } from './viewer-registry';
 import { applyHookEvent, markSent } from '../application/apply-hook-event';
 import { LastReplies } from '../application/last-replies';
 import { sessionOfCodexThread } from '../application/agent-message';
-import { sendFromBox, sendMessage, type SendMessageDeps } from '../application/send-message';
+import { leadNote } from '../application/lead-note';
+import { sendFromBox, sendMessage, speaksAsLead, type SendMessageDeps } from '../application/send-message';
 import type { BoxChannels, BoxChannelsDeps } from '../application/box-channels';
 import { setStageFromCli } from '../application/set-stage';
 import type { StageConfigPort } from '../ports/stage-config-port';
@@ -443,8 +444,9 @@ export class WsServer {
       }
       try {
         const parsed: unknown = JSON.parse(body);
-        const { sessionName, thread, event, claude, agent } = parsed as {
+        const { sessionName, pane, thread, event, claude, agent } = parsed as {
           sessionName?: unknown;
+          pane?: unknown;
           thread?: unknown;
           event?: unknown;
           claude?: unknown;
@@ -456,6 +458,10 @@ export class WsServer {
         }
         if (typeof sessionName === 'string') {
           this.applyHook(sessionName, event, claude, agent);
+          if (event === 'UserPromptSubmit' && agent === undefined && typeof pane === 'string') {
+            void this.answerPrompt(sessionName, pane, res);
+            return;
+          }
           res.writeHead(204).end();
           return;
         }
@@ -473,6 +479,14 @@ export class WsServer {
         res.writeHead(400).end();
       }
     });
+  }
+
+  // tarfa-hook.sh prints the body, which Claude Code adds to the prompt's context.
+  private async answerPrompt(sessionName: string, pane: string, res: ServerResponse): Promise<void> {
+    const { tmux, parked, status } = this.deps;
+    const lead = await speaksAsLead({ tmux, parked, isLead: (id) => status.getLead(id) }, sessionName, { pane }).catch(() => false);
+    if (lead) res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(leadNote(sessionName));
+    else res.writeHead(204).end();
   }
 
   // Codex under its daemon runs hooks outside every pane, so tarfa-hook.sh names the thread

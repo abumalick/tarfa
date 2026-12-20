@@ -2764,6 +2764,65 @@ describe('WsServer lost-workspace tracking', () => {
   });
 });
 
+describe('WsServer POST /hooks from the lead', () => {
+  async function leadServer(lead = true) {
+    const home = await mkdtemp(join(tmpdir(), 'perch-lead-'));
+    dirs.push(home);
+    const status = new InMemoryStatusStore();
+    status.set('perch-a', 'needs-feedback');
+    if (lead) status.setLead('perch-a', true);
+    server = new WsServer({
+      ...makeServerDeps(testConfig(home), noClientLog),
+      tmux: {
+        listSessions: async () => [],
+        createSession: async () => undefined,
+        killSession: async () => undefined,
+        hasSession: async () => true,
+        firstPaneId: async (id) => (id === 'perch-a' ? '%3' : '%9'),
+      },
+      status,
+    });
+    await server.start();
+    const port = server.address().port;
+    const post = async (body: Record<string, unknown>) => {
+      const res = await fetch(`http://127.0.0.1:${port}/hooks`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${HOOK_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionName: 'perch-a', event: 'UserPromptSubmit', pane: '%3', claude: {}, ...body }),
+      });
+      return { status: res.status, text: await res.text() };
+    };
+    return { status, post };
+  }
+
+  it('answers its prompt with the note that says it is the lead', async () => {
+    const { status, post } = await leadServer();
+    const res = await post({});
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('this workspace (perch-a) the lead');
+    expect(status.get('perch-a')).toBe('working');
+  });
+
+  it('starts and stops with the role', async () => {
+    const { status, post } = await leadServer(false);
+    expect(await post({})).toEqual({ status: 204, text: '' });
+    status.setLead('perch-a', true);
+    expect((await post({})).status).toBe(200);
+    status.setLead('perch-b', true);
+    expect(await post({})).toEqual({ status: 204, text: '' });
+  });
+
+  it('says nothing to another window of its session, an older hook, another workspace, Codex or another event', async () => {
+    const { post } = await leadServer();
+    const silent = { status: 204, text: '' };
+    expect(await post({ pane: '%4' })).toEqual(silent);
+    expect(await post({ pane: undefined })).toEqual(silent);
+    expect(await post({ sessionName: 'perch-b', pane: '%9' })).toEqual(silent);
+    expect(await post({ agent: 'codex' })).toEqual(silent);
+    expect(await post({ event: 'Stop' })).toEqual(silent);
+  });
+});
+
 describe('WsServer POST /stage', () => {
   async function stageServer(opts: { stageConfig?: boolean; projectIdentity?: boolean; boxes?: boolean; voiceCall?: boolean; program?: { current: { state: string; changedAt: number } }; clock?: { now: () => number } } = {}) {
     const home = await mkdtemp(join(tmpdir(), 'perch-stage-'));
