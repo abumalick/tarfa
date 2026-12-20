@@ -3538,6 +3538,23 @@ describe('TarfaStore lead setting', () => {
     store.start();
     expect(store.offerLead).toBe(true);
   });
+
+  it('offers the role to an unboxed Claude only, and always lets a lead stop', () => {
+    const { store } = build([mac]);
+    store.start();
+    store.setAgent('mac', { features: ['lead'] });
+    const ws = { machineId: 'mac', id: 'perch-a', name: 'a', projectPath: '/a', command: 'claude', createdAt: 0, lastActivityAt: 0, status: 'needs-feedback' as const };
+    const open = (over: Partial<NonNullable<typeof store.active>>) => {
+      store.active = { ...ws, ...over };
+      return store.canLead;
+    };
+    expect(open({})).toBe(false);
+    expect(open({ lead: true })).toBe(true);
+    store.setOfferLead(true);
+    expect(open({})).toBe(true);
+    expect(open({ box: 'acme-1' })).toBe(false);
+    expect(open({ command: 'bash' })).toBe(false);
+  });
 });
 
 describe('TarfaStore project colors', () => {

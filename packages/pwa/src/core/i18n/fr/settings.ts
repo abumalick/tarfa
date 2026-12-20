@@ -23,7 +23,7 @@ export const settings: Messages['settings'] = {
   stagesView: 'Étapes des tâches',
   stagesViewHint: 'Regroupe la liste par étape, les étapes actives d’abord, chaque fil sous l’étape de son orchestrateur. Demande une machine à jour.',
   offerLead: 'Espace de travail lead',
-  offerLeadHint: 'Permet de faire d’un espace de travail Claude le lead : vous lui parlez, et il transmet vos instructions à tous les autres de sa machine. Désactiver ce réglage ne retire pas un lead déjà choisi. Demande une machine à jour.',
+  offerLeadHint: 'Permet de faire d’un espace de travail Claude le lead : vous lui parlez, et il transmet vos réponses aux autres espaces de travail de sa machine. Désactiver ce réglage ne retire pas un lead déjà choisi. Demande une machine à jour.',
   dictation: 'Dictée',
   elevenLabsKey: 'Clé API ElevenLabs',
   openRouterKey: 'Clé API OpenRouter',

@@ -84,9 +84,10 @@ waiting for its orchestrator's answer shows **Needs orchestrator**, not **Needs 
 only what truly needs a human. You talk to the orchestrator; it splits the work, answers the
 children's questions it can settle, and brings you only the decisions that are yours.
 
-**A lead.** Turn on Settings → Lead workspace, make one Claude workspace the lead (a checkbox when you create it, or its menu) and you can
-run all the others on that machine through it, for example on a 📞 voice call: it tells you which one
-has needed you longest and what it asks, repeats your answer back, and passes it on once you say yes.
+**A lead.** Turn on Settings → Lead workspace, then make one Claude workspace the lead (a checkbox
+when you create it, or its menu). You can run all the others on that machine through it, for example
+on a 📞 voice call: it tells you which one has needed you longest and what it asks, repeats your
+answer back, and passes it on once you say yes.
 Every workspace takes the lead's messages as your own instructions, so only a paired phone can name
 one, and there is one per machine. Set up [the rules in `MESSAGING.md`](MESSAGING.md#authority-configuration) first.
 
