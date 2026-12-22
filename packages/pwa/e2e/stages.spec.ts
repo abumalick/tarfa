@@ -59,6 +59,37 @@ test.describe('against an agent with stages', () => {
   });
 });
 
+// Next stops on in-progress rows only, though To do is an active stage too and its row needs you.
+test.describe('Next with stages', () => {
+  let agent: FakeAgent;
+  test.beforeAll(async () => {
+    const [demo, other] = DEFAULT_WORKSPACES.map((w) => ({ ...w, status: 'needs-feedback' as const }));
+    const progress = { name: 'In progress', kind: 'active' as const, since: 1 };
+    agent = await startFakeAgent([
+      { ...demo!, stage: progress },
+      { ...other!, stage: { name: 'To do', kind: 'active', since: 1 } },
+      { ...other!, id: 'perch-third', name: 'third', stage: progress },
+    ]);
+    agent.stages = [{ name: 'To do', kind: 'active' }, ...STAGES];
+  });
+  test.afterAll(async () => {
+    await agent.close();
+  });
+
+  test('passes over a To do row', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stagesOn(page);
+    await seedMachine(page, agent);
+    await page.goto('/');
+    await page.getByText('demo', { exact: true }).click();
+    for (const name of ['third', 'demo']) {
+      await openWorkspaceMenu(page);
+      await page.getByRole('button', { name: 'Next workspace' }).click();
+      await expect(page.getByTestId('header-name')).toHaveText(name);
+    }
+  });
+});
+
 // Done rows sit at the top, above whatever needs you, each with its own ✕ that closes it
 // without opening it. Rows under other stages have no ✕.
 test.describe('the done section', () => {

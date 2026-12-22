@@ -44,7 +44,7 @@ export const doneBuckets = (sorted: readonly Workspace[]): StageBucket[] =>
 // The order Next walks, folded stages included: the stage buckets (project by project when
 // `labelOf` is given), the done ones last, then parked. Without stages: the rows, project by
 // project when grouped, then parked. The list shows the done section first; Next keeps it last,
-// since a done row's "Needs you" is not a question.
+// so an in-progress child of a done orchestrator comes after the other rows.
 export function listOrder(
   sorted: readonly Workspace[],
   labelOf: ((ws: Workspace) => string) | null,

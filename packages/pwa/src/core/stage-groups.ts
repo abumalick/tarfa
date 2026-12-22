@@ -1,4 +1,4 @@
-import { defaultStage, type Workspace, type WorkspaceStage } from '@tarfa/contracts';
+import { DEFAULT_STAGES, defaultStage, type Workspace, type WorkspaceStage } from '@tarfa/contracts';
 import { nestWorkspaces, type WorkspaceGroup } from './nest-workspaces';
 
 type LegacyStatus = 'review' | 'blocked' | 'finished';
@@ -52,13 +52,13 @@ export function splitGroups(groups: readonly WorkspaceGroup[]): StageBucket[] {
 export const needsYou = (ws: Workspace): boolean =>
   !ws.waiting && ws.status === 'needs-feedback';
 
-// Rows under a waiting or done stage, children included, that do not need the user: out of the
-// way for "Next".
-export const outOfTheWay = (buckets: readonly StageBucket[]): Workspace[] =>
-  buckets
-    .filter((b) => b.kind === 'waiting' || b.kind === 'done')
-    .flatMap((b) => b.groups.flatMap((g) => [g.workspace, ...g.children]))
-    .filter((ws) => !needsYou(ws));
+// A row "Next" may visit, by its own stage and not its orchestrator's: To do is for later, and
+// the waiting and done stages are out of the user's way, even when a turn that ended there reads
+// "Needs you". A row with no stage counts, as in `tarfa next`.
+export function onDefaultStage(ws: Workspace): boolean {
+  const stage = effectiveStage(ws);
+  return !stage || stage.name === defaultStage(ws.stages ?? DEFAULT_STAGES)?.name;
+}
 
 // A row the done section offers to close: its own stage is done, whatever it is doing.
 export const closable = (ws: Workspace): boolean => effectiveStage(ws)?.kind === 'done';

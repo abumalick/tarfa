@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { closable, effectiveStage, homeGroups, outOfTheWay, resumeStage } from './stage-groups';
+import { closable, effectiveStage, homeGroups, resumeStage } from './stage-groups';
 
 const stages = [
   { name: 'To do', kind: 'active' as const },
@@ -52,7 +52,6 @@ describe('homeGroups', () => {
     expect(h.map((b) => [b.name, b.groups.map((g) => [g.workspace.id, g.children.map((c) => c.id)])])).toEqual([
       ['Blocked', [['p', ['c']]]],
     ]);
-    expect(outOfTheWay(h).map((w) => w.id)).toEqual(['p']);
   });
 
   it('files a legacy status by its name and mapped kind', () => {
