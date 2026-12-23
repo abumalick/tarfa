@@ -135,6 +135,8 @@ export interface FakeAgent {
   // then picked up at once, or refused with `callError`.
   voiceCall: boolean;
   callError: string | null;
+  // The scratch directory holding its roster and pairing files, removed by close().
+  home: string;
   close: () => Promise<void>;
 }
 
@@ -178,6 +180,42 @@ export async function seedMachine(page: Page, agent: FakeAgent, overrides: Recor
   await page.addInitScript((m) => localStorage.setItem('tarfa.machines', JSON.stringify([m])), await machineEntry(agent, overrides));
 }
 
+// The gate's stores, with every call kept until it settles. A session already closed still finishes
+// what it began: a spent pairing code goes on to write the enrolment, so one call leads to the next.
+function trackedStores(home: string) {
+  const pending = new Set<Promise<unknown>>();
+  const track = <T>(call: Promise<T>): Promise<T> => {
+    const settled = () => pending.delete(call);
+    pending.add(call);
+    call.then(settled, settled);
+    return call;
+  };
+  const store = new (class extends FileDeviceStore {
+    override read() {
+      return track(super.read());
+    }
+    override update(...args: Parameters<FileDeviceStore['update']>) {
+      return track(super.update(...args));
+    }
+  })(join(home, 'devices.json'));
+  const pairings = new (class extends FilePairingStore {
+    override read() {
+      return track(super.read());
+    }
+    override update(...args: Parameters<FilePairingStore['update']>) {
+      return track(super.update(...args));
+    }
+  })(join(home, 'pairing.json'));
+  const idle = async () => {
+    while (pending.size > 0) {
+      await Promise.allSettled(pending);
+      // Past the microtasks a settled call's caller continues in, where it makes the next one.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  return { store, pairings, idle };
+}
+
 // A fake agent behind the real agent's phone path: its phone listener (upgrades on any path, the
 // admission bounds) and its device gate over roster and pairing files in a scratch directory,
 // each socket served by the agent's own NoiseClientConnection, so every spec runs the IK handshake, the
@@ -190,8 +228,7 @@ export async function startFakeAgent(
   const keys = generateAgentKeys();
   await mkdir('.tmp', { recursive: true });
   const home = await mkdtemp(join('.tmp', 'fake-agent-'));
-  const store = new FileDeviceStore(join(home, 'devices.json'));
-  const pairings = new FilePairingStore(join(home, 'pairing.json'));
+  const { store, pairings, idle } = trackedStores(home);
   let upgrades = 0;
   let claudeVoice = false;
   let phoneAddresses: string[] | undefined;
@@ -593,6 +630,7 @@ export async function startFakeAgent(
     const port = listener.port;
     return {
       port,
+      home,
       url: `ws://127.0.0.1:${port}/`,
       get upgrades() {
         return upgrades;
@@ -691,6 +729,7 @@ export async function startFakeAgent(
       close: async () => {
         gate.stop();
         await listener.close();
+        await idle();
         await rm(home, { recursive: true, force: true });
       },
     };
