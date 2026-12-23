@@ -20,6 +20,8 @@ export const settings = {
   showProjectChipsHint: 'A chip per project under the filter: tap one or several to show only their workspaces, tap All to show every project again.',
   stagesView: 'Task stages',
   stagesViewHint: 'Groups the list by stage, the active ones first, each thread under its orchestrator’s stage. Needs an up-to-date machine.',
+  offerLead: 'Lead workspace',
+  offerLeadHint: 'Lets you make one Claude workspace the lead: you talk to it, and it passes your answers on to the other workspaces on its machine. Turning this off does not remove a lead you have already made. Needs an up-to-date machine.',
   dictation: 'Dictation',
   elevenLabsKey: 'ElevenLabs API key',
   openRouterKey: 'OpenRouter API key',

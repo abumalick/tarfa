@@ -251,6 +251,8 @@ export class TarfaStore {
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
+  // Whether to offer a lead (Settings), on top of an agent that knows one: see `supportsLead`.
+  offerLead = $state(false);
   // The project chips on the home list (Settings), and the projects picked with them: a second
   // filter after the folder one. Not persisted: a reload always opens on every project.
   showProjectChips = $state(false);
@@ -507,6 +509,7 @@ export class TarfaStore {
     this.shareLinks = this.deps.settings.shareLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
+    this.offerLead = this.deps.settings.offerLead();
     this.showProjectChips = this.deps.settings.showProjectChips();
     this.readAloudRate = this.deps.settings.readAloudRate();
     this.readAloudPlayer?.setRate(this.readAloudRate);
@@ -1129,13 +1132,13 @@ export class TarfaStore {
   }
 
   supportsLead(machineId: string): boolean {
-    return (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.lead);
+    return this.offerLead && (this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.lead);
   }
 
-  // Only Claude Code can lead (the skill and the call are its own), never a boxed one; a workspace that already leads can always stop.
+  // Only Claude Code can lead (the skill and the call are its own), never a boxed one; a workspace that already leads can always stop, the setting off or not.
   get canLead(): boolean {
     const { active } = this;
-    return !!active && this.supportsLead(active.machineId) && (!!active.lead || (!active.box && runsClaude(active.command)));
+    return !!active && (!!active.lead || (this.supportsLead(active.machineId) && !active.box && runsClaude(active.command)));
   }
 
   setWorkspaceLead(lead: boolean): void {
@@ -1625,6 +1628,11 @@ export class TarfaStore {
   setGroupByProject(on: boolean): void {
     this.groupByProject = on;
     this.deps.settings.setGroupByProject(on);
+  }
+
+  setOfferLead(on: boolean): void {
+    this.offerLead = on;
+    this.deps.settings.setOfferLead(on);
   }
 
   setStagesView(on: boolean): void {

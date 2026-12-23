@@ -44,6 +44,7 @@ const TERMINAL_FONT_SIZE_KEY = 'tarfa.terminalFontSize';
 const SHARE_LINKS_KEY = 'tarfa.shareLinks';
 const GROUP_BY_PROJECT_KEY = 'tarfa.groupByProject';
 const STAGES_VIEW_KEY = 'tarfa.stagesView';
+const OFFER_LEAD_KEY = 'tarfa.offerLead';
 const PROJECT_CHIPS_KEY = 'tarfa.projectSpotlight';
 const READ_ALOUD_RATE_KEY = 'tarfa.readAloudRate';
 const READ_ALOUD_VOICE_KEY = 'tarfa.readAloudVoice';
@@ -225,6 +226,15 @@ export class SettingsStore {
 
   setStagesView(on: boolean): void {
     this.storage.write(STAGES_VIEW_KEY, on ? '1' : '0');
+  }
+
+  // Offer to make a workspace the lead. Off unless set: most people have no use for one.
+  offerLead(): boolean {
+    return this.storage.read(OFFER_LEAD_KEY) === '1';
+  }
+
+  setOfferLead(on: boolean): void {
+    this.storage.write(OFFER_LEAD_KEY, on ? '1' : '0');
   }
 
   // Open terminal links with the share sheet instead of the browser (Android). Off unless set.
