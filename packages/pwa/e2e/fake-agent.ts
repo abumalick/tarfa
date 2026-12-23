@@ -147,7 +147,6 @@ type FakeWorkspace = {
   createdAt: number;
   lastActivityAt: number;
   status: string;
-  agentAddress?: string;
   box?: string;
   urgent?: boolean;
   lead?: true;
@@ -163,7 +162,7 @@ type FakeWorkspace = {
 // The default two-workspace set most specs rely on. Pass `workspacesOverride` to exercise a
 // different shape (e.g. a long-named session for the list-overflow guard) without disturbing it.
 export const DEFAULT_WORKSPACES: FakeWorkspace[] = [
-  { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'bash', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback', agentAddress: 'demo-7f', github: { owner: 'Acme-Org', repo: 'acme-app', ownerType: 'org' } },
+  { machineId: 'agent-machine-id', id: 'perch-demo', name: 'demo', projectPath: '/home/u/workspace/demo', command: 'bash', createdAt: 1, lastActivityAt: 1, status: 'needs-feedback', github: { owner: 'Acme-Org', repo: 'acme-app', ownerType: 'org' } },
   { machineId: 'agent-machine-id', id: 'perch-other', name: 'other', projectPath: '/home/u/workspace/other', command: 'bash', createdAt: 2, lastActivityAt: 2, status: 'needs-feedback' },
 ];
 

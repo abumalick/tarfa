@@ -472,24 +472,25 @@ describe('WorkspaceList', () => {
   });
 });
 
-describe('WorkspaceList agent address', () => {
-  it('shows the agent address so the user knows which session to contact', () => {
-    render(WorkspaceList, { store: fakeStore([{ ...ws, agentAddress: 'perch-be' }]) as never });
-    expect(screen.getByTestId('agent-address')).toHaveTextContent('perch-be');
+describe('WorkspaceList workspace id', () => {
+  // Claude Code names a session after its topic, so its name cannot stand in for the id.
+  it('shows the workspace id, not the Claude session name', () => {
+    render(WorkspaceList, {
+      store: fakeStore([{ ...ws, id: 'api-1', agentAddress: 'Rapid disk space consumption' }]) as never,
+    });
+    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^api-1$/);
+    expect(screen.queryByText('Rapid disk space consumption')).not.toBeInTheDocument();
   });
 
-  // Absent for zsh/Codex workspaces, parked ones, and any version-skewed agent that does
-  // not send the field — the row must simply not carry a badge.
-  it('renders no badge when the workspace has no address', () => {
-    render(WorkspaceList, { store: fakeStore([ws]) as never });
-    expect(screen.queryByTestId('agent-address')).not.toBeInTheDocument();
+  it('shows the id of a workspace that runs no Claude session', () => {
+    render(WorkspaceList, { store: fakeStore([{ ...ws, id: 'api-2' }]) as never });
+    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^api-2$/);
   });
 
-  // The address is only meaningful next to the machine it belongs to, so it must sit after
-  // the machine pill rather than drifting to the other end of the row.
-  it('places the address after the machine pill on the first line', () => {
+  // An id is only unique on its machine, so it sits right after the machine pill.
+  it('places the id after the machine pill on the first line', () => {
     const store = fakeStore(
-      [{ ...ws, agentAddress: 'perch-be' }],
+      [ws],
       [
         { id: 'mac', name: 'Mac' },
         { id: 'ubuntu', name: 'Ubuntu' },
@@ -497,9 +498,9 @@ describe('WorkspaceList agent address', () => {
     );
     render(WorkspaceList, { store: store as never });
     const machine = screen.getByText('Mac');
-    const address = screen.getByTestId('agent-address');
-    expect(machine.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(address.parentElement).toBe(machine.parentElement);
+    const id = screen.getByTestId('workspace-id');
+    expect(machine.compareDocumentPosition(id) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(id.parentElement).toBe(machine.parentElement);
   });
 
   it('prunes a vanished folder from the inactive selection too', () => {

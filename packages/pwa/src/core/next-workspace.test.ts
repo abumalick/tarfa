@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Workspace, WorkspaceStatus } from '@tarfa/contracts';
+import { DEFAULT_STAGES, type Workspace, type WorkspaceStatus } from '@tarfa/contracts';
 import { nextWorkspace } from './next-workspace';
 
 const ws = (id: string, status: WorkspaceStatus, machineId = 'm'): Workspace => ({
@@ -69,21 +69,47 @@ describe('nextWorkspace', () => {
     expect(nextWorkspace(list, list[1]!)?.id).toBe('a');
   });
 
-  it('still visits a row under a waiting stage that asks, or a child that needs you under a blocked orchestrator', () => {
-    const blocked = { stage: { name: 'Blocked', kind: 'waiting' as const, since: 0 } };
+  it('visits only the rows on the default stage, even when another stage\'s row needs you', () => {
+    const on = (name: string, kind: 'active' | 'waiting' | 'done') => ({ stage: { name, kind, since: 0 }, stages: [...DEFAULT_STAGES] });
+    const list = [
+      { ...ws('t', 'needs-feedback'), ...on('To do', 'active') },
+      { ...ws('r', 'needs-feedback'), ...on('Review', 'waiting') },
+      { ...ws('b', 'needs-feedback'), ...on('Blocked', 'waiting') },
+      { ...ws('d', 'needs-feedback'), ...on('Done', 'done') },
+      { ...ws('p1', 'needs-feedback'), ...on('In progress', 'active') },
+      { ...ws('p2', 'needs-feedback'), ...on('In progress', 'active') },
+    ];
+    const from = (id: string) => nextWorkspace(list, list.find((w) => w.id === id)!)?.id;
+    expect(from('p1')).toBe('p2');
+    expect(from('p2')).toBe('p1');
+    expect(from('t')).toBe('p1');
+    expect(nextWorkspace(list.slice(0, 5), list[4]!)).toBeNull();
+    expect(nextWorkspace(list, list[4]!, (w) => w.projectPath)?.id).toBe('p2');
+  });
+
+  it('skips a legacy review row, and visits an In progress row that came without the stage list', () => {
     const list = [
       ws('a', 'needs-feedback'),
-      { ...ws('q', 'needs-feedback'), ...blocked },
-      { ...ws('p', 'working'), ...blocked },
-      { ...ws('h', 'needs-feedback'), parentId: 'p' },
-      { ...ws('w', 'needs-feedback'), ...blocked, waiting: true as const },
+      ws('legacy', 'review'),
+      { ...ws('p', 'needs-feedback'), stage: { name: 'In progress', kind: 'active' as const, since: 0 } },
     ];
-    expect(nextWorkspace(list, list[0]!)?.id).toBe('q');
-    expect(nextWorkspace(list, list[1]!)?.id).toBe('h');
+    expect(nextWorkspace(list, list[0]!)?.id).toBe('p');
+    expect(nextWorkspace(list, list[2]!)?.id).toBe('a');
+  });
+
+  it('goes by a child\'s own stage, not its orchestrator\'s', () => {
+    const on = (name: string, kind: 'active' | 'waiting') => ({ stage: { name, kind, since: 0 }, stages: [...DEFAULT_STAGES] });
+    const list = [
+      { ...ws('a', 'needs-feedback'), ...on('In progress', 'active') },
+      { ...ws('todo', 'needs-feedback'), ...on('To do', 'active'), parentId: 'a' },
+      { ...ws('p', 'needs-feedback'), ...on('Blocked', 'waiting') },
+      { ...ws('c', 'needs-feedback'), ...on('In progress', 'active'), parentId: 'p' },
+    ];
+    expect(nextWorkspace(list, list[0]!)?.id).toBe('c');
     expect(nextWorkspace(list, list[3]!)?.id).toBe('a');
   });
 
-  it('starts from a row that needs you, not a done one, though the done section is listed first', () => {
+  it('starts from the in-progress row, not a done one, when the active one is no longer listed', () => {
     const done = { stage: { name: 'Done', kind: 'done' as const, since: 0 } };
     const list = [{ ...ws('d', 'needs-feedback'), ...done }, ws('n', 'needs-feedback')];
     const gone = ws('closed', 'needs-feedback');

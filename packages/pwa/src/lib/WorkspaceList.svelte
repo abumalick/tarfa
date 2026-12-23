@@ -273,9 +273,7 @@
         {#if showMachine && machineFor(ws.machineId)?.name}
           <span class="machine">{machineFor(ws.machineId)?.name}</span>
         {/if}
-        {#if ws.agentAddress}
-          <span class="agent-address" data-testid="agent-address" title={msg().home.agentAddress}>{ws.agentAddress}</span>
-        {/if}
+        <span class="workspace-id" data-testid="workspace-id"><span class="id-folder">{ws.id.slice(0, ws.id.lastIndexOf('-'))}</span><span class="id-number">{ws.id.slice(ws.id.lastIndexOf('-'))}</span></span>
         {#if ws.lead}
           <span class="lead" data-testid="lead" title={msg().home.leadTitle}>{msg().home.lead}</span>
         {/if}
@@ -768,11 +766,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The agent address is an identifier the user retypes into an instruction for another
-     session, so it is monospace and never abbreviated by ellipsis mid-token. It shrinks
-     the path rather than itself when the row is tight. */
-  .agent-address {
-    flex: 0 0 auto;
+  /* The id is what the user says or types to name a workspace. On a tight row the path and the
+     stage give way first, then the id's folder part; never its number, which tells two
+     workspaces of one folder apart. Hence their huge shrink factor: at 9999 WebKit still
+     takes a hundredth of a pixel from the id, enough to draw its ellipsis. */
+  .workspace-id {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.7rem;
     color: var(--text-dim);
@@ -780,11 +781,10 @@
     border: 1px solid var(--border);
     padding: 0.05rem 0.4rem;
     border-radius: 999px;
-    max-width: 11rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .id-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .id-number { flex: 0 0 auto; }
   .lead,
   .boxed {
     flex: 0 0 auto;
@@ -795,9 +795,9 @@
     border-radius: 999px;
     white-space: nowrap;
   }
-  /* flex: 0 1 auto — size to the folder text (so the machine pill sits snug right after it)
+  /* flex: 0 1000000 auto — size to the folder text (so the machine pill sits snug right after it)
      but still shrink to ellipsis when the path is long enough to crowd the pill. */
-  .path { flex: 0 1 auto; min-width: 0; color: var(--text-dim); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path { flex: 0 1000000 auto; min-width: 0; color: var(--text-dim); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path.colored { font-weight: 600; }
 
   /* margin-left: auto right-aligns the badge + chevron at the end of the first line,
@@ -805,7 +805,7 @@
   .badge { flex: 0 0 auto; margin-left: auto; font-size: 0.78rem; font-weight: 600; color: var(--text-dim); }
   /* The stage, beside the activity badge; free text, so it gives way before the badge does. */
   .stage {
-    flex: 0 1 auto;
+    flex: 0 1000000 auto;
     min-width: 0;
     margin-left: auto;
     overflow: hidden;

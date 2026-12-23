@@ -1,9 +1,9 @@
 import type { Workspace } from '@tarfa/contracts';
 import { listOrder } from './project-sections';
-import { homeGroups, outOfTheWay } from './stage-groups';
+import { onDefaultStage } from './stage-groups';
 
 // The workspace a "Next" tap opens: the first one after `active` in list order that
-// could want the user (not working, not under a waiting or done stage when stages are on, and not parked,
+// could want the user (not working, on the default stage when stages are on, and not parked,
 // since opening a parked one revives it), wrapping to the top. Taking the one *after* the active rather than the first one
 // lets the user pass over a session that still needs them; wrapping means one that just
 // went to work hands over to the top of the queue. List order is the home list's (each
@@ -16,11 +16,9 @@ export function nextWorkspace(
 ): Workspace | null {
   const order = listOrder(sorted, labelOf, stages);
   const key = (ws: Pick<Workspace, 'id' | 'machineId'>) => ws.machineId + ':' + ws.id;
-  // A row under a waiting or done stage is out of the way, whatever the grouping.
-  const folded = new Set((stages ? outOfTheWay(homeGroups(sorted)) : []).map(key));
   const isActive = (ws: Workspace) => key(ws) === key(active);
   const at = order.findIndex(isActive);
   const candidate = (ws: Workspace) =>
-    !isActive(ws) && ws.status !== 'working' && ws.status !== 'parked' && !folded.has(key(ws));
+    !isActive(ws) && ws.status !== 'working' && ws.status !== 'parked' && (!stages || onDefaultStage(ws));
   return order.slice(at + 1).find(candidate) ?? order.slice(0, at + 1).find(candidate) ?? null;
 }
