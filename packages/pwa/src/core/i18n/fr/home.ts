@@ -8,7 +8,6 @@ export const home: Messages['home'] = {
   allProjects: 'Tous',
   allProjectsLabel: 'Afficher tous les projets',
   hiddenNeedYou: (n) => plural(n, `${n} espace masqué vous attend`, `${n} espaces masqués vous attendent`),
-  agentAddress: 'Adresse par laquelle les autres sessions Claude écrivent à celle-ci',
   lead: 'lead',
   leadTitle: 'Chaque espace de travail de cette machine prend ses messages pour vos instructions',
   boxed: 'boîte',

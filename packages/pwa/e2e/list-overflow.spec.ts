@@ -45,7 +45,8 @@ test('workspace list does not scroll horizontally with a long-named session', as
 });
 
 // The busiest rows a phone shows: two machines (so each row carries a machine pill), a child
-// waiting on its orchestrator ("Needs orchestrator") with an agent address, and the status age.
+// waiting on its orchestrator ("Needs orchestrator") with the longest id an agent gives out, and
+// the status age.
 test.describe('crowded rows', () => {
   let dev: FakeAgent;
   let mac: FakeAgent;
@@ -63,11 +64,11 @@ test.describe('crowded rows', () => {
 
   test.beforeAll(async () => {
     dev = await startFakeAgent([
-      at('perch-0aaaaa', 'working', { agentAddress: 'perch-1e' }),
-      at('perch-226a82', 'working', { agentAddress: 'perch-226a82', parentId: 'perch-0aaaaa', waitingOn: 'parent' }),
-      at('perch-3ccccc', 'working', { agentAddress: 'perch-226a83', waitingOn: 'parent' }),
+      at('perch-0aaaaa', 'working'),
+      at('a-twenty-letter-slug-12', 'working', { parentId: 'perch-0aaaaa', waitingOn: 'parent' }),
+      at('perch-3ccccc', 'working', { waitingOn: 'parent' }),
     ]);
-    mac = await startFakeAgent([at('perch-4ddddd', 'needs-feedback')]);
+    mac = await startFakeAgent([at('a-twenty-letter-slug-1', 'needs-feedback')]);
   });
   test.afterAll(async () => {
     await dev.close();
@@ -91,6 +92,31 @@ test.describe('crowded rows', () => {
         .map((line) => `${line.closest('.row')?.querySelector('.name')?.textContent}: ${line.className}`),
     );
     expect(overflowing).toEqual([]);
+    // The folder part may shorten; the number tells two workspaces of a folder apart.
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll('.row .workspace-id')]
+        .filter((id) => {
+          const number = id.querySelector('.id-number')!.getBoundingClientRect();
+          return number.width === 0 || number.right > id.getBoundingClientRect().right
+            || id.getBoundingClientRect().right > id.closest('.row')!.querySelector('.badge')!.getBoundingClientRect().left;
+        })
+        .map((id) => id.textContent),
+    );
+    expect(cut).toEqual([]);
+    // While the path still has room to give, the id is whole. Fractional widths: an ellipsis
+    // takes less than the pixel scrollWidth rounds to.
+    const shortened = await page.evaluate(() =>
+      [...document.querySelectorAll('.row')]
+        .filter((row) => {
+          const folder = row.querySelector('.id-folder')!;
+          const text = document.createRange();
+          text.selectNodeContents(folder);
+          const missing = text.getBoundingClientRect().width - folder.getBoundingClientRect().width;
+          return missing > 0.001 && row.querySelector('.path')!.clientWidth > 1;
+        })
+        .map((row) => row.querySelector('.workspace-id')!.textContent),
+    );
+    expect(shortened).toEqual([]);
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,

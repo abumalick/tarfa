@@ -175,8 +175,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   `WsServer.dropWorkspaceState` (the status entry with its Claude session id, and the in-memory
   marks; `dropGoneWorkspaces` on every tick catches exits with no phone connected), and the
   allocator also skips any id still in `status.json` or `parked.json`, any tmux
-  session at all, and any live Claude session's name (Claude names an unnamed session
-  `<folder>-<2 hex>`, a valid id). **A Create-form workspace gets no `--name`:** measured on
+  session at all, and any live Claude session's name (Claude Code up to 2.1.340 names an unnamed
+  session `<folder>-<2 hex>`, a valid id; later ones use its topic title, so the PWA's list shows
+  the id, never that name). **A Create-form workspace gets no `--name`:** measured on
   Claude Code 2.1.316, a named session writes its name as its title and never a summary, so the
   messaging address stays Claude's own and `tarfa spawn`'s explicit `--name <id>` is the
   exception. Claude's `/rename` writes a title with no glyph, which `deriveWorkspaceName` takes

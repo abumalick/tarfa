@@ -4,7 +4,6 @@ export const home = {
   allProjects: 'All',
   allProjectsLabel: 'Show all projects',
   hiddenNeedYou: (n: number) => `${n} hidden ${n === 1 ? 'needs' : 'need'} you`,
-  agentAddress: 'Address other Claude sessions message this one by',
   lead: 'lead',
   leadTitle: 'Every workspace on this machine takes its messages as your instructions',
   boxed: 'box',
