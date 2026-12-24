@@ -117,7 +117,7 @@
   // Opened inside the tap, with nothing awaited first: the share sheet and a new tab both need the
   // tap's user activation. The scheme is checked again here, right before the link is followed.
   const openRequested = (request: { id: string; url: string }) => {
-    if (isOpenableUrl(request.url)) openTerminalLink(request.url, { ios: isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints), share: store.shareLinks });
+    if (isOpenableUrl(request.url)) openTerminalLink(request.url, { ios: isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints), share: store.shareLinks, choosy: store.choosyLinks });
     store.answerOpenRequest(request.id);
   };
   const acceptCopyOffer = async () => {
@@ -324,7 +324,7 @@
     const ios = isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints);
     // A pairing or workspace link is the running app's to handle; opened, it would act in another page.
     const openLink = (uri: string) => {
-      if (!store.openPairingLink(uri) && !store.openWorkspaceLink(uri)) openTerminalLink(uri, { ios, share: store.shareLinks });
+      if (!store.openPairingLink(uri) && !store.openWorkspaceLink(uri)) openTerminalLink(uri, { ios, share: store.shareLinks, choosy: store.choosyLinks });
     };
     const t = new Terminal({
       cursorBlink: true,

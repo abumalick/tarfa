@@ -123,3 +123,32 @@ test.describe('share sheet (Android)', () => {
     expect(await opened()).toEqual([]);
   });
 });
+
+// Chrome on a Mac, with "Open links with Choosy" on. Turned on through Settings, then the app is
+// reloaded, so this also proves the preference is kept and reaches the terminal.
+test.describe('Choosy (Chrome on a Mac)', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  });
+
+  test('OSC 8 hyperlink goes to Choosy once the setting is on', async ({ page }) => {
+    await seedMachine(page, agent);
+    const opened = await spyOnAnchorOpens(page);
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('switch', { name: /choosy/i }).click();
+    await page.goto('/');
+    await page.getByText('demo', { exact: true }).click();
+
+    const link = page.locator('.xterm-rows').getByText('OSC8LINK', { exact: false });
+    await expect(link).toBeVisible();
+    await link.click();
+
+    await expect.poll(opened).toEqual(['x-choosy://open/https://example.com/osc8']);
+
+    agent.openUrl('perch-demo', 'choosy1', 'https://example.com/card?a=1');
+    await page.getByTestId('open-url-card').getByRole('button', { name: 'Open' }).click();
+    await expect.poll(opened).toContain('x-choosy://open/https://example.com/card?a=1');
+  });
+});

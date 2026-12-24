@@ -58,6 +58,9 @@ export const settings: Messages['settings'] = {
   shareLinks: 'Ouvrir les liens avec le menu de partage',
   shareLinksHint:
     'Pour un sélecteur de liens comme LinkSheet : une application web installée garde les liens dans sa propre vue navigateur.',
+  choosyLinks: 'Ouvrir les liens avec Choosy',
+  choosyLinksHint:
+    'Chrome ouvre lui-même les liens d’une application installée, quel que soit votre navigateur par défaut. Cette option les envoie à Choosy, qui doit être installé sur ce Mac.',
   diagnostics: 'Diagnostic',
   keyInWebCrypto: 'dans WebCrypto (non extractible)',
   keyStored: 'clé stockée',

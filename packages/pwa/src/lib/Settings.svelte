@@ -17,12 +17,14 @@
   import { PROVIDER_NAMES } from '../core/dictation-setup';
   import { STATUS_LABEL, describeConnectionError } from './machine-status';
   import { isAndroid } from './android-input';
+  import { isMacChromium } from './terminal-link';
   import { msg } from '../i18n.svelte';
   import { LANGUAGES, type LanguageChoice } from '../core/i18n/language';
 
   let { store }: { store: TarfaStore } = $props();
 
   const canShareLinks = isAndroid(navigator.userAgent) && typeof navigator.share === 'function';
+  const canUseChoosy = isMacChromium(navigator.userAgent);
 
   let dims = $state<Dimensions>({ width: 0, height: 0, dpr: 1 });
   onMount(() => trackDimensions((d) => (dims = d)));
@@ -266,6 +268,26 @@
           </button>
         </div>
         <p class="hint">{msg().settings.shareLinksHint}</p>
+      </div>
+    {/if}
+
+    {#if canUseChoosy}
+      <p class="group">{msg().settings.terminalLinks}</p>
+      <div class="card">
+        <div class="row">
+          <span class="text"><span class="name">{msg().settings.choosyLinks}</span></span>
+          <button
+            type="button"
+            role="switch"
+            class="switch"
+            aria-checked={store.choosyLinks}
+            aria-label={msg().settings.choosyLinks}
+            onclick={() => store.setChoosyLinks(!store.choosyLinks)}
+          >
+            <span class="knob"></span>
+          </button>
+        </div>
+        <p class="hint">{msg().settings.choosyLinksHint}</p>
       </div>
     {/if}
 
