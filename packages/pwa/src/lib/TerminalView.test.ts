@@ -306,6 +306,16 @@ describe('TerminalView', () => {
     expect(screen.getByTestId('header-machine').textContent).toBe('Mac');
   });
 
+  it('shows the workspace id, after the machine pill when there is one', () => {
+    const { unmount } = render(TerminalView, { props: { store: fakeStore() as never } });
+    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^perch-a$/);
+    unmount();
+    render(TerminalView, {
+      props: { store: fakeStore(false, 13, [{ id: 'mac', name: 'Mac' }, { id: 'dev', name: 'Dev' }]) as never },
+    });
+    expect(screen.getByTestId('header-machine').nextElementSibling).toBe(screen.getByTestId('workspace-id'));
+  });
+
   it('keeps the phone header minimal: overflow controls hide until the menu opens', async () => {
     render(TerminalView, { props: { store: fakeStore() as never } });
     // Back stays in the header; everything else waits behind the drawer.
