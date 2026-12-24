@@ -59,6 +59,8 @@ export const settings = {
   terminalLinks: 'Terminal links',
   shareLinks: 'Open links with the share sheet',
   shareLinksHint: 'For a link picker such as LinkSheet: an installed web app keeps links in its own browser view.',
+  choosyLinks: 'Open links with Choosy',
+  choosyLinksHint: 'Chrome opens an installed app’s links itself, whatever your default browser. This sends them to Choosy, which must be installed on this Mac.',
   diagnostics: 'Diagnostics',
   keyInWebCrypto: 'in WebCrypto (non-extractable)',
   keyStored: 'stored key',

@@ -10,6 +10,9 @@
 // - Android, when the user turned on "share sheet" links: no installed PWA (Chrome WebAPK or
 //   Firefox web app) hands a tapped link to another browser app, so a link picker such as
 //   LinkSheet never sees it. The share sheet reaches it, at the cost of one extra tap.
+// - macOS Chrome app, when the user turned on "Choosy" links: Chrome opens every outside link
+//   itself and never asks for the default browser, so the link goes to the browser picker by its
+//   own URL scheme. No target: a _blank would leave an empty Chrome tab behind.
 
 export function isIOSWebKit(ua: string, maxTouchPoints: number): boolean {
   if (/iPad|iPhone|iPod/.test(ua)) return true;
@@ -17,7 +20,11 @@ export function isIOSWebKit(ua: string, maxTouchPoints: number): boolean {
   return ua.includes('Macintosh') && maxTouchPoints > 1;
 }
 
-export function openTerminalLink(uri: string, opts: { ios: boolean; share?: boolean }): void {
+export function isMacChromium(ua: string): boolean {
+  return ua.includes('Macintosh') && ua.includes('Chrome/');
+}
+
+export function openTerminalLink(uri: string, opts: { ios: boolean; share?: boolean; choosy?: boolean }): void {
   if (opts.share && navigator.share) {
     navigator.share({ url: uri }).catch(() => {
       // dismissed, or refused — the user can tap the link again
@@ -38,9 +45,13 @@ export function openTerminalLink(uri: string, opts: { ios: boolean; share?: bool
     return;
   }
 
+  // Parsed as a web URL before it is wrapped: as the path of an x-choosy: URL, a raw `/../` would
+  // climb over the host, and send https://github.com/../evil.example to evil.example.
+  const web = opts.choosy && URL.canParse(uri) ? new URL(uri) : null;
+  const choosy = web !== null && /^https?:$/.test(web.protocol);
   const a = document.createElement('a');
-  a.href = uri;
-  a.target = '_blank';
+  a.href = choosy ? `x-choosy://open/${web.href}` : uri;
+  if (!choosy) a.target = '_blank';
   a.rel = 'noopener noreferrer';
   a.style.display = 'none';
   document.body.appendChild(a);

@@ -91,6 +91,16 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(storage).shareLinks()).toBe(false);
   });
 
+  it('keeps the Choosy preference, off by default', () => {
+    const storage = memStorage();
+    const store = new SettingsStore(storage);
+    expect(store.choosyLinks()).toBe(false);
+    store.setChoosyLinks(true);
+    expect(new SettingsStore(storage).choosyLinks()).toBe(true);
+    store.setChoosyLinks(false);
+    expect(new SettingsStore(storage).choosyLinks()).toBe(false);
+  });
+
   it('keeps the read-aloud speed, and reads anything it does not offer as the voice\'s own', () => {
     const storage = memStorage();
     const store = new SettingsStore(storage);

@@ -35,6 +35,8 @@ function fakeStore(overrides: Record<string, unknown> = {}) {
     resetDictationPresets: vi.fn(),
     shareLinks: false,
     setShareLinks: vi.fn(),
+    choosyLinks: false,
+    setChoosyLinks: vi.fn(),
     groupByProject: false,
     setGroupByProject: vi.fn(),
     showProjectChips: false,
@@ -322,6 +324,16 @@ describe('Settings — terminal links', () => {
     vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', share: vi.fn() });
     render(Settings, { props: { store: fakeStore() as never } });
     expect(screen.queryByRole('switch', { name: /share sheet/i })).toBeNull();
+    expect(screen.queryByRole('switch', { name: /choosy/i })).toBeNull();
+  });
+
+  it('in Chrome on a Mac, offers opening terminal links with Choosy, and not the share sheet', async () => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/159.0.0.0 Safari/537.36', share: vi.fn() });
+    const store = fakeStore();
+    render(Settings, { props: { store: store as never } });
+    expect(screen.queryByRole('switch', { name: /share sheet/i })).toBeNull();
+    await fireEvent.click(screen.getByRole('switch', { name: /choosy/i }));
+    expect(store.setChoosyLinks).toHaveBeenCalledWith(true);
   });
 });
 
