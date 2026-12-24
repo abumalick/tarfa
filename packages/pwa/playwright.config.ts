@@ -14,7 +14,15 @@ export default defineConfig({
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
   },
-  use: { baseURL: `http://localhost:${port}` },
+  // A failure seen once in many runs can only be studied from what it left behind. Each run
+  // empties its output folder, and the gate takes a new port each time, so a folder per port
+  // keeps a failed run's trace through the retry.
+  outputDir: `test-results/${port}`,
+  use: {
+    baseURL: `http://localhost:${port}`,
+    // Playwright records the network log only along with the DOM snapshots: keep them on.
+    trace: 'retain-on-failure',
+  },
   // The Tarfa client is exclusively WebKit (iPhone/iPad/Safari, all iOS browsers). Run the
   // suite on WebKit only — Chromium would exercise an engine no user actually runs, and it
   // missed a WebKit-specific bug (send on a still-CONNECTING socket throws). Desktop Safari
