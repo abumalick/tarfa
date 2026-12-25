@@ -36,6 +36,18 @@ Dictation sends your voice from the phone to ElevenLabs or OpenRouter with a key
 the machine (`tarfa dictation-key set`, or Settings on the phone). Presets let you switch
 language or model in one tap. Details: [`VOICE.md`](VOICE.md).
 
+**On a computer, 🎤 records but no text comes out (Chrome).** Chrome may be listening to the
+wrong microphone: it keeps its own order, apart from the system's default input. When the
+microphone you usually use is away, it can fall back to a silent virtual device, such as one
+installed by an audio-routing app. To choose the right one:
+
+1. The installed app uses the settings of the Chrome profile it was installed from: open its **⋮**
+   menu, then **Open in Chrome**, to get a window of that profile.
+2. In that window, open `chrome://settings/content/microphone` in a new tab.
+3. Choose your real microphone in the dropdown at the top. (If the app says **Microphone blocked**
+   instead, remove `tarfa.app` from the blocked sites on this page.)
+4. Try 🎤 again. If there is still no text, quit Chrome and the app fully, then reopen the app.
+
 ## Run many: several agents, several projects
 
 **The situation.** One agent is useful; five or ten at once is where the time savings are. But

@@ -11,6 +11,7 @@
   import MachineLoad from './MachineLoad.svelte';
   import LegalLinks from './LegalLinks.svelte';
   import UpdateBar from './UpdateBar.svelte';
+  import WorkspaceId from './WorkspaceId.svelte';
   import { APP_NAME, BUILD_LABEL, isTestBuild } from '../core/build-label';
   import { displayProjectPath } from '../core/resolve-path';
   import { isConnectable } from '../core/settings-store';
@@ -273,7 +274,7 @@
         {#if showMachine && machineFor(ws.machineId)?.name}
           <span class="machine">{machineFor(ws.machineId)?.name}</span>
         {/if}
-        <span class="workspace-id" data-testid="workspace-id"><span class="id-folder">{ws.id.slice(0, ws.id.lastIndexOf('-'))}</span><span class="id-number">{ws.id.slice(ws.id.lastIndexOf('-'))}</span></span>
+        <WorkspaceId id={ws.id} />
         {#if ws.lead}
           <span class="lead" data-testid="lead" title={msg().home.leadTitle}>{msg().home.lead}</span>
         {/if}
@@ -766,25 +767,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The id is what the user says or types to name a workspace. On a tight row the path and the
-     stage give way first, then the id's folder part; never its number, which tells two
-     workspaces of one folder apart. Hence their huge shrink factor: at 9999 WebKit still
-     takes a hundredth of a pixel from the id, enough to draw its ellipsis. */
-  .workspace-id {
-    display: flex;
-    flex: 0 1 auto;
-    min-width: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.7rem;
-    color: var(--text-dim);
-    background: var(--surface-press);
-    border: 1px solid var(--border);
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-  .id-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .id-number { flex: 0 0 auto; }
   .lead,
   .boxed {
     flex: 0 0 auto;

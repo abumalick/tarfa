@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -57,8 +57,8 @@ beforeAll(async () => {
     [
       '#!/bin/sh',
       `out='${out}'`,
-      'echo run >> "$out/attach-runs"',
       'printf \'%s\n\' "$@" > "$out/attach-args"',
+      'echo run >> "$out/attach-runs"',
       '[ "$(wc -l < "$out/attach-runs")" -ge 3 ] || exit 255',
       'exec sleep 30',
       '',
@@ -168,10 +168,11 @@ describe('spawnWorkspace (real tmux, sandbox socket)', () => {
 
     await expect(t(['has-session', '-t', id])).resolves.toBe('');
     expect(await t(['show-options', '-t', id, '-v', '@tarfa_box'])).toBe(id);
-    await new Promise((r) => setTimeout(r, 5000));
+    await vi.waitFor(async () => {
+      const runs = (await readFile(join(out, 'attach-runs'), 'utf8')).trim().split('\n');
+      expect(runs).toHaveLength(3);
+    }, { timeout: 15_000, interval: 50 });
     await expect(t(['has-session', '-t', id])).resolves.toBe('');
-    const runs = (await readFile(join(out, 'attach-runs'), 'utf8')).trim().split('\n');
-    expect(runs).toHaveLength(3);
     expect(await readFile(join(out, 'attach-args'), 'utf8')).toBe("a b\nit's\n");
   }, 20_000);
 });

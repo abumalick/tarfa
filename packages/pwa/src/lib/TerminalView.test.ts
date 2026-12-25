@@ -107,6 +107,7 @@ function fakeStore(
     autoFocus,
     terminalFontSize,
     shareLinks: false,
+    choosyLinks: false,
     openPairingLink: vi.fn((uri: string) => uri.includes('#pair?')),
     openWorkspaceLink: vi.fn((uri: string) => uri.includes('#open?')),
     onOutput: null as ((d: string) => void) | null,
@@ -306,6 +307,16 @@ describe('TerminalView', () => {
     expect(screen.getByTestId('header-machine').textContent).toBe('Mac');
   });
 
+  it('shows the workspace id, after the machine pill when there is one', () => {
+    const { unmount } = render(TerminalView, { props: { store: fakeStore() as never } });
+    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^perch-a$/);
+    unmount();
+    render(TerminalView, {
+      props: { store: fakeStore(false, 13, [{ id: 'mac', name: 'Mac' }, { id: 'dev', name: 'Dev' }]) as never },
+    });
+    expect(screen.getByTestId('header-machine').nextElementSibling).toBe(screen.getByTestId('workspace-id'));
+  });
+
   it('keeps the phone header minimal: overflow controls hide until the menu opens', async () => {
     render(TerminalView, { props: { store: fakeStore() as never } });
     // Back stays in the header; everything else waits behind the drawer.
@@ -338,7 +349,7 @@ describe('TerminalView', () => {
       | undefined;
     expect(handler?.activate).toBeTypeOf('function');
     handler!.activate!(new MouseEvent('click'), 'https://example.com');
-    expect(openTerminalLink).toHaveBeenCalledWith('https://example.com', { ios: true, share: false });
+    expect(openTerminalLink).toHaveBeenCalledWith('https://example.com', { ios: true, share: false, choosy: false });
   });
 
   it('routes plain-text URLs (web-links addon) through the same openTerminalLink path', () => {
@@ -346,7 +357,7 @@ describe('TerminalView', () => {
     render(TerminalView, { props: { store: fakeStore() as never } });
     expect(webLinksHandler).toBeTypeOf('function');
     webLinksHandler!(new MouseEvent('click'), 'https://plain.example');
-    expect(openTerminalLink).toHaveBeenCalledWith('https://plain.example', { ios: false, share: false });
+    expect(openTerminalLink).toHaveBeenCalledWith('https://plain.example', { ios: false, share: false, choosy: false });
   });
 
   it('passes the share-links preference to openTerminalLink at the time of the tap', () => {
@@ -354,7 +365,15 @@ describe('TerminalView', () => {
     render(TerminalView, { props: { store: store as never } });
     store.shareLinks = true;
     webLinksHandler!(new MouseEvent('click'), 'https://plain.example');
-    expect(openTerminalLink).toHaveBeenCalledWith('https://plain.example', { ios: false, share: true });
+    expect(openTerminalLink).toHaveBeenCalledWith('https://plain.example', { ios: false, share: true, choosy: false });
+  });
+
+  it('passes the Choosy preference to openTerminalLink at the time of the tap', () => {
+    const store = fakeStore();
+    render(TerminalView, { props: { store: store as never } });
+    store.choosyLinks = true;
+    webLinksHandler!(new MouseEvent('click'), 'https://plain.example');
+    expect(openTerminalLink).toHaveBeenCalledWith('https://plain.example', { ios: false, share: false, choosy: true });
   });
 
   // Opened, a pairing link would pair in another page context of the app, behind this one.

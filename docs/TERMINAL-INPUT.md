@@ -141,6 +141,14 @@ Android input, the keyboard bar, select mode, the clipboard, links, media previe
   the share sheet" (`tarfa.shareLinks`, off by default) sends terminal links to
   `navigator.share({ url })`, where LinkSheet's share target takes them. Don't go back to
   intent URLs; a one-tap handoff needs a native shell.
+- **A Chrome app on a Mac never hands a link to the default browser; Choosy's URL scheme does.**
+  Chrome opens an installed app's outside links in Chrome, while a Safari web app passes them to
+  the default browser. A page cannot name another browser, but the Choosy picker registers
+  `x-choosy://open/<url>`, which applies the user's own rules. So the toggle "Open links with
+  Choosy" (`tarfa.choosyLinks`, off by default, shown only in Chrome on a Mac) sends http(s)
+  terminal links there. The page cannot tell whether Choosy is installed, hence a setting rather
+  than detection. The link is parsed as a web URL before it is wrapped: raw, a `/../` would climb
+  over the host inside the `x-choosy:` path and change where the link goes.
 - **A tool that opens a browser in a workspace reaches the phone through `BROWSER`, as a card.**
   Every workspace starts with `BROWSER` set to `~/.tarfa/tarfa-open.sh` (`TmuxAdapter`'s
   `sessionEnv`, an absolute path: tmux `-e` does not expand `~`), which the agent rewrites at

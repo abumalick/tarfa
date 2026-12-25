@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isIOSWebKit, openTerminalLink } from './terminal-link';
+import { isIOSWebKit, isMacChromium, openTerminalLink } from './terminal-link';
 
 describe('isIOSWebKit', () => {
   it('detects the iPhone', () => {
@@ -18,6 +18,19 @@ describe('isIOSWebKit', () => {
     const ua =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15';
     expect(isIOSWebKit(ua, 0)).toBe(false);
+  });
+});
+
+describe('isMacChromium', () => {
+  const chrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+
+  it('detects Chrome on a Mac', () => {
+    expect(isMacChromium(chrome)).toBe(true);
+  });
+
+  it('leaves out Safari on a Mac, and Chrome elsewhere', () => {
+    expect(isMacChromium('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15')).toBe(false);
+    expect(isMacChromium(chrome.replace('Macintosh; Intel Mac OS X 10_15_7', 'X11; Linux x86_64'))).toBe(false);
   });
 });
 
@@ -85,5 +98,43 @@ describe('openTerminalLink', () => {
     openTerminalLink('https://example.com/', { ios: false, share: true });
 
     expect(click).toHaveBeenCalledOnce();
+  });
+
+  it('with choosy on, hands the untouched link to Choosy without opening a tab', () => {
+    const clicked: { href: string; target: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.href, target: this.target });
+    });
+
+    openTerminalLink('https://example.com/a?b=c%20d&e=1#f', { ios: false, choosy: true });
+
+    expect(clicked).toEqual([{ href: 'x-choosy://open/https://example.com/a?b=c%20d&e=1#f', target: '' }]);
+  });
+
+  // As the path of an x-choosy: URL, a dot segment would climb over the host, or the scheme.
+  it.each([
+    ['https://github.com/../evil.example/login', 'https://github.com/evil.example/login'],
+    ['https://github.com/%2e%2e/evil.example/login', 'https://github.com/evil.example/login'],
+    ['https://a.example/../../../file:///etc/passwd', 'https://a.example/file:///etc/passwd'],
+  ])('with choosy on, keeps %s on its host', (uri, target) => {
+    const hrefs: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      hrefs.push(this.href);
+    });
+
+    openTerminalLink(uri, { ios: false, choosy: true });
+
+    expect(hrefs).toEqual([`x-choosy://open/${target}`]);
+  });
+
+  it('with choosy on, opens anything but a web page as before', () => {
+    const clicked: { href: string; target: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.href, target: this.target });
+    });
+
+    openTerminalLink('mailto:a@example.com', { ios: false, choosy: true });
+
+    expect(clicked).toEqual([{ href: 'mailto:a@example.com', target: '_blank' }]);
   });
 });

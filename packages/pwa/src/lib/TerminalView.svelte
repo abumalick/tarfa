@@ -26,6 +26,7 @@
   import { READ_ALOUD_BADGES, elevenLabsVoice } from '../core/read-aloud-voice';
   import VoiceHelp from './VoiceHelp.svelte';
   import DictationSetup from './DictationSetup.svelte';
+  import WorkspaceId from './WorkspaceId.svelte';
   import { setupOptions } from '../core/dictation-setup';
   import { voicePlatform } from './voice-platform';
   import { trackStatusInline, trackViewport, trackWide } from './viewport';
@@ -117,7 +118,7 @@
   // Opened inside the tap, with nothing awaited first: the share sheet and a new tab both need the
   // tap's user activation. The scheme is checked again here, right before the link is followed.
   const openRequested = (request: { id: string; url: string }) => {
-    if (isOpenableUrl(request.url)) openTerminalLink(request.url, { ios: isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints), share: store.shareLinks });
+    if (isOpenableUrl(request.url)) openTerminalLink(request.url, { ios: isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints), share: store.shareLinks, choosy: store.choosyLinks });
     store.answerOpenRequest(request.id);
   };
   const acceptCopyOffer = async () => {
@@ -324,7 +325,7 @@
     const ios = isIOSWebKit(navigator.userAgent, navigator.maxTouchPoints);
     // A pairing or workspace link is the running app's to handle; opened, it would act in another page.
     const openLink = (uri: string) => {
-      if (!store.openPairingLink(uri) && !store.openWorkspaceLink(uri)) openTerminalLink(uri, { ios, share: store.shareLinks });
+      if (!store.openPairingLink(uri) && !store.openWorkspaceLink(uri)) openTerminalLink(uri, { ios, share: store.shareLinks, choosy: store.choosyLinks });
     };
     const t = new Terminal({
       cursorBlink: true,
@@ -460,6 +461,7 @@
         {#if showMachine && activeMachine?.name}
           <span class="machine" data-testid="header-machine">{activeMachine.name}</span>
         {/if}
+        {#if store.active}<WorkspaceId id={store.active.id} />{/if}
       </span>
       <span class="name" data-testid="header-name">{store.active?.name ?? ''}</span>
     </span>
@@ -682,11 +684,12 @@
   }
   header button.icon:active { background: var(--surface-press); }
   header button.icon:disabled { opacity: 0.4; }
-  .title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-  .project-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
-  .project { min-width: 0; color: var(--text-dim); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+  .project-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; overflow: hidden; }
+  .project { flex: 0 1000000 auto; min-width: 0; color: var(--text-dim); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .machine {
-    flex: 0 0 auto;
+    flex: 0 1000 auto;
+    min-width: 2rem;
     font-size: 0.65rem;
     font-weight: 600;
     color: var(--text-dim);
@@ -698,6 +701,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Two panes on a narrow screen: the id keeps the line, and the list beside it names the machine. */
+  @container (max-width: 8rem) {
+    .machine { display: none; }
   }
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* touch-action: none keeps a one-finger drag ours: without it iOS WebKit can decide

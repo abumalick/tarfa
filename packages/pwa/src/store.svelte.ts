@@ -248,6 +248,7 @@ export class TarfaStore {
   // Word-wrap preference for the file viewer, persisted via settings (loaded in start()).
   fileWrap = $state(true);
   shareLinks = $state(false);
+  choosyLinks = $state(false);
   groupByProject = $state(false);
   // The stages view (Settings), on top of an agent that has stages: see `supportsStages`.
   stagesView = $state(false);
@@ -507,6 +508,7 @@ export class TarfaStore {
     this.lastCommand = this.deps.settings.lastCommand();
     this.fileWrap = this.deps.settings.fileWrap();
     this.shareLinks = this.deps.settings.shareLinks();
+    this.choosyLinks = this.deps.settings.choosyLinks();
     this.groupByProject = this.deps.settings.groupByProject();
     this.stagesView = this.deps.settings.stagesView();
     this.offerLead = this.deps.settings.offerLead();
@@ -1700,6 +1702,11 @@ export class TarfaStore {
   setShareLinks(on: boolean): void {
     this.shareLinks = on;
     this.deps.settings.setShareLinks(on);
+  }
+
+  setChoosyLinks(on: boolean): void {
+    this.choosyLinks = on;
+    this.deps.settings.setChoosyLinks(on);
   }
 
   setLanguageChoice(choice: LanguageChoice): void {

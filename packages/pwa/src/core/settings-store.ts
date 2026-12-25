@@ -42,6 +42,7 @@ const LAST_COMMAND_KEY = 'tarfa.lastCommand';
 const FILE_WRAP_KEY = 'tarfa.fileWrap';
 const TERMINAL_FONT_SIZE_KEY = 'tarfa.terminalFontSize';
 const SHARE_LINKS_KEY = 'tarfa.shareLinks';
+const CHOOSY_LINKS_KEY = 'tarfa.choosyLinks';
 const GROUP_BY_PROJECT_KEY = 'tarfa.groupByProject';
 const STAGES_VIEW_KEY = 'tarfa.stagesView';
 const OFFER_LEAD_KEY = 'tarfa.offerLead';
@@ -244,6 +245,15 @@ export class SettingsStore {
 
   setShareLinks(on: boolean): void {
     this.storage.write(SHARE_LINKS_KEY, on ? '1' : '0');
+  }
+
+  // Open terminal links with Choosy instead of Chrome (Mac). Off unless set.
+  choosyLinks(): boolean {
+    return this.storage.read(CHOOSY_LINKS_KEY) === '1';
+  }
+
+  setChoosyLinks(on: boolean): void {
+    this.storage.write(CHOOSY_LINKS_KEY, on ? '1' : '0');
   }
 
   // The read-aloud speed; anything but an offered one reads as the voice's own.
