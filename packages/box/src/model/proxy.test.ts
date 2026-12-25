@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loggableBetas, startModelProxy, type ModelProxyOptions } from './proxy';
+import type { TrafficLog, TrafficRecord } from './traffic';
 import type { UsageStore } from './usage';
 
 const KEY = 'test-key';
@@ -21,6 +22,13 @@ const BOX = `feat-1.${'ab'.repeat(32)}`;
 const CONCURRENCY_BODY =
   '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box concurrent request limit reached"}}';
 const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box daily token cap reached"}}';
+
+class MemoryTraffic implements TrafficLog {
+  records: TrafficRecord[] = [];
+  async append(record: TrafficRecord) {
+    this.records.push(record);
+  }
+}
 
 class MemoryUsage implements UsageStore {
   days = new Map<string, number>();
@@ -104,6 +112,7 @@ describe('model proxy', () => {
   let arrived: number;
   let handle: (req: IncomingMessage, res: ServerResponse) => void;
   let usage: MemoryUsage;
+  let traffic: MemoryTraffic;
   let proxy: { socketPath: string; close(): Promise<void> } | undefined;
   const now = () => new Date('2026-12-06T23:59:00Z');
 
@@ -117,6 +126,7 @@ describe('model proxy', () => {
       usage,
       now,
       identify: async (token) => (token === BOX ? 'feat-1' : undefined),
+      traffic,
       ...overrides,
     });
     return proxy.socketPath;
@@ -126,6 +136,7 @@ describe('model proxy', () => {
     seen = [];
     arrived = 0;
     usage = new MemoryUsage();
+    traffic = new MemoryTraffic();
     handle = (_req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end('{"ok":true}');
@@ -198,6 +209,87 @@ describe('model proxy', () => {
       { method: 'GET', path: '/v1/models', status: 200, auth: 'api-key', box: 'feat-1', beta: [], betaDropped: 0, userAgent: false, xApp: false },
     ]);
     expect(JSON.stringify(events)).not.toMatch(/abab|test-key|secret-body/);
+  });
+
+  describe('traffic log', () => {
+    it('keeps what was sent upstream and what came back, under the box that sent it', async () => {
+      handle = (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (const event of STREAM) res.write(event);
+        res.end();
+      };
+      const sock = await start({ dailyTokenCap: 1_000_000 });
+      const body = '{"model":"m","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"secret plan"}]}';
+      const reply = await send(sock, { method: 'POST', path: '/v1/messages?beta=true', body });
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]).toEqual({
+        time: '2026-12-06T23:59:00.000Z',
+        box: 'feat-1',
+        method: 'POST',
+        path: '/v1/messages?beta=true',
+        status: 200,
+        request: seen[0]!.body,
+        response: reply.body,
+        responseTruncated: false,
+        complete: true,
+      });
+      expect(traffic.records[0]!.request).toContain('secret plan');
+      expect(JSON.stringify(traffic.records)).not.toMatch(/test-key|test-subscription-token|abab/);
+    });
+
+    it('keeps a request with no body without one, and an anonymous box without a name', async () => {
+      const sock = await start();
+      await send(sock, { path: '/v1/models', headers: { 'x-api-key': 'box-proxy' } });
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]).not.toHaveProperty('request');
+      expect(traffic.records[0]).not.toHaveProperty('box');
+      expect(traffic.records[0]!.response).toBe('{"ok":true}');
+    });
+
+    it('keeps a stream the box walked away from, marked incomplete', async () => {
+      handle = (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(STREAM[0]);
+      };
+      const sock = await start();
+      await new Promise<void>((resolve) => {
+        const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false }, (res) => {
+          res.on('data', () => {
+            req.destroy();
+            resolve();
+          });
+        });
+        req.on('error', () => undefined);
+        req.end('{"model":"m","max_tokens":5,"stream":true}');
+      });
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]).toMatchObject({ complete: false, response: STREAM[0], responseTruncated: false });
+    });
+
+    it('keeps at most its cap of a response, marked truncated, while the box still gets all of it', async () => {
+      const big = 'y'.repeat(5000);
+      handle = (_req, res) => res.end(big);
+      const sock = await start({ maxLoggedResponseBytes: 1024 });
+      expect((await send(sock, { path: '/v1/models' })).body).toBe(big);
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]).toMatchObject({ response: 'y'.repeat(1024), responseTruncated: true, complete: true });
+    });
+
+    it('keeps nothing for a request it refused', async () => {
+      const sock = await start();
+      await send(sock, { path: '/v1/models', headers: { 'x-api-key': 'wrong' } });
+      await send(sock, { path: '/v1/files' });
+      await send(sock, { method: 'POST', path: '/v1/messages', body: '{"mcp_servers":[{"url":"https://x"}]}' });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(traffic.records).toEqual([]);
+    });
+
+    it('refuses every later request once keeping one has failed', async () => {
+      const sock = await start({ traffic: { append: async () => Promise.reject(new Error('disk full')) } });
+      expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
+      await vi.waitFor(async () => expect((await send(sock, { path: '/v1/models' })).status).toBe(500));
+      expect(arrived).toBe(1);
+    });
   });
 
   describe('box identity', () => {

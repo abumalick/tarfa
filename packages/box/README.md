@@ -166,6 +166,20 @@ fails on a freshly created Sysbox box), capped at 256 MiB (a box past it is kept
 extracted on the host. The box wrote it: it is evidence of what the box chose to leave, not a
 tamper-proof record, and a hostile box can make it say anything. Nothing prunes the directory.
 
+## Model traffic log
+
+The model proxy keeps every request it sends upstream and what came back, on the host, where no
+box can reach or edit it: `~/.local/share/tarfa-box/traffic/<box>/<UTC day>.jsonl.gz` (0600, in
+0700 dirs), with anonymous requests (the legacy placeholder) under `_anonymous`. Each record is
+one gzip member holding one JSON line: `time`, `box`, `method`, `path`, `status`, `request`
+(the body as sent upstream, after the policy), `response` (up to 32 MiB of the body, with
+`responseTruncated`) and `complete` (false when either side stopped first). Read it with
+`zcat <file> | jq`. Requests the proxy refused, which never left the host, are not kept. A failed
+write closes the proxy to new requests until it restarts, as a failed usage write does. Unlike
+the saved sessions, which the box wrote, this is the record of what it really sent; set the two
+side by side to find what a box hid. It holds whatever the boxes sent the model (code, files,
+anything they read), keeps no credential, and nothing prunes it.
+
 ## Live tests
 
 The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm up`, then

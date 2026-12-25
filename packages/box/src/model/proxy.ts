@@ -4,6 +4,7 @@ import { carriesBody, withoutHopByHop } from '../http/headers';
 import { listenOnUnixSocket } from '../infrastructure/unix-socket';
 import { LEGACY_PLACEHOLDER } from '../box/identity';
 import { inspectBody } from './body-policy';
+import type { TrafficLog } from './traffic';
 import { TokenCounter, type UsageStore } from './usage';
 
 export interface ModelProxyOptions {
@@ -18,6 +19,10 @@ export interface ModelProxyOptions {
   maxConcurrent?: number;
   /** The box a token presented as the bearer or the x-api-key belongs to, or undefined (refused, 401). */
   identify: (token: string) => Promise<string | undefined>;
+  /** Every request sent upstream and its response, kept on the host where no box can reach them. */
+  traffic: TrafficLog;
+  /** How much of one response the traffic log keeps (32 MiB unless given); the box still gets all of it. */
+  maxLoggedResponseBytes?: number;
   /** One line per answered upstream request. Carries no credential and no body. */
   log?: (event: ModelProxyLogEvent) => void;
 }
@@ -182,6 +187,9 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
   const maxConcurrent = opts.maxConcurrent ?? MAX_CONCURRENT;
   // Unrecorded usage would leave the cap unenforced, so a failed write closes the proxy to new requests.
   let accountingBroken = false;
+  // An unkept request would leave no trace the box could not have edited: a failed write closes the proxy too.
+  let trafficBroken = false;
+  const maxLogged = opts.maxLoggedResponseBytes ?? 32 * 1024 * 1024;
   let inFlight = 0;
   let reserved = 0;
 
@@ -208,7 +216,8 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     if (!target) return reply(res, 403);
     const who = await caller(req);
     if (who === 'refused') return reply(res, 401);
-    if (accountingBroken) return reply(res, 500);
+    if (accountingBroken || trafficBroken) return reply(res, 500);
+    const arrivedAt = opts.now().toISOString();
     // Every POST buffers and parses a body of up to 10 MB, so every POST takes a slot; only
     // /v1/messages also reserves tokens.
     const slotted = req.method === 'POST';
@@ -292,9 +301,40 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
       let requestClosed = false;
       let responseClosed = false;
 
+      const kept: Buffer[] = [];
+      let keptBytes = 0;
+      let truncated = false;
+      const keep = (chunk: Buffer) => {
+        const room = maxLogged - keptBytes;
+        if (chunk.length > room) truncated = true;
+        if (room <= 0) return;
+        const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
+        kept.push(part);
+        keptBytes += part.length;
+      };
+
       const settle = () => {
         if (!requestClosed || (response && !responseClosed)) return;
         if (!release()) return;
+        if (requestSent || response) {
+          opts.traffic
+            .append({
+              time: arrivedAt,
+              ...who,
+              method: req.method ?? '',
+              path: target,
+              status: response?.statusCode ?? 0,
+              ...(body === undefined ? {} : { request: body.toString('utf8') }),
+              response: Buffer.concat(kept).toString('utf8'),
+              responseTruncated: truncated,
+              complete: response?.complete === true,
+            })
+            .catch(() => {
+              if (trafficBroken) return;
+              trafficBroken = true;
+              process.stderr.write('tarfa-box model proxy: traffic log write failed; refusing requests until restart\n');
+            });
+        }
         const seen = counter?.result() ?? { total: 0, input: 0, final: false };
         const status = response?.statusCode ?? 0;
         const answered = response?.complete === true && (status < 200 || status >= 300);
@@ -325,7 +365,10 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
           });
           const tokens = new TokenCounter(String(upstreamRes.headers['content-type'] ?? ''));
           counter = tokens;
-          upstreamRes.on('data', (chunk: Buffer) => tokens.push(chunk));
+          upstreamRes.on('data', (chunk: Buffer) => {
+            tokens.push(chunk);
+            keep(chunk);
+          });
           upstreamRes.once('close', () => {
             responseClosed = true;
             settle();

@@ -16,6 +16,7 @@ import { fetchOut, forgetBase, parseExtra, pushIn, requireAbsolute, type Extra }
 import { NodeShell } from './infrastructure/node-shell';
 import { startModelProxy } from './model/proxy';
 import { readKeyFile } from './model/key-file';
+import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
@@ -52,6 +53,7 @@ async function runProxies(): Promise<void> {
     usage: new FileUsageStore(),
     now: () => new Date(),
     identify,
+    traffic: new FileTrafficLog(paths.trafficDir),
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), model: e })}\n`),
   });
   process.stdout.write(`tarfa-box proxies: egress ${egress.socketPath}, model ${model.socketPath}\n`);
