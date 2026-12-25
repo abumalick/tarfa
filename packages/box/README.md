@@ -171,18 +171,27 @@ or not: it presents a certificate for that name signed by the broker CA, reads e
 the box's `Authorization`, adds the role's (`Bearer` for the API, Basic `x-access-token` for git's
 smart HTTP) and sends it on over TLS verified against the real host. The token file is read on
 every request, so removing it stops the next one. Redirects go back to the box, never followed on
-the host, and a request inside the tunnel for another host gets 421. Any other box, an anonymous
+the host. A request inside the tunnel for another host, or with an absolute or `*` target, gets 421;
+only GET, HEAD, POST, PUT, PATCH and DELETE go on, a GET or HEAD with a body is refused, and a
+chunked body is sent on chunked, so the box cannot write a second request onto the connection. Any other box, an anonymous
 request and every other host are tunnelled untouched, so they need the list as before.
 
-- **The broker CA** is made once in `~/.local/share/tarfa-box/box-ca/` (key 0600). Every box
-  trusts it: `createBox` installs `ca.crt` into the system trust (curl, git, gh) and the box gets
-  `NODE_EXTRA_CA_CERTS`. Only the proxy holds its key, and it signs only the brokered names.
+- **The broker CA** is made once in `~/.local/share/tarfa-box/box-ca/` (key 0600), with a name
+  constraint: it can vouch for `github.com` and the names under it only, so even its stolen key
+  impersonates nothing else to a box. `createBox` installs `ca.crt` into the box's system trust
+  (curl, git, gh) and the box gets `NODE_EXTRA_CA_CERTS`. A box made before the broker has no CA: once
+  its role holds a token, its GitHub calls fail TLS. Recreate it. Without `openssl` on the host the
+  proxies still start, with no broker.
 - **In the box:** `gh` is in the image and `GH_TOKEN=tarfa-box-broker`, a placeholder (gh refuses to
   run without one) the broker replaces. git needs nothing: its first request comes without
   credentials and the broker adds them. Downloads GitHub redirects to (`codeload.github.com`,
   `objects.githubusercontent.com`) are plain tunnels: list them in the role if the box needs them.
 - **The token's permissions are the boundary.** The broker does not yet refuse routes (approving a
   review, merging, deployments); a role must hold a token that cannot do what the role must not.
+  Anything it can write somewhere public is also a way out for the box's data.
+- **What GitHub hands back reaches the box.** Short-lived credentials made from the token (signed
+  download and Actions log URLs, Git LFS batch headers) are in the responses the box reads.
+  `uploads.github.com` (`gh release upload`) is not brokered.
 
 What roles do not do yet:
 - **No secret in a box.** A role's credentials stay on the host, in the role dir; no password

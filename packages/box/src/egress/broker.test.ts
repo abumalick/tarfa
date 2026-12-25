@@ -83,6 +83,8 @@ describe('egress broker', () => {
   let githubPort: number;
   let seen: Seen[];
   let handle: (seen: Seen, res: import('node:http').ServerResponse) => void;
+  // The certificate the fake GitHub presents for each name it is asked for.
+  let serves: Record<string, string>;
   let tokens: Record<string, string | undefined>;
   let events: EgressEvent[];
   let proxy: { socketPath: string; close(): Promise<void> } | undefined;
@@ -114,8 +116,9 @@ describe('egress broker', () => {
       res.setHeader('content-type', 'application/json');
       res.end('{"login":"bot"}');
     };
-    const contexts = new Map(['api.github.com', 'github.com'].map((host) => [host, createSecureContext(ca.leaf(host))]));
-    github = createHttpsServer({ ...ca.leaf('api.github.com'), SNICallback: (name, done) => done(null, contexts.get(name)) }, (req, res) => {
+    serves = { 'api.github.com': 'api.github.com', 'github.com': 'github.com' };
+    // No usable default: a connection that names no host, or the wrong one, does not verify.
+    github = createHttpsServer({ ...ca.leaf('nobody.github.com'), SNICallback: (name, done) => done(null, createSecureContext(ca.leaf(serves[name] ?? 'nobody.github.com'))) }, (req, res) => {
       let body = '';
       req.on('data', (c: Buffer) => (body += c.toString()));
       req.on('end', () => {
@@ -209,6 +212,60 @@ describe('egress broker', () => {
     const sock = await start();
     const { connect: head } = await viaProxy(sock, { host: 'gitlab.com', token: BOX });
     expect(head).toMatch(/^HTTP\/1\.1 403 /);
+  });
+
+  it('refuses a GET or HEAD with a body, which would go upstream unframed', async () => {
+    const sock = await start();
+    for (const method of ['GET', 'HEAD']) {
+      const { responses } = await viaProxy(sock, { token: BOX, method, headers: { 'transfer-encoding': 'chunked' }, body: 'GET /smuggled HTTP/1.1\r\nHost: api.github.com\r\n\r\n' });
+      expect(responses[0]!.status, method).toBe(400);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it('sends a chunked body on framed, as one request whatever it holds', async () => {
+    const sock = await start();
+    const body = 'x\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: api.github.com\r\n\r\n';
+    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'transfer-encoding': 'chunked' }, body });
+    expect(responses[0]!.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: 'POST', url: '/graphql', body });
+  });
+
+  it('refuses an absolute or asterisk request target, which another host could be named in', async () => {
+    const sock = await start();
+    for (const path of ['https://evil.example.com/x', '*']) {
+      const { responses } = await viaProxy(sock, { token: BOX, method: path === '*' ? 'OPTIONS' : 'GET', path });
+      expect(responses[0]!.status, path).toBe(421);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it('sends no method gh and git do not use', async () => {
+    const sock = await start();
+    for (const method of ['TRACE', 'OPTIONS']) {
+      const { responses } = await viaProxy(sock, { token: BOX, method, path: '/' });
+      expect(responses[0]!.status, method).toBe(405);
+    }
+    // A CONNECT inside the tunnel never reaches the handler: the connection is closed.
+    await expect(viaProxy(sock, { token: BOX, method: 'CONNECT', path: '/' })).rejects.toThrow();
+    expect(seen).toEqual([]);
+  });
+
+  it('tunnels a listed host outside the brokered set untouched, even for a box with credentials', async () => {
+    tokens = { 'gitlab.com': 'role-secret' };
+    const sock = await start({ list: () => ['gitlab.com'] });
+    const { connect: head } = await viaProxy(sock, { host: 'gitlab.com', token: BOX }).catch(() => ({ connect: 'tls failed after 200' }));
+    expect(head).toMatch(/200|tls failed after 200/);
+    expect(events).toEqual([{ host: 'gitlab.com', port: 443, allowed: true, box: 'feat-1' }]);
+  });
+
+  it('answers 502 when upstream presents a certificate for another name, even from a trusted CA', async () => {
+    serves['github.com'] = 'api.github.com';
+    const sock = await start();
+    const { responses } = await viaProxy(sock, { host: 'github.com', token: BOX, path: '/acme-org/acme-app.git/info/refs' });
+    expect(responses[0]!.status).toBe(502);
+    expect(seen).toEqual([]);
   });
 
   it('answers 502, and sends nothing on, when the upstream certificate does not verify', async () => {

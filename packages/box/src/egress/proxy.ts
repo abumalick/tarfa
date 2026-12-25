@@ -20,6 +20,9 @@ export interface EgressEvent {
 /** The hosts whose tunnels the proxy can answer itself, to add a credential the box never holds. */
 export const BROKERED_HOSTS: ReadonlySet<string> = new Set(['github.com', 'api.github.com']);
 
+/** What gh and git send; TRACE and the like never leave with the credential. */
+const BROKERED_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
 export interface EgressBroker {
   /** The Authorization header for a request of `box` to `host`, or undefined: tunnelled untouched. */
   authorization(box: string, host: string): string | undefined;
@@ -121,6 +124,15 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
   // A brokered tunnel's requests, decrypted with the host's leaf: each is sent on, over TLS
   // verified against the real host, with the role's credential in place of whatever the box sent.
   const answer = createServer((req, res) => {
+    try {
+      answerOne(req, res);
+    } catch {
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500, { connection: 'close' }).end();
+    }
+  });
+
+  function answerOne(req: IncomingMessage, res: ServerResponse): void {
     const ctx = brokered.get(req.socket);
     const authorization = ctx && broker?.authorization(ctx.box, ctx.host);
     if (!ctx || !authorization) {
@@ -128,12 +140,21 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       return;
     }
     const declared = String(req.headers.host ?? '').toLowerCase().replace(/:443$/, '');
-    if (declared !== ctx.host) {
+    // An absolute target (`GET https://other.example/x`) or `*` would leave GitHub's front end
+    // to route a request that carries the role's credential.
+    if (declared !== ctx.host || !req.url?.startsWith('/')) {
       res.writeHead(421, { connection: 'close' }).end();
+      return;
+    }
+    if (!BROKERED_METHODS.has(req.method ?? '') || ((req.method === 'GET' || req.method === 'HEAD') && carriesBody(req))) {
+      res.writeHead(req.method === 'GET' || req.method === 'HEAD' ? 400 : 405, { connection: 'close' }).end();
       return;
     }
     const headers = withoutHopByHop(req.headers);
     delete headers.authorization;
+    // Transfer-Encoding is hop by hop and dropped above. A chunked body sent on unframed would let
+    // the box write raw bytes, a second request, on a connection the credential opened.
+    if (req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
     // Over a TLS socket made here. createConnection is used only with no agent: `agent: false`
     // makes a default agent, which would send the request, credential and all, in clear text to
     // its own host. host and port name the vetted address, so no fallback reaches localhost.
@@ -166,7 +187,7 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       if (!res.writableFinished) upstream.destroy();
     });
     req.pipe(upstream);
-  });
+  }
 
   // The name is checked against the list before any lookup, and every address it resolves to
   // must be public: an allowed name pointing at an internal address must not reach host services.
@@ -257,9 +278,9 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     }
     if (client.destroyed) return;
     if (viaBroker) {
+      const { key, cert } = broker.leaf(target.host);
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length > 0) client.unshift(head);
-      const { key, cert } = broker.leaf(target.host);
       const tls = new TLSSocket(client, { isServer: true, secureContext: createSecureContext({ key, cert }), ALPNProtocols: ['http/1.1'] });
       tunnels.add(tls);
       tls.on('error', () => tls.destroy());

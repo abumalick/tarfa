@@ -19,7 +19,7 @@ import { readKeyFile } from './model/key-file';
 import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
-import { ensureBoxCa } from './egress/box-ca';
+import { ensureBoxCa, type BoxCa } from './egress/box-ca';
 import { GITHUB_TOKEN_FILE, githubAuthorization, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, ROLES_DIR } from './role/role';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
@@ -42,14 +42,20 @@ async function runProxies(): Promise<void> {
   const identify = (token: string) => boxOfToken(paths.tokensDir, token);
   const warn = (w: string) => process.stderr.write(`tarfa-box egress: ${w}\n`);
   const secret = roleSecretOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn });
-  const ca = ensureBoxCa(paths.boxCaDir);
-  const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn: (w) => process.stderr.write(`tarfa-box egress: ${w}\n`) });
+  // Without openssl the proxies still run, with no broker: boxes keep their egress and the model.
+  let ca: BoxCa | undefined;
+  try {
+    ca = ensureBoxCa(paths.boxCaDir);
+  } catch (error) {
+    warn(`no broker CA (${error instanceof Error ? error.message : String(error)}); GitHub is not brokered`);
+  }
+  const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn });
   const egress = await startEgressProxy({
     socketPath: paths.egressSocket,
     list: (box) => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras(), ...roleAllow(box)],
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...e })}\n`),
     identify,
-    broker: {
+    broker: ca && {
       authorization: (box, host) => {
         const token = secret(box, GITHUB_TOKEN_FILE);
         return token === undefined ? undefined : githubAuthorization(host, token);

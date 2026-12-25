@@ -1,7 +1,9 @@
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { connect, createServer } from 'node:tls';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensureBoxCa } from './box-ca';
 
@@ -35,6 +37,29 @@ describe('ensureBoxCa', () => {
     expect(cert.ca).toBe(false);
     expect(cert.verify(new X509Certificate(ca.cert).publicKey)).toBe(true);
     expect(ca.leaf('api.github.com')).toBe(leaf);
+  });
+
+  it('cannot vouch for a name outside github.com, whatever it signs', async () => {
+    const ca = ensureBoxCa(join(root, 'box-ca'));
+    const verifies = (host: string) =>
+      new Promise<boolean>((resolve) => {
+        const server = createServer(ca.leaf(host), (s) => s.end());
+        server.listen(0, '127.0.0.1', () => {
+          const port = (server.address() as AddressInfo).port;
+          const client = connect({ host: '127.0.0.1', port, servername: host, ca: ca.cert }, () => {
+            client.destroy();
+            server.close();
+            resolve(true);
+          });
+          client.on('error', () => {
+            server.close();
+            resolve(false);
+          });
+        });
+      });
+    expect(await verifies('api.github.com')).toBe(true);
+    expect(await verifies('example.com')).toBe(false);
+    expect(await verifies('github.com.example.com')).toBe(false);
   });
 
   it('refuses a name that is not a host', () => {

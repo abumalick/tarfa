@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The CA boxes trust for the hosts the egress proxy brokers, and nothing else signs with it. */
+/** The CA boxes trust for the hosts the egress proxy brokers; its certificate permits no other names. */
 export interface BoxCa {
   cert: string;
   /** A key and certificate for `host`, signed by the CA, made on first use and kept in memory. */
@@ -11,6 +11,9 @@ export interface BoxCa {
 }
 
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+// What the CA can sign at all, checked by every client: github.com and the names under it. A stolen
+// key impersonates nothing else to a box.
+const CA_PERMITTED = 'github.com';
 
 function openssl(args: string[], input?: string): string {
   return execFileSync('openssl', args, { input, stdio: ['pipe', 'pipe', 'pipe'] }).toString('utf8');
@@ -28,7 +31,7 @@ export function ensureBoxCa(dir: string): BoxCa {
       const key = openssl(['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256']);
       writeFileSync(join(part, 'ca.key'), key, { mode: 0o600 });
       const cert = openssl(
-        ['req', '-x509', '-new', '-key', join(part, 'ca.key'), '-days', '3650', '-subj', '/CN=tarfa-box broker CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'],
+        ['req', '-x509', '-new', '-key', join(part, 'ca.key'), '-days', '3650', '-subj', '/CN=tarfa-box broker CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-addext', `nameConstraints=critical,permitted;DNS:${CA_PERMITTED}`],
       );
       writeFileSync(join(part, 'ca.crt'), cert, { mode: 0o644 });
       try {

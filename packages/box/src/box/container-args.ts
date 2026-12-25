@@ -29,12 +29,13 @@ export function boxNetwork(name: string): string {
 
 const BOX_TOKEN_RE = /^[a-z][a-z0-9-]{0,30}\.[0-9a-f]{64}$/;
 
+/** Where a box keeps the broker CA, installed by createBox into its system trust as well. */
+export const BOX_CA_PATH = '/usr/local/share/ca-certificates/tarfa-box-broker.crt';
+
 /**
  * The box's environment, as a docker env file: `containerArgs` reads it from stdin, so the token
  * never reaches a command line. The token is the box's identity at both proxies (identity.ts).
  */
-/** Where a box keeps the broker CA, installed by createBox into its system trust as well. */
-export const BOX_CA_PATH = '/usr/local/share/ca-certificates/tarfa-box-broker.crt';
 
 export function containerEnv(token: string): string {
   if (!BOX_TOKEN_RE.test(token)) throw new Error('malformed box token');
