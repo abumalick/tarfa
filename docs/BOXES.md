@@ -61,7 +61,9 @@ Details and wordings in `docs/WORKSPACES.md`; the rules:
   branch), and when that check or the fetch fails. Just before the removal the box's Claude
   Code transcripts are saved to the box state dir (README, "Saved sessions"); a failed save (a stopped
   box, transcripts past the 256 MiB cap) keeps the box too, with the error and the way out:
-  `pnpm box rm <id> --discard-sessions`. Text from the box (its errors) is stripped of
+  `pnpm box rm <id> --discard-sessions`. A box whose removal itself fails has already lost its token
+  (README, "Box identity and network"): the model proxy refuses it, so it does no more work; remove
+  it. Text from the box (its errors) is stripped of
   control characters before it reaches the log, `tarfa close` or the phone.
   `tarfa close` waits for the collect and prints its result; the phone's close does not.
 - **Park** is refused (`park-boxed`): the box would run on unseen.

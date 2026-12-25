@@ -78,16 +78,24 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
   const made = await guestExec(shell, target, sudo(['docker', 'network', 'create', network]));
   // Left by a create that died before its box ran: no box of this name uses it.
   if (made.code !== 0 && !/already exists/.test(made.stderr)) throw new Error(`docker network create failed (exit ${made.code}): ${made.stderr.trim()}`);
-  // Replaces the token of an earlier box of this name that an older release removed without forgetting it.
   const token = newBoxToken(opts.name);
-  await saveBoxToken(target.paths.tokensDir, opts.name, token);
   // A create racing this one can take the name between the check and the run: docker refuses it.
   const run = await guestExec(shell, target, sudo(args), Buffer.from(containerEnv(token)));
   if (run.code !== 0 && /Conflict\. The container name .* is already in use/.test(run.stderr)) throw new BoxExistsError(opts.name);
+  const dropNetwork = () => guestExec(shell, target, sudo(['docker', 'network', 'rm', network])).catch(() => undefined);
   if (run.code !== 0) {
-    await forgetBoxToken(target.paths.tokensDir, opts.name).catch(() => undefined);
-    await guestExec(shell, target, sudo(['docker', 'network', 'rm', network])).catch(() => undefined);
+    await dropNetwork();
     throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
+  }
+  // Saved only by the create whose box runs, so a create that lost the name never touches the
+  // winner's token. It replaces the token of an earlier box of this name that an older release
+  // removed without forgetting it. The box makes no request before its launch data is pushed.
+  try {
+    await saveBoxToken(target.paths.tokensDir, opts.name, token);
+  } catch (error) {
+    await guestExec(shell, target, sudo(['docker', 'rm', '-f', '-v', `box-${opts.name}`])).catch(() => undefined);
+    await dropNetwork();
+    throw error;
   }
 }
 
@@ -103,13 +111,14 @@ export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ na
 
 export async function removeBox(shell: Shell, target: GuestTarget, name: string): Promise<void> {
   const box = parseBoxName(name);
-  // First, so the box loses both proxies before anything else of it goes.
+  // First, so the box's token names it nowhere before anything else of it goes. A box whose removal
+  // then fails is left without its identity: it can only be removed.
   await forgetBoxToken(target.paths.tokensDir, box);
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
   const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));
   // A box made before boxes had a network of their own has none.
-  if (gone.code !== 0 && !/not found/.test(gone.stderr)) throw new Error(`docker network rm failed (exit ${gone.code}): ${gone.stderr.trim()}`);
+  if (gone.code !== 0 && !/not found|No such network/.test(gone.stderr)) throw new Error(`docker network rm failed (exit ${gone.code}): ${gone.stderr.trim()}`);
 }
 
 export function boxExecFor(shell: Shell, target: GuestTarget, name: string): BoxExec {

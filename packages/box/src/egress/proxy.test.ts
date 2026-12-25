@@ -127,7 +127,7 @@ describe('egress proxy', () => {
     it('refuses wrong, unreadable or non-Basic credentials with 407 before any lookup', async () => {
       const sock = await start();
       const wrong = Buffer.from(`box:feat-1.${'cd'.repeat(32)}`).toString('base64');
-      for (const auth of [`Basic ${wrong}`, 'Basic eDp5', 'Basic !!', 'Basic ' + Buffer.from('nocolon').toString('base64'), 'Bearer x']) {
+      for (const auth of [`Basic ${wrong}`, 'Basic eDp5', 'Basic !!', 'Basic ' + Buffer.from('nocolon').toString('base64'), 'Basic ' + Buffer.from('box:').toString('base64'), 'Bearer x']) {
         const { socket, head } = openRaw(sock, `CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\nProxy-Authorization: ${auth}\r\n\r\n`);
         const response = await head;
         socket.destroy();

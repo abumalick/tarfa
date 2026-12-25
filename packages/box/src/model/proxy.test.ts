@@ -215,9 +215,14 @@ describe('model proxy', () => {
       expect(arrived).toBe(0);
     });
 
-    it('refuses before taking a slot or counting against the cap', async () => {
-      const sock = await start({ maxConcurrent: 1, dailyTokenCap: 1 });
+    it('refuses before the cap, a slot or any credential is looked at', async () => {
+      let touched = 0;
+      const count = <T>(value: T) => async () => (touched++, value);
+      const sock = await start({ dailyTokenCap: 0, maxConcurrent: 0, readKey: count(KEY), readSubscriptionToken: count(TOKEN) });
+      const total = usage.total.bind(usage);
+      usage.total = async (day) => (touched++, total(day));
       expect((await send(sock, { method: 'POST', path: '/v1/messages', headers: { 'x-api-key': 'wrong' }, body: '{}' })).status).toBe(401);
+      expect(touched).toBe(0);
     });
 
     it('takes the legacy placeholder as an anonymous box, as either credential', async () => {

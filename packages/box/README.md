@@ -20,8 +20,10 @@ never the other. Nothing in the request body is changed.
 
 Each box has a token of its own, `<name>.<64 hex>`, made when the box is created and handed to
 `docker run` on stdin as an env file, never on a command line. The host keeps only its SHA-256, in
-`~/.local/share/tarfa-box/tokens/<name>` (0600), written before the box runs and deleted first
-when it is removed, so a removed box loses both proxies at once. The box presents it twice:
+`~/.local/share/tarfa-box/tokens/<name>` (0600), written once the box runs (by the create that won
+the name, never one that lost it) and deleted first when the box is removed, so a removed box's
+token names it at neither proxy. A box whose removal then fails has lost its identity for good: it
+can only be removed. The box presents it twice:
 
 - to the **model proxy** as its credential, the bearer (`CLAUDE_CODE_OAUTH_TOKEN`) or the
   `x-api-key`. A missing, unknown or wrong token is refused (401) before anything is read or
@@ -29,14 +31,16 @@ when it is removed, so a removed box loses both proxies at once. The box present
   box made by an older release still sends, passes as an anonymous box, logged without a name. It
   goes once a release that makes tokens runs on every machine.
 - to the **egress proxy** as the password of its proxy credentials (`HTTP(S)_PROXY` is
-  `http://box:<token>@10.0.2.100:3128`). Wrong or unreadable credentials get 407. A request with
+  `http://box:<token>@10.0.2.100:3128`). Wrong, empty or unreadable credentials get 407, unlogged. A request with
   none is anonymous and gets the same base list: the VM's own Docker and `pnpm box image build`
   send none, and a tool in a box that drops them does too. What a box can reach is never more
   than an anonymous request can, so dropping the credentials gains a box nothing but going unnamed.
 
 Both proxies log the box by name. Each box also sits on a Docker network of its own,
 `box-<name>`, made before the container and removed after it, so no box reaches another's ports
-or sees its traffic. They come from Docker's default address pools: about 30 networks in all.
+or sees its traffic. They come from Docker's default address pools: about 30 networks in all. A box
+made by this code and removed by an older release leaves its network and token file behind; a new
+box of the same name reuses the one and replaces the other.
 
 ## The host side
 

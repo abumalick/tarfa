@@ -38,6 +38,9 @@ function guestArgv(guestCmd: string): string[] {
   return out.toString().split('\0').slice(0, -1);
 }
 
+/** The token a create handed its box, read from the env file on docker run's stdin. */
+const tokenOf = (shell: FakeShell) => /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(shell.calls.find((c) => c.input)!.input!.toString())![1]!;
+
 describe('createBox', () => {
   it('refuses a name that already exists', async () => {
     const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { stdout: Buffer.from('box-other\nbox-feat-1\n') } : undefined));
@@ -88,18 +91,39 @@ describe('createBox', () => {
   it('gives the box a token of its own on stdin, kept on the host as a hash', async () => {
     const shell = new FakeShell();
     await createBox(shell, target, { name: 'feat-1' });
-    const run = shell.calls.at(-1)!;
-    expect(run.args.at(-1)).not.toMatch(/feat-1\.[0-9a-f]{64}/);
+    const run = shell.calls.find((c) => c.input)!;
     const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(run.input!.toString())![1]!;
+    expect(shell.calls.every((c) => !c.args.join(' ').includes(token.split('.')[1]!))).toBe(true);
     expect(await boxOfToken(target.paths.tokensDir, token)).toBe('feat-1');
     expect(run.input!.toString()).toContain(`HTTPS_PROXY=http://box:${token}@10.0.2.100:3128`);
   });
 
-  it('forgets the token of a box that did not start', async () => {
+  it('saves no token for a box that did not start', async () => {
     const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
     await expect(createBox(shell, target, { name: 'feat-2' })).rejects.toThrow('no such image');
-    const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(shell.calls.find((c) => c.input)!.input!.toString())![1]!;
-    expect(await boxOfToken(target.paths.tokensDir, token)).toBeUndefined();
+    expect(await boxOfToken(target.paths.tokensDir, tokenOf(shell))).toBeUndefined();
+  });
+
+  // Two creates of one name both pass the ps check: only the one whose box runs may touch the token.
+  it("never touches the token of the box that won a name, whatever the loser's run answers", async () => {
+    const winner = new FakeShell();
+    await createBox(winner, target, { name: 'race-1' });
+    const conflict = 'docker: Error response from daemon: Conflict. The container name "/box-race-1" is already in use by container "0123abcd".';
+    for (const reply of [{ code: 125, stderr: conflict }, { code: 125, stderr: 'no such image' }]) {
+      const loser = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? reply : undefined));
+      await expect(createBox(loser, target, { name: 'race-1' })).rejects.toThrow();
+    }
+    expect(await boxOfToken(target.paths.tokensDir, tokenOf(winner))).toBe('race-1');
+  });
+
+  it('removes the box and its network when its token cannot be saved', async () => {
+    const blocked = { paths: { ...target.paths, tokensDir: '/proc/tarfa-box-no-such-dir/tokens' }, sshPort: 47122 };
+    const shell = new FakeShell();
+    await expect(createBox(shell, blocked, { name: 'feat-4' })).rejects.toThrow();
+    expect(shell.guestCmds().map(guestArgv).slice(-2)).toEqual([
+      ['docker', 'rm', '-f', '-v', 'box-feat-4'],
+      ['docker', 'network', 'rm', 'box-feat-4'],
+    ]);
   });
 
   it('reuses the network a crashed create left behind', async () => {
@@ -185,7 +209,7 @@ describe('removeBox', () => {
   it('forgets the box token before removing anything', async () => {
     const created = new FakeShell();
     await createBox(created, target, { name: 'feat-3' });
-    const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(created.calls.at(-1)!.input!.toString())![1]!;
+    const token = tokenOf(created);
     let known: string | undefined = 'unchecked';
     const shell = new FakeShell(() => undefined);
     const original = shell.run.bind(shell);
@@ -198,8 +222,10 @@ describe('removeBox', () => {
   });
 
   it('takes a missing network as removed: a box made before boxes had one', async () => {
-    const shell = new FakeShell((cmd) => (cmd.includes("'network' 'rm'") ? { code: 1, stderr: 'Error response from daemon: network box-feat-1 not found' } : undefined));
-    await removeBox(shell, target, 'feat-1');
+    for (const stderr of ['Error response from daemon: network box-feat-1 not found', 'Error: No such network: box-feat-1']) {
+      const shell = new FakeShell((cmd) => (cmd.includes("'network' 'rm'") ? { code: 1, stderr } : undefined));
+      await removeBox(shell, target, 'feat-1');
+    }
   });
 
   it('reports a network that will not go', async () => {

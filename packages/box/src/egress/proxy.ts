@@ -87,7 +87,8 @@ function proxyPassword(req: IncomingMessage): string | undefined {
   if (!match) return undefined;
   const decoded = Buffer.from(match[1]!, 'base64').toString('utf8');
   const colon = decoded.indexOf(':');
-  return colon < 0 ? undefined : decoded.slice(colon + 1);
+  // Credentials sent with no password are wrong ones, not none.
+  return colon < 0 || colon === decoded.length - 1 ? undefined : decoded.slice(colon + 1);
 }
 
 type Caller = { box?: string } | 'refused';
