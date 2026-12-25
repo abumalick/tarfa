@@ -4,6 +4,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BOX_NAME_RE, parseBoxName } from '../box/name';
 import { NUMERIC_LAST_LABEL } from '../egress/allowlist';
+import { GrantRefused, parseGrants, saveGrant, type RoleGrant } from '../grant/grant';
 import { CONFIG_DIR } from '../paths';
 import { isRecord, parseJson } from '../shared';
 
@@ -11,6 +12,8 @@ import { isRecord, parseJson } from '../shared';
 export interface Role {
   name: string;
   allow: string[];
+  /** Per-task grants a box of this role may be given (`grant/grant.ts`). */
+  grants: Record<string, RoleGrant>;
 }
 
 export const ROLES_DIR = join(CONFIG_DIR, 'roles');
@@ -36,7 +39,7 @@ export function loadRole(name: string, root = ROLES_DIR): Role {
   }
   const json = parseJson(text);
   if (!isRecord(json)) throw new Error(`${path}: not a JSON object`);
-  const { allow = [] } = json;
+  const { allow = [], grants } = json;
   if (!Array.isArray(allow)) throw new Error(`${path}: allow must be a list of hosts`);
   return {
     name,
@@ -45,6 +48,7 @@ export function loadRole(name: string, root = ROLES_DIR): Role {
       if (!HOST.test(host) || NUMERIC_LAST_LABEL.test(host)) throw new Error(`${path}: not a host: ${JSON.stringify(entry)}`);
       return host;
     }),
+    grants: parseGrants(grants, join(root, parseRoleName(name)), path),
   };
 }
 
@@ -93,6 +97,33 @@ export function roleAllowOf(opts: { rolesDir: string; recordsDir: string; warn: 
       return [];
     }
   };
+}
+
+interface RoleDirs {
+  rolesDir: string;
+  recordsDir: string;
+}
+
+/** The grants the role of `box` offers: none for a box made with no role. A broken role refuses. */
+export function grantsOfBox(dirs: RoleDirs, box: string): Record<string, RoleGrant> {
+  const role = boxRole(dirs.recordsDir, box);
+  if (role === undefined) return {};
+  try {
+    return loadRole(role, dirs.rolesDir).grants;
+  } catch (error) {
+    throw new GrantRefused(`role ${role} unreadable: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** Gives `box` its role's grant `name` for `minutes` (the grant's maxMinutes when left out). */
+export async function giveGrant(dirs: RoleDirs & { grantsDir: string }, box: string, name: string, minutes: number | undefined, now: Date): Promise<{ grant: RoleGrant; expires: Date }> {
+  const grant = grantsOfBox(dirs, box)[name];
+  if (!grant) throw new Error(`the role of box ${box} offers no grant ${JSON.stringify(name)}`);
+  const length = minutes ?? grant.maxMinutes;
+  if (!Number.isInteger(length) || length < 1 || length > grant.maxMinutes) throw new Error(`grant ${name} lasts 1 to ${grant.maxMinutes} minutes`);
+  const expires = new Date(now.getTime() + length * 60_000);
+  await saveGrant(dirs.grantsDir, box, name, expires);
+  return { grant, expires };
 }
 
 /** Refuses work whose recipe names a role other than the one the box was made for. */

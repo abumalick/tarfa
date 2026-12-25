@@ -20,12 +20,13 @@ import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
 import { ensureBoxCa, type BoxCa } from './egress/box-ca';
-import { GITHUB_TOKEN_FILE, githubAuthorization, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, ROLES_DIR } from './role/role';
+import { GITHUB_TOKEN_FILE, giveGrant, githubAuthorization, grantsOfBox, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, ROLES_DIR } from './role/role';
+import { grantRunner, liveGrants, revokeGrant } from './grant/grant';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build [--recipe <recipe>]\n       pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]\n       pnpm box ls | attach <name>\n       pnpm box rm <name> [--discard-sessions]   (saves its Claude sessions first; refuses when that fails)\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build [--recipe <recipe>]\n       pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]\n       pnpm box ls | attach <name>\n       pnpm box rm <name> [--discard-sessions]   (saves its Claude sessions first; refuses when that fails)\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box grant <name> <grant> [--minutes N]   (gives the box one of its role\'s grants)\n       pnpm box revoke <name> <grant> | grants <name>\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(CONFIG_DIR, 'anthropic-key');
 const SUBSCRIPTION_TOKEN_PATH = join(CONFIG_DIR, 'claude-oauth-token');
 const UPSTREAM = new URL('https://api.anthropic.com');
@@ -62,6 +63,12 @@ async function runProxies(): Promise<void> {
       },
       leaf: (host) => ca.leaf(host),
     },
+    grant: grantRunner({
+      grantsOf: (box) => grantsOfBox({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir }, box),
+      grantsDir: paths.grantsDir,
+      logDir: paths.grantLogDir,
+      now: () => new Date(),
+    }),
   });
   const model = await startModelProxy({
     socketPath: paths.modelSocket,
@@ -142,7 +149,7 @@ async function runImage(args: string[]): Promise<void> {
     return;
   }
   const context = fileURLToPath(new URL('../image', import.meta.url));
-  const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh', 'claude.json']);
+  const tar = await shell.run('tar', ['-C', context, '-c', 'Dockerfile', 'entrypoint.sh', 'claude.json', 'grant-ssh.cjs']);
   if (tar.code !== 0) throw new Error(`tar failed: ${tar.stderr.trim()}`);
   const started = Date.now();
   await buildImage(shell, await guestTarget(), tar.stdout);
@@ -216,6 +223,25 @@ async function runFetch(args: string[]): Promise<void> {
   console.log(`${result.ref}: ${result.commits} new commit${result.commits === 1 ? '' : 's'}\n${result.diffstat}`);
 }
 
+async function runGrant(command: 'grant' | 'revoke' | 'grants', args: string[]): Promise<void> {
+  const minutes = command === 'grant' ? option(args, '--minutes') : undefined;
+  const [name, grant, ...rest] = args;
+  if (name === undefined || rest.length > 0 || (command === 'grants') !== (grant === undefined)) throw new Error(USAGE);
+  const box = parseBoxName(name);
+  const paths = boxPaths();
+  const dirs = { rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, grantsDir: paths.grantsDir };
+  if (command === 'grants') {
+    for (const live of await liveGrants(paths.grantsDir, box, new Date())) console.log(`${live.name}\tuntil ${live.expires.toISOString()}`);
+  } else if (command === 'revoke') {
+    await revokeGrant(paths.grantsDir, box, grant!);
+    console.log(`grant ${grant} of box ${box} revoked`);
+  } else {
+    if (minutes !== undefined && !/^\d+$/.test(minutes)) throw new Error('--minutes takes a whole number');
+    const given = await giveGrant(dirs, box, grant!, minutes === undefined ? undefined : Number(minutes), new Date());
+    console.log(`box ${box} granted ${grant} (${given.grant.label}) until ${given.expires.toISOString()}`);
+  }
+}
+
 async function runRm(args: string[]): Promise<void> {
   const discard = flag(args, '--discard-sessions');
   const [name, ...rest] = args;
@@ -282,6 +308,11 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       return 0;
     case 'rm':
       await runRm(argv.slice(1));
+      return 0;
+    case 'grant':
+    case 'revoke':
+    case 'grants':
+      await runGrant(command, argv.slice(1));
       return 0;
     case 'push':
       await runPush(argv.slice(1));

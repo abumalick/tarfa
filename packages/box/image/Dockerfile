@@ -35,7 +35,9 @@ USER root
 COPY --chown=agent:agent claude.json /home/agent/.claude.json
 
 COPY entrypoint.sh /usr/local/bin/box-entrypoint
-RUN chmod 755 /usr/local/bin/box-entrypoint
+# Boxes reach no SSH port: their ssh asks the host to run the command under a grant (grant/grant.ts).
+COPY grant-ssh.cjs /usr/local/bin/ssh
+RUN chmod 755 /usr/local/bin/box-entrypoint /usr/local/bin/ssh
 
 # Overlay on overlay does not work: the nested Docker keeps its data on a volume.
 VOLUME /var/lib/docker

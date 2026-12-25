@@ -48,6 +48,9 @@ export interface BoxPaths {
   boxCaDir: string;
   /** The model proxy's record of every request and response, per box and UTC day (`model/traffic.ts`). */
   trafficDir: string;
+  /** Each box's live grants, and the record of every run of one (`grant/grant.ts`). */
+  grantsDir: string;
+  grantLogDir: string;
 }
 
 export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
@@ -66,6 +69,8 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     boxRolesDir: join(stateDir, 'box-roles'),
     boxCaDir: join(stateDir, 'box-ca'),
     trafficDir: join(stateDir, 'traffic'),
+    grantsDir: join(stateDir, 'grants'),
+    grantLogDir: join(stateDir, 'grant-log'),
   };
 }
 

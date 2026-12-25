@@ -5,6 +5,7 @@ import { ensureBoxCa } from '../egress/box-ca';
 import { BOX_CA_PATH, BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs, containerEnv } from './container-args';
 import { forgetBoxToken, newBoxToken, saveBoxToken } from './identity';
 import { forgetBoxRole, saveBoxRole } from '../role/role';
+import { forgetGrants } from '../grant/grant';
 import { BoxExistsError, parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
@@ -130,6 +131,7 @@ export async function removeBox(shell: Shell, target: GuestTarget, name: string)
   // then fails is left without its identity: it can only be removed.
   await forgetBoxToken(target.paths.tokensDir, box);
   await forgetBoxRole(target.paths.boxRolesDir, box);
+  await forgetGrants(target.paths.grantsDir, box);
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
   const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));

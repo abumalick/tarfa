@@ -94,6 +94,8 @@ host side of `--extra` must be absolute paths; relative ones are refused.
 | `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]` | Copies a commit into `/work` as a bundle, plus extra files and the recipe's seed extras, then writes the launch data, which starts Claude Code. |
 | `pnpm box fetch <name> --repo <path> [--force]` | Fetches the box's new commits into `box/<name>` and prints a diffstat (at most 200 files listed). |
 | `pnpm box fetch <name> --repo <path> --forget` | Drops the recorded base after `pnpm box rm`. |
+| `pnpm box grant <name> <grant> [--minutes N]` | Gives the box one of its role's grants (below), for N minutes or the grant's `maxMinutes`. |
+| `pnpm box revoke <name> <grant>` / `pnpm box grants <name>` | Takes a grant back at once / lists the box's live grants. |
 | `pnpm box proxies` | Runs both proxies in the foreground (what the unit runs). |
 
 Inside a box, Claude Code starts without a first-run prompt: the image carries
@@ -193,12 +195,43 @@ request and every other host are tunnelled untouched, so they need the list as b
   download and Actions log URLs, Git LFS batch headers) are in the responses the box reads.
   `uploads.github.com` (`gh release upload`) is not brokered.
 
+### Grants
+
+A grant is something a role offers a box for one task, not standing: an SSH command service (a
+read-only database gate, say) that the host runs for the box while the grant lasts. It is declared
+in `role.json` by the operator:
+
+```json
+{ "grants": { "prod-read": { "label": "Read the production database", "ssh": "reader@db.example.com",
+  "key": "reader-key", "knownHosts": "known_hosts", "verbs": ["sql", "tables"], "maxMinutes": 60 } } }
+```
+
+`key` and `knownHosts` are files in the role dir; the key never enters a box. `pnpm box grant
+<box> prod-read` gives it, recorded in `~/.local/share/tarfa-box/grants/<box>/<grant>` (0600, its
+expiry inside), gone when it expires, on `pnpm box revoke` or with the box.
+
+- **The box's `ssh` is a shim** (`image/grant-ssh.cjs`, at `/usr/local/bin/ssh`): boxes reach no
+  SSH port, so it posts its argv and stdin through the egress proxy to `grant.tarfa-box.internal`,
+  which is never looked up. The proxy knows the box by its token (an anonymous request runs
+  nothing) and hands the call to the grant runner.
+- **The host decides everything but the command.** The runner finds the grant whose `user@host`
+  is a word of the argv; the box's own options are dropped and only the words after the target go
+  on, the first of which must be one of the grant's `verbs`, each plain (no shell character). It
+  runs `ssh -F /dev/null` with the role's key and known hosts, `StrictHostKeyChecking=yes`, no
+  forwarding and an environment of `PATH` alone, and kills it when the grant expires.
+- **Every run is logged** in `~/.local/share/tarfa-box/grant-log/<box>.jsonl` (0600): its time,
+  grant, command, stdin (the first MiB) and exit code. Output reaches the box (64 MiB at most per
+  stream); what the gate returns is what the task reads.
+- **Who may give a grant:** whoever runs `pnpm box grant` on the host. Asking for one from the box
+  and approving it on the phone come next.
+
 What roles do not do yet:
 - **No secret in a box.** A role's credentials stay on the host, in the role dir; no password
   manager is read at spawn. Only GitHub is brokered.
 - **The box's browser gets the base list only.** Chromium drops credentials from a proxy URL, so
   its requests reach the egress proxy anonymous.
-- **One role per project.** A project's recipe picks it; nothing grants a box more for one task.
+- **One role per project.** A project's recipe picks it; for one task, a box gets more only
+  through a grant its role offers, given on the host.
 - **Running the orchestrator itself in a box is not covered.** Boxes hold workers; the session that
   spawns them, reads their results and lands their work stays on the host.
 

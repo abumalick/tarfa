@@ -2,7 +2,8 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { boxRole, forgetBoxRole, githubAuthorization, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, saveBoxRole } from './role';
+import { liveGrants } from '../grant/grant';
+import { boxRole, forgetBoxRole, giveGrant, githubAuthorization, grantsOfBox, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, saveBoxRole } from './role';
 
 let root: string;
 let roles: string;
@@ -26,12 +27,12 @@ afterEach(async () => {
 describe('loadRole', () => {
   it('reads a role and its egress hosts', async () => {
     await writeRole('web-dev', { allow: ['example.com', '*.example.org', 'API.Example.net'] });
-    expect(loadRole('web-dev', roles)).toEqual({ name: 'web-dev', allow: ['example.com', '*.example.org', 'api.example.net'] });
+    expect(loadRole('web-dev', roles)).toEqual({ name: 'web-dev', allow: ['example.com', '*.example.org', 'api.example.net'], grants: {} });
   });
 
   it('takes a role without hosts', async () => {
     await writeRole('plain', {});
-    expect(loadRole('plain', roles)).toEqual({ name: 'plain', allow: [] });
+    expect(loadRole('plain', roles)).toEqual({ name: 'plain', allow: [], grants: {} });
   });
 
   it('names a missing role', () => {
@@ -57,6 +58,43 @@ describe('loadRole', () => {
 
   it('refuses a role name no box could carry', () => {
     expect(() => loadRole('../x', roles)).toThrow('invalid');
+  });
+});
+
+describe('grants of a role', () => {
+  const GRANT = { label: 'Read the production database', ssh: 'reader@db.example.com', key: 'reader-key', knownHosts: 'known_hosts', verbs: ['sql'], maxMinutes: 60 };
+  const dirs = () => ({ rolesDir: roles, recordsDir: records, grantsDir: join(root, 'state', 'grants') });
+
+  it('reads grants from role.json, with their files in the role dir', async () => {
+    await writeRole('web-dev', { grants: { 'prod-read': GRANT } });
+    expect(loadRole('web-dev', roles).grants['prod-read']).toMatchObject({ key: join(roles, 'web-dev', 'reader-key'), maxMinutes: 60 });
+  });
+
+  it('gives a grant the box role offers, for its maxMinutes unless asked for less', async () => {
+    await writeRole('web-dev', { grants: { 'prod-read': GRANT } });
+    await saveBoxRole(records, 'feat-1', 'web-dev');
+    const now = new Date('2026-12-25T10:00:00Z');
+    expect((await giveGrant(dirs(), 'feat-1', 'prod-read', undefined, now)).expires).toEqual(new Date('2026-12-25T11:00:00Z'));
+    await giveGrant(dirs(), 'feat-1', 'prod-read', 15, now);
+    expect(await liveGrants(dirs().grantsDir, 'feat-1', now)).toEqual([{ name: 'prod-read', expires: new Date('2026-12-25T10:15:00Z') }]);
+  });
+
+  it('refuses a grant the role does not offer, a box with no role, and a length past maxMinutes', async () => {
+    await writeRole('web-dev', { grants: { 'prod-read': GRANT } });
+    await saveBoxRole(records, 'feat-1', 'web-dev');
+    const now = new Date('2026-12-25T10:00:00Z');
+    await expect(giveGrant(dirs(), 'feat-1', 'other', undefined, now)).rejects.toThrow('offers no grant "other"');
+    await expect(giveGrant(dirs(), 'feat-2', 'prod-read', undefined, now)).rejects.toThrow('offers no grant');
+    await expect(giveGrant(dirs(), 'feat-1', 'prod-read', 61, now)).rejects.toThrow('1 to 60 minutes');
+    await expect(giveGrant(dirs(), 'feat-1', 'prod-read', 0, now)).rejects.toThrow('1 to 60 minutes');
+    expect(await liveGrants(dirs().grantsDir, 'feat-1', now)).toEqual([]);
+  });
+
+  it('refuses every grant of a box whose role is broken', async () => {
+    await writeRole('web-dev', '{ broken');
+    await saveBoxRole(records, 'feat-1', 'web-dev');
+    expect(() => grantsOfBox(dirs(), 'feat-1')).toThrow('role web-dev unreadable');
+    expect(grantsOfBox(dirs(), 'feat-2')).toEqual({});
   });
 });
 

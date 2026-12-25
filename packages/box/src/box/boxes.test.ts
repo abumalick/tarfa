@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { boxOfToken } from './identity';
 import { boxRole, saveBoxRole } from '../role/role';
+import { liveGrants, saveGrant } from '../grant/grant';
 import type { Shell, ShellResult } from '../ports/shell';
 import { boxPaths, type GuestTarget } from '../vm/vm';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
@@ -254,10 +255,12 @@ describe('removeBox', () => {
     ]);
   });
 
-  it('forgets the box role with it', async () => {
+  it('forgets the box role and its grants with it', async () => {
     await createBox(new FakeShell(), target, { name: 'feat-8', role: 'dev' });
+    await saveGrant(target.paths.grantsDir, 'feat-8', 'prod-read', new Date(Date.now() + 3_600_000));
     await removeBox(new FakeShell(), target, 'feat-8');
     expect(boxRole(target.paths.boxRolesDir, 'feat-8')).toBeUndefined();
+    expect(await liveGrants(target.paths.grantsDir, 'feat-8', new Date())).toEqual([]);
   });
 
   it('forgets the box token before removing anything', async () => {

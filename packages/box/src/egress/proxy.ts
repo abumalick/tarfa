@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream';
 import { carriesBody, withoutHopByHop } from '../http/headers';
 import { listenOnUnixSocket } from '../infrastructure/unix-socket';
 import { isAllowed, isPublicAddress } from './allowlist';
+import { GrantRefused, type GrantRequest, type GrantResult } from '../grant/grant';
 
 export interface EgressEvent {
   host: string;
@@ -46,6 +47,36 @@ export interface EgressProxyOptions {
   isAddressAllowed?: (address: string) => boolean;
   dial?: (address: string, port: number) => Socket;
   broker?: EgressBroker;
+  /** Runs what a box's ssh asked, under one of its live grants (`grant/grant.ts`). */
+  grant?: (box: string, request: GrantRequest) => Promise<GrantResult>;
+}
+
+/** The name a box's ssh shim posts to; never looked up, never forwarded. */
+export const GRANT_HOST = 'grant.tarfa-box.internal';
+const MAX_GRANT_REQUEST_BYTES = 16 * 1024 * 1024;
+
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function parseGrantRequest(body: Buffer): GrantRequest | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(body.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (typeof json !== 'object' || json === null) return undefined;
+  const { argv, stdin } = json as { argv?: unknown; stdin?: unknown };
+  if (!Array.isArray(argv) || !argv.every((a) => typeof a === 'string') || typeof stdin !== 'string') return undefined;
+  return { argv: argv as string[], stdin: Buffer.from(stdin, 'base64') };
 }
 
 export interface EgressProxy {
@@ -229,6 +260,10 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       res.writeHead(407, { connection: 'close', 'proxy-authenticate': CHALLENGE }).end();
       return;
     }
+    if (target.host === GRANT_HOST) {
+      await runGrant(req, res, who.box);
+      return;
+    }
     const verdict = await vet(target.host, target.port, who);
     if ('status' in verdict) {
       res.writeHead(verdict.status, { connection: 'close' }).end();
@@ -252,6 +287,24 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       else res.writeHead(502, { connection: 'close' }).end();
     });
     req.pipe(upstream);
+  }
+
+  async function runGrant(req: IncomingMessage, res: ServerResponse, box: string | undefined): Promise<void> {
+    const refuse = (status: number, message: string) => res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' }).end(`${message}\n`);
+    if (box === undefined || !opts.grant) return void refuse(403, 'grants need a box identity');
+    if (req.method !== 'POST' || req.url !== `http://${GRANT_HOST}/run`) return void refuse(400, 'POST /run only');
+    const body = await readBody(req, MAX_GRANT_REQUEST_BYTES);
+    const request = body && parseGrantRequest(body);
+    if (!request) return void refuse(400, 'malformed grant request');
+    let result: GrantResult;
+    try {
+      result = await opts.grant(box, request);
+    } catch (error) {
+      if (error instanceof GrantRefused) return void refuse(403, error.message);
+      throw error;
+    }
+    opts.log({ host: GRANT_HOST, port: 80, allowed: true, box });
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: result.code, stdout: result.stdout.toString('base64'), stderr: result.stderr.toString('base64') }));
   }
 
   async function tunnel(req: IncomingMessage, client: Duplex, head: Buffer): Promise<void> {
