@@ -2,6 +2,7 @@ import { createServer, request as httpRequest, type IncomingMessage, type Outgoi
 import { request as httpsRequest } from 'node:https';
 import { carriesBody, withoutHopByHop } from '../http/headers';
 import { listenOnUnixSocket } from '../infrastructure/unix-socket';
+import { LEGACY_PLACEHOLDER } from '../box/identity';
 import { inspectBody } from './body-policy';
 import { TokenCounter, type UsageStore } from './usage';
 
@@ -15,6 +16,8 @@ export interface ModelProxyOptions {
   usage: UsageStore;
   now: () => Date;
   maxConcurrent?: number;
+  /** The box a token presented as the bearer or the x-api-key belongs to, or undefined (refused, 401). */
+  identify: (token: string) => Promise<string | undefined>;
   /** One line per answered upstream request. Carries no credential and no body. */
   log?: (event: ModelProxyLogEvent) => void;
 }
@@ -24,6 +27,8 @@ export interface ModelProxyLogEvent {
   path: string;
   status: number;
   auth: AuthMode;
+  /** The box that sent it; absent for the legacy placeholder. */
+  box?: string;
   beta: string[];
   /** Beta entries left out of `beta`: malformed, over-long, or past the first 32. */
   betaDropped: number;
@@ -130,6 +135,14 @@ function authMode(req: IncomingMessage): AuthMode {
   return /^bearer\s/i.test(req.headers.authorization ?? '') ? 'subscription' : 'api-key';
 }
 
+function presentedToken(req: IncomingMessage, mode: AuthMode): string {
+  if (mode === 'subscription') return (req.headers.authorization ?? '').replace(/^bearer\s+/i, '').trim();
+  const key = req.headers['x-api-key'];
+  return typeof key === 'string' ? key.trim() : '';
+}
+
+type Caller = { box?: string } | 'refused';
+
 function upstreamRequestHeaders(
   req: IncomingMessage,
   upstream: URL,
@@ -181,9 +194,20 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     });
   }
 
+  async function caller(req: IncomingMessage): Promise<Caller> {
+    const token = presentedToken(req, authMode(req));
+    // Boxes made by a release older than box tokens send it: anonymous, like every box was before.
+    // Goes once a release that makes tokens runs on every machine.
+    if (token === LEGACY_PLACEHOLDER) return {};
+    const box = token ? await opts.identify(token).catch(() => undefined) : undefined;
+    return box === undefined ? 'refused' : { box };
+  }
+
   async function forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const target = allowedTarget(req.method, req.url);
     if (!target) return reply(res, 403);
+    const who = await caller(req);
+    if (who === 'refused') return reply(res, 401);
     if (accountingBroken) return reply(res, 500);
     // Every POST buffers and parses a body of up to 10 MB, so every POST takes a slot; only
     // /v1/messages also reserves tokens.
@@ -294,6 +318,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
             path: target.split('?')[0]!,
             status: upstreamRes.statusCode ?? 0,
             auth: mode,
+            ...who,
             ...loggableBetas(req.headers['anthropic-beta']),
             userAgent: req.headers['user-agent'] !== undefined,
             xApp: req.headers['x-app'] !== undefined,

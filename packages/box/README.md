@@ -11,10 +11,34 @@ host-side proxies only:
   policy forbids, and counts tokens against a daily cap (per UTC day).
 
 The credential follows the client's own auth scheme. Claude Code in a box runs in subscription
-mode (a placeholder `CLAUDE_CODE_OAUTH_TOKEN`) and sends `Authorization: Bearer`; the proxy swaps
+mode (its box token as `CLAUDE_CODE_OAUTH_TOKEN`, below) and sends `Authorization: Bearer`; the proxy swaps
 in a Claude subscription OAuth token. A client in API-key mode sends `x-api-key`; the proxy swaps
 in the API key. Each request gets only its own mode's credential: a missing one answers 503,
 never the other. Nothing in the request body is changed.
+
+## Box identity and network
+
+Each box has a token of its own, `<name>.<64 hex>`, made when the box is created and handed to
+`docker run` on stdin as an env file, never on a command line. The host keeps only its SHA-256, in
+`~/.local/share/tarfa-box/tokens/<name>` (0600), written before the box runs and deleted first
+when it is removed, so a removed box loses both proxies at once. The box presents it twice:
+
+- to the **model proxy** as its credential, the bearer (`CLAUDE_CODE_OAUTH_TOKEN`) or the
+  `x-api-key`. A missing, unknown or wrong token is refused (401) before anything is read or
+  counted. One exception: the exact string `box-proxy`, what boxes sent before tokens and what a
+  box made by an older release still sends, passes as an anonymous box, logged without a name. It
+  goes once a release that makes tokens runs on every machine.
+- to the **egress proxy** as the password of its proxy credentials (`HTTP(S)_PROXY` is
+  `http://box:<token>@10.0.2.100:3128`). Wrong or unreadable credentials get 407. A request with
+  none is anonymous and gets the same base list: the VM's own Docker and `pnpm box image build`
+  send none, and a tool in a box that drops them does too. What a box can reach is never more
+  than an anonymous request can, so dropping the credentials gains a box nothing but going unnamed.
+
+Both proxies log the box by name. Each box also sits on a Docker network of its own,
+`box-<name>`, made before the container and removed after it, so no box reaches another's ports
+or sees its traffic. They come from Docker's default address pools: about 30 networks in all.
+
+## The host side
 
 On the host both proxies listen on Unix sockets, `egress.sock` and `model.sock` (mode 0600) in
 the state directory `~/.local/share/tarfa-box` (mode 0700), so other local users cannot reach
@@ -187,10 +211,10 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
 
 ## Limits and known gaps
 
-- **Boxes share the VM's network.** Each box has its own network namespace, but all of them sit
-  on the VM's Docker bridge and can reach each other's published ports.
-- **The proxies are per VM, not per box.** The egress allowlist, the token cap and the
-  concurrency cap (4 requests) are shared by every box, and neither proxy can tell boxes apart.
+- **The proxies know each box, but treat them alike.** Both name the box that sent a request
+  (above), yet the egress allowlist, the token cap and the concurrency cap (4 requests) are still
+  shared by every box. Every box can reach the VM itself through its network's gateway (its sshd
+  takes keys only).
 - **The egress proxy checks names, not TLS.** A CONNECT is allowed by its hostname, but inside the
   tunnel the box chooses the TLS SNI. An allowlisted name served by a shared CDN front end
   (Cloudflare, Google front ends including `storage.googleapis.com`, Fastly for PyPI) can carry a
@@ -214,10 +238,10 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
   under the cap; one admitted request can run past it, by up to its own size.
 - **`-sandbox on,spawn=deny` is not possible.** The proxies are reached through `cmd:` guestfwd,
   which spawns a dialer per connection, so QEMU's spawn sandbox cannot be enabled.
-- **Any process in a box can spend the subscription.** The proxy cannot tell clients apart: a
+- **Any process in a box can spend the subscription.** The proxy tells boxes apart, not clients: a
   request with a bearer gets the subscription token, whoever sent it, including a client given
   `ANTHROPIC_AUTH_TOKEN` (sent as a bearer). Give an API-key client (Pi, OpenCode) only
-  `ANTHROPIC_API_KEY=box-proxy`, set for that command, never in the
+  `ANTHROPIC_API_KEY="$CLAUDE_CODE_OAUTH_TOKEN"` (the box token), set for that command, never in the
   container's environment: Claude Code prefers an API key over its OAuth token, and interactive
   Claude Code billed to an API key is refused by an account whose only credit is a promotional
   grant that excludes Claude Code ("Your credit balance is too low"). Boxes share the

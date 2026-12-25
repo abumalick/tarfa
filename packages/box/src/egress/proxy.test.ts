@@ -38,6 +38,9 @@ function readOnce(socket: Socket): Promise<string> {
   return new Promise((resolve) => socket.once('data', (chunk: Buffer) => resolve(chunk.toString())));
 }
 
+const BOX = `feat-1.${'ab'.repeat(32)}`;
+const BOX_AUTH = `Proxy-Authorization: Basic ${Buffer.from(`box:${BOX}`).toString('base64')}\r\n`;
+
 const sockDir = mkdtempSync(join(tmpdir(), 'box-egress-'));
 afterAll(() => rmSync(sockDir, { recursive: true, force: true }));
 
@@ -62,6 +65,7 @@ describe('egress proxy', () => {
       resolve,
       isAddressAllowed: () => true,
       dial,
+      identify: async (token) => (token === BOX ? 'feat-1' : undefined),
       ...overrides,
     });
     return proxy.socketPath;
@@ -101,6 +105,49 @@ describe('egress proxy', () => {
     expect(resolve).toHaveBeenCalledWith('allowed.test');
     expect(dial).toHaveBeenCalledWith('127.0.0.1', 443);
     expect(events).toEqual([{ host: 'allowed.test', port: 443, allowed: true }]);
+  });
+
+  describe('box identity', () => {
+    it('names the box whose credentials came with a CONNECT', async () => {
+      const sock = await start();
+      const { socket, head } = openRaw(sock, `CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n${BOX_AUTH}\r\n`);
+      expect(await head).toMatch(/^HTTP\/1\.1 200 /);
+      socket.destroy();
+      expect(events).toEqual([{ host: 'allowed.test', port: 443, allowed: true, box: 'feat-1' }]);
+    });
+
+    it('logs a request without credentials as anonymous, on the same list', async () => {
+      const sock = await start();
+      const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');
+      expect(await head).toMatch(/^HTTP\/1\.1 200 /);
+      socket.destroy();
+      expect(events).toEqual([{ host: 'allowed.test', port: 443, allowed: true }]);
+    });
+
+    it('refuses wrong, unreadable or non-Basic credentials with 407 before any lookup', async () => {
+      const sock = await start();
+      const wrong = Buffer.from(`box:feat-1.${'cd'.repeat(32)}`).toString('base64');
+      for (const auth of [`Basic ${wrong}`, 'Basic eDp5', 'Basic !!', 'Basic ' + Buffer.from('nocolon').toString('base64'), 'Bearer x']) {
+        const { socket, head } = openRaw(sock, `CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\nProxy-Authorization: ${auth}\r\n\r\n`);
+        const response = await head;
+        socket.destroy();
+        expect(response, auth).toMatch(/^HTTP\/1\.1 407 /);
+        expect(response).toContain('Proxy-Authenticate: Basic realm="tarfa-box"');
+      }
+      const { socket, head } = openRaw(sock, `GET http://allowed.test/ HTTP/1.1\r\nHost: allowed.test\r\nProxy-Authorization: Basic ${wrong}\r\nConnection: close\r\n\r\n`);
+      expect(await head).toMatch(/^HTTP\/1\.1 407 /);
+      socket.destroy();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(dial).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+    });
+
+    it('refuses when the credentials cannot be checked', async () => {
+      const sock = await start({ identify: async () => Promise.reject(new Error('EACCES')) });
+      const { socket, head } = openRaw(sock, `CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n${BOX_AUTH}\r\n`);
+      expect(await head).toMatch(/^HTTP\/1\.1 407 /);
+      socket.destroy();
+    });
   });
 
   it('refuses a CONNECT to a denied host with 403 before any lookup', async () => {
@@ -146,7 +193,7 @@ describe('egress proxy', () => {
     const sock = await start();
     const { socket, head } = openRaw(
       sock,
-      'GET http://allowed.test/pool/a.deb HTTP/1.1\r\nHost: allowed.test\r\nProxy-Authorization: Basic eDp5\r\nProxy-Connection: keep-alive\r\nConnection: close\r\n\r\n',
+      `GET http://allowed.test/pool/a.deb HTTP/1.1\r\nHost: allowed.test\r\n${BOX_AUTH}Proxy-Connection: keep-alive\r\nConnection: close\r\n\r\n`,
     );
     const response = await head;
     socket.destroy();
@@ -157,7 +204,7 @@ describe('egress proxy', () => {
     expect(seenHeaders[0]!.host).toBe('allowed.test');
     expect(seenHeaders[0]!['proxy-authorization']).toBeUndefined();
     expect(seenHeaders[0]!['proxy-connection']).toBeUndefined();
-    expect(events).toEqual([{ host: 'allowed.test', port: 80, allowed: true }]);
+    expect(events).toEqual([{ host: 'allowed.test', port: 80, allowed: true, box: 'feat-1' }]);
   });
 
   it('returns the upstream body for a forwarded GET', async () => {

@@ -1,7 +1,8 @@
 import type { Shell, ShellResult } from '../ports/shell';
 import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs, containerEnv } from './container-args';
+import { forgetBoxToken, newBoxToken, saveBoxToken } from './identity';
 import { BoxExistsError, parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
@@ -77,10 +78,14 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
   const made = await guestExec(shell, target, sudo(['docker', 'network', 'create', network]));
   // Left by a create that died before its box ran: no box of this name uses it.
   if (made.code !== 0 && !/already exists/.test(made.stderr)) throw new Error(`docker network create failed (exit ${made.code}): ${made.stderr.trim()}`);
+  // Replaces the token of an earlier box of this name that an older release removed without forgetting it.
+  const token = newBoxToken(opts.name);
+  await saveBoxToken(target.paths.tokensDir, opts.name, token);
   // A create racing this one can take the name between the check and the run: docker refuses it.
-  const run = await guestExec(shell, target, sudo(args));
+  const run = await guestExec(shell, target, sudo(args), Buffer.from(containerEnv(token)));
   if (run.code !== 0 && /Conflict\. The container name .* is already in use/.test(run.stderr)) throw new BoxExistsError(opts.name);
   if (run.code !== 0) {
+    await forgetBoxToken(target.paths.tokensDir, opts.name).catch(() => undefined);
     await guestExec(shell, target, sudo(['docker', 'network', 'rm', network])).catch(() => undefined);
     throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
   }
@@ -97,6 +102,9 @@ export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ na
 }
 
 export async function removeBox(shell: Shell, target: GuestTarget, name: string): Promise<void> {
+  const box = parseBoxName(name);
+  // First, so the box loses both proxies before anything else of it goes.
+  await forgetBoxToken(target.paths.tokensDir, box);
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
   const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));

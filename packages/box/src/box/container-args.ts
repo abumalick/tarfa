@@ -27,24 +27,36 @@ export function boxNetwork(name: string): string {
   return `box-${parseBoxName(name)}`;
 }
 
-export function containerArgs(b: BoxSpec): string[] {
-  const name = parseBoxName(b.name);
-  const mem = `${positiveInteger(b.memMiB, 'memMiB')}m`;
-  if (!Number.isFinite(b.cpus) || b.cpus <= 0) throw new Error('cpus must be a positive number');
+const BOX_TOKEN_RE = /^[a-z][a-z0-9-]{0,30}\.[0-9a-f]{64}$/;
+
+/**
+ * The box's environment, as a docker env file: `containerArgs` reads it from stdin, so the token
+ * never reaches a command line. The token is the box's identity at both proxies (identity.ts).
+ */
+export function containerEnv(token: string): string {
+  if (!BOX_TOKEN_RE.test(token)) throw new Error('malformed box token');
+  const proxy = `http://box:${token}@${EGRESS_GUEST_ADDRESS}`;
   const env = {
-    HTTP_PROXY: BOX_PROXY,
-    HTTPS_PROXY: BOX_PROXY,
+    HTTP_PROXY: proxy,
+    HTTPS_PROXY: proxy,
     NO_PROXY: BOX_NO_PROXY,
     ANTHROPIC_BASE_URL: `http://${MODEL_GUEST_ADDRESS}`,
-    // A placeholder that puts Claude Code in subscription mode: the model proxy drops it and adds the
-    // real OAuth token on the host. No ANTHROPIC_API_KEY: Claude Code would prefer it over the token.
-    CLAUDE_CODE_OAUTH_TOKEN: 'box-proxy',
+    // Puts Claude Code in subscription mode: the model proxy checks it, drops it and adds the real
+    // OAuth token on the host. No ANTHROPIC_API_KEY: Claude Code would prefer it over the token.
+    CLAUDE_CODE_OAUTH_TOKEN: token,
     // Without these, Claude Code calls api.anthropic.com and other hosts directly, past the model proxy.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
     // Otherwise it downloads and installs third-party plugins at its first start.
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
   };
+  return Object.entries(env).map(([key, value]) => `${key}=${value}\n`).join('');
+}
+
+export function containerArgs(b: BoxSpec): string[] {
+  const name = parseBoxName(b.name);
+  const mem = `${positiveInteger(b.memMiB, 'memMiB')}m`;
+  if (!Number.isFinite(b.cpus) || b.cpus <= 0) throw new Error('cpus must be a positive number');
   return [
     'docker', 'run', '-d',
     '--name', `box-${name}`,
@@ -60,7 +72,7 @@ export function containerArgs(b: BoxSpec): string[] {
     '--cpus', String(b.cpus),
     '--pids-limit', String(positiveInteger(b.pids, 'pids')),
     ...(b.runtime === 'sysbox' ? ['--runtime', 'sysbox-runc'] : ['--privileged']),
-    ...Object.entries(env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+    '--env-file', '/dev/stdin',
     b.image,
   ];
 }

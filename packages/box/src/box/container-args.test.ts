@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, containerEnv, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
 
 const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE };
 
@@ -11,15 +11,10 @@ function flag(args: readonly string[], name: string): string | undefined {
   return i < 0 ? undefined : args[i + 1];
 }
 
-function envOf(args: readonly string[]): Record<string, string> {
-  const env: Record<string, string> = {};
-  args.forEach((a, i) => {
-    if (a === '-e') {
-      const [key, ...value] = args[i + 1]!.split('=');
-      env[key!] = value.join('=');
-    }
-  });
-  return env;
+const token = `feat-1.${'ab'.repeat(32)}`;
+
+function envOf(file: string): Record<string, string> {
+  return Object.fromEntries(file.split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
 }
 
 describe('containerArgs', () => {
@@ -49,22 +44,34 @@ describe('containerArgs', () => {
     expect(flag(args, '--memory-swap')).toBe(flag(args, '--memory'));
   });
 
-  it('points the box at the egress and model proxies with a placeholder subscription token', () => {
-    expect(envOf(containerArgs(spec))).toMatchObject({
-      HTTP_PROXY: 'http://10.0.2.100:3128',
-      HTTPS_PROXY: 'http://10.0.2.100:3128',
+  it('points the box at the egress and model proxies, presenting its token to both', () => {
+    expect(envOf(containerEnv(token))).toMatchObject({
+      HTTP_PROXY: `http://box:${token}@10.0.2.100:3128`,
+      HTTPS_PROXY: `http://box:${token}@10.0.2.100:3128`,
       NO_PROXY: '10.0.2.101,localhost,127.0.0.1,::1',
       ANTHROPIC_BASE_URL: 'http://10.0.2.101:80',
-      CLAUDE_CODE_OAUTH_TOKEN: 'box-proxy',
+      CLAUDE_CODE_OAUTH_TOKEN: token,
     });
   });
 
+  it('reads its environment from stdin, so the token stays off every command line', () => {
+    const args = containerArgs(spec);
+    expect(flag(args, '--env-file')).toBe('/dev/stdin');
+    expect(args).not.toContain('-e');
+  });
+
+  it('refuses a token that could break the env file or the proxy URL', () => {
+    for (const bad of ['box-proxy', `${token}\nHTTP_PROXY=x`, `feat-1.${'ab'.repeat(31)}@x`, `Feat.${'ab'.repeat(32)}`]) {
+      expect(() => containerEnv(bad)).toThrow('malformed box token');
+    }
+  });
+
   it('sets no ANTHROPIC_API_KEY, which Claude Code would use instead of the subscription token', () => {
-    expect(envOf(containerArgs(spec))).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(envOf(containerEnv(token))).not.toHaveProperty('ANTHROPIC_API_KEY');
   });
 
   it("turns off Claude Code's direct calls home, its updater and its plugin auto-install", () => {
-    expect(envOf(containerArgs(spec))).toMatchObject({
+    expect(envOf(containerEnv(token))).toMatchObject({
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       DISABLE_AUTOUPDATER: '1',
       CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',

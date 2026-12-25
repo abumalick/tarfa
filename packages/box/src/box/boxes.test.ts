@@ -1,5 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { boxOfToken } from './identity';
 import type { Shell, ShellResult } from '../ports/shell';
 import { boxPaths, type GuestTarget } from '../vm/vm';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
@@ -25,7 +29,8 @@ class FakeShell implements Shell {
   }
 }
 
-const target: GuestTarget = { paths: boxPaths('/state'), sshPort: 47122 };
+const target: GuestTarget = { paths: boxPaths(mkdtempSync(join(tmpdir(), 'boxes-test-'))), sshPort: 47122 };
+afterAll(() => rmSync(target.paths.stateDir, { recursive: true, force: true }));
 
 /** Runs a guest command string through a real bash with `sudo` stubbed to print its argv. */
 function guestArgv(guestCmd: string): string[] {
@@ -78,6 +83,23 @@ describe('createBox', () => {
     const run = argvs.findIndex((a) => a[1] === 'run');
     expect(net).toBeLessThan(run);
     expect(argvs[run]![argvs[run]!.indexOf('--network') + 1]).toBe('box-feat-1');
+  });
+
+  it('gives the box a token of its own on stdin, kept on the host as a hash', async () => {
+    const shell = new FakeShell();
+    await createBox(shell, target, { name: 'feat-1' });
+    const run = shell.calls.at(-1)!;
+    expect(run.args.at(-1)).not.toMatch(/feat-1\.[0-9a-f]{64}/);
+    const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(run.input!.toString())![1]!;
+    expect(await boxOfToken(target.paths.tokensDir, token)).toBe('feat-1');
+    expect(run.input!.toString()).toContain(`HTTPS_PROXY=http://box:${token}@10.0.2.100:3128`);
+  });
+
+  it('forgets the token of a box that did not start', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-2' })).rejects.toThrow('no such image');
+    const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(shell.calls.find((c) => c.input)!.input!.toString())![1]!;
+    expect(await boxOfToken(target.paths.tokensDir, token)).toBeUndefined();
   });
 
   it('reuses the network a crashed create left behind', async () => {
@@ -158,6 +180,21 @@ describe('removeBox', () => {
       ['docker', 'rm', '-f', '-v', 'box-feat-1'],
       ['docker', 'network', 'rm', 'box-feat-1'],
     ]);
+  });
+
+  it('forgets the box token before removing anything', async () => {
+    const created = new FakeShell();
+    await createBox(created, target, { name: 'feat-3' });
+    const token = /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(created.calls.at(-1)!.input!.toString())![1]!;
+    let known: string | undefined = 'unchecked';
+    const shell = new FakeShell(() => undefined);
+    const original = shell.run.bind(shell);
+    shell.run = async (cmd, args, opts) => {
+      if (known === 'unchecked') known = await boxOfToken(target.paths.tokensDir, token);
+      return original(cmd, args, opts);
+    };
+    await removeBox(shell, target, 'feat-3');
+    expect(known).toBeUndefined();
   });
 
   it('takes a missing network as removed: a box made before boxes had one', async () => {

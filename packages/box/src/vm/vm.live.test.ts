@@ -133,9 +133,15 @@ describe.skipIf(!live)('box VM (live)', () => {
     expect(r.out.split('\n').sort()).toEqual(['200', '200', '200', '200']);
   });
 
+  it('refuses the model proxy to a caller with no box token', async () => {
+    const r = await guest(`curl -sS --noproxy '*' --max-time 30 -o /dev/null -w '%{http_code}' http://10.0.2.101/v1/models`);
+    expect(r.out).toBe('401');
+  });
+
+  // The legacy placeholder an older release's boxes send (box/identity.ts).
   it('answers /v1/models from upstream through the model proxy', async () => {
     const r = await guest(
-      `curl -sS --noproxy '*' --max-time 30 -H 'anthropic-version: 2023-06-01' -w '\\n%{http_code}' http://10.0.2.101/v1/models`,
+      `curl -sS --noproxy '*' --max-time 30 -H 'x-api-key: box-proxy' -H 'anthropic-version: 2023-06-01' -w '\\n%{http_code}' http://10.0.2.101/v1/models`,
     );
     const lines = r.out.split('\n');
     expect(lines.at(-1)).toBe('200');

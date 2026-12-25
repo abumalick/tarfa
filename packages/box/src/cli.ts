@@ -6,6 +6,7 @@ import { buffer } from 'node:stream/consumers';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './box/boxes';
 import { BOX_IMAGE, parseCpus, parseMemMiB } from './box/container-args';
+import { boxOfToken } from './box/identity';
 import { parseBoxName } from './box/name';
 import { saveSessions } from './box/sessions';
 import { loadConfig } from './config';
@@ -35,10 +36,12 @@ function proxiesCommand(): string[] {
 async function runProxies(): Promise<void> {
   const config = await loadConfig();
   const paths = boxPaths();
+  const identify = (token: string) => boxOfToken(paths.tokensDir, token);
   const egress = await startEgressProxy({
     socketPath: paths.egressSocket,
     list: () => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras()],
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...e })}\n`),
+    identify,
   });
   const model = await startModelProxy({
     socketPath: paths.modelSocket,
@@ -48,6 +51,7 @@ async function runProxies(): Promise<void> {
     dailyTokenCap: config.dailyTokenCap,
     usage: new FileUsageStore(),
     now: () => new Date(),
+    identify,
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), model: e })}\n`),
   });
   process.stdout.write(`tarfa-box proxies: egress ${egress.socketPath}, model ${model.socketPath}\n`);

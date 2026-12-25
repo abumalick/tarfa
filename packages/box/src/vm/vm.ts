@@ -40,6 +40,8 @@ export interface BoxPaths {
   modelSocket: string;
   /** Each removed box's Claude Code transcripts, as the box left them (`saveSessions`). */
   sessionsDir: string;
+  /** One hash per live box: its identity at both proxies (`box/identity.ts`). */
+  tokensDir: string;
 }
 
 export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
@@ -54,6 +56,7 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     egressSocket: join(stateDir, 'egress.sock'),
     modelSocket: join(stateDir, 'model.sock'),
     sessionsDir: join(stateDir, 'sessions'),
+    tokensDir: join(stateDir, 'tokens'),
   };
 }
 

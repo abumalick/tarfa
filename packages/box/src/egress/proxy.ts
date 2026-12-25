@@ -10,12 +10,19 @@ export interface EgressEvent {
   host: string;
   port: number;
   allowed: boolean;
+  /** The box whose proxy credentials came with it; absent for an anonymous request. */
+  box?: string;
 }
 
 export interface EgressProxyOptions {
   socketPath: string;
   list: () => readonly string[];
   log: (e: EgressEvent) => void;
+  /**
+   * The box a token (the password of Basic proxy credentials) belongs to, or undefined (refused, 407).
+   * A request without credentials is anonymous: the VM's own Docker, image builds, a box that drops them.
+   */
+  identify: (token: string) => Promise<string | undefined>;
   resolve?: (host: string) => Promise<string[]>;
   isAddressAllowed?: (address: string) => boolean;
   dial?: (address: string, port: number) => Socket;
@@ -65,9 +72,25 @@ function parseConnectTarget(target: string | undefined): { host: string; port: n
   return { host: (match[1] ?? match[2]!).toLowerCase(), port };
 }
 
+const CHALLENGE = 'Basic realm="tarfa-box"';
+
 function rawStatus(status: number): string {
-  return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
+  const challenge = status === 407 ? `Proxy-Authenticate: ${CHALLENGE}\r\n` : '';
+  return `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n${challenge}Connection: close\r\nContent-Length: 0\r\n\r\n`;
 }
+
+/** The password of Basic proxy credentials, '' when there are none, undefined when they are not Basic. */
+function proxyPassword(req: IncomingMessage): string | undefined {
+  const header = req.headers['proxy-authorization'];
+  if (header === undefined) return '';
+  const match = /^basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header);
+  if (!match) return undefined;
+  const decoded = Buffer.from(match[1]!, 'base64').toString('utf8');
+  const colon = decoded.indexOf(':');
+  return colon < 0 ? undefined : decoded.slice(colon + 1);
+}
+
+type Caller = { box?: string } | 'refused';
 
 export async function startEgressProxy(opts: EgressProxyOptions): Promise<EgressProxy> {
   const resolve = opts.resolve ?? lookupAll;
@@ -78,9 +101,16 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
   // The name is checked against the list before any lookup, and every address it resolves to
   // must be public: an allowed name pointing at an internal address must not reach host services.
   // The vetted address is what gets dialled, so a second lookup cannot rebind the name.
-  async function vet(host: string, port: number): Promise<{ address: string } | { status: number }> {
+  async function caller(req: IncomingMessage): Promise<Caller> {
+    const token = proxyPassword(req);
+    if (token === '') return {};
+    const box = token === undefined ? undefined : await opts.identify(token).catch(() => undefined);
+    return box === undefined ? 'refused' : { box };
+  }
+
+  async function vet(host: string, port: number, who: { box?: string }): Promise<{ address: string } | { status: number }> {
     if (!isAllowed(host, port, opts.list())) {
-      opts.log({ host, port, allowed: false });
+      opts.log({ host, port, allowed: false, ...who });
       return { status: 403 };
     }
     let addresses: string[];
@@ -90,10 +120,10 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       return { status: 502 };
     }
     if (addresses.length === 0 || !addresses.every(isAddressAllowed)) {
-      opts.log({ host, port, allowed: false });
+      opts.log({ host, port, allowed: false, ...who });
       return { status: 403 };
     }
-    opts.log({ host, port, allowed: true });
+    opts.log({ host, port, allowed: true, ...who });
     return { address: addresses[0]! };
   }
 
@@ -103,7 +133,12 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       res.writeHead(400, { connection: 'close' }).end();
       return;
     }
-    const verdict = await vet(target.host, target.port);
+    const who = await caller(req);
+    if (who === 'refused') {
+      res.writeHead(407, { connection: 'close', 'proxy-authenticate': CHALLENGE }).end();
+      return;
+    }
+    const verdict = await vet(target.host, target.port, who);
     if ('status' in verdict) {
       res.writeHead(verdict.status, { connection: 'close' }).end();
       return;
@@ -137,7 +172,12 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       client.end(rawStatus(400));
       return;
     }
-    const verdict = await vet(target.host, target.port);
+    const who = await caller(req);
+    if (who === 'refused') {
+      client.end(rawStatus(407));
+      return;
+    }
+    const verdict = await vet(target.host, target.port, who);
     if ('status' in verdict) {
       client.end(rawStatus(verdict.status));
       return;

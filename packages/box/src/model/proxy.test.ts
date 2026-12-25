@@ -16,6 +16,8 @@ import type { UsageStore } from './usage';
 
 const KEY = 'test-key';
 const TOKEN = 'test-subscription-token';
+// What a box presents; `start` takes it as box feat-1.
+const BOX = `feat-1.${'ab'.repeat(32)}`;
 const CONCURRENCY_BODY =
   '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box concurrent request limit reached"}}';
 const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"tarfa-box daily token cap reached"}}';
@@ -47,13 +49,19 @@ function listen(server: Server): Promise<number> {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)));
 }
 
+/** A box's request: its token as the x-api-key unless it says how it authenticates. */
+function asBox(headers: Record<string, string> = {}): Record<string, string> {
+  const says = Object.keys(headers).some((h) => h.toLowerCase() === 'x-api-key') || /^bearer\s/i.test(headers.authorization ?? '');
+  return says ? headers : { ...headers, 'x-api-key': BOX };
+}
+
 function send(
   sock: string,
   opts: { method?: string; path: string; headers?: Record<string, string>; body?: string },
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = request(
-      { socketPath: sock, method: opts.method ?? 'GET', path: opts.path, headers: opts.headers, agent: false },
+      { socketPath: sock, method: opts.method ?? 'GET', path: opts.path, headers: asBox(opts.headers), agent: false },
       (res) => {
         let body = '';
         res.setEncoding('utf8');
@@ -108,6 +116,7 @@ describe('model proxy', () => {
       dailyTokenCap: 1000,
       usage,
       now,
+      identify: async (token) => (token === BOX ? 'feat-1' : undefined),
       ...overrides,
     });
     return proxy.socketPath;
@@ -146,7 +155,7 @@ describe('model proxy', () => {
       method: 'POST',
       path: '/v1/messages',
       headers: {
-        'x-api-key': 'stolen',
+        'x-api-key': BOX,
         authorization: 'Basic eDp5',
         'proxy-authorization': 'Basic eDp5',
         cookie: 'a=b',
@@ -180,15 +189,52 @@ describe('model proxy', () => {
     await send(sock, {
       method: 'POST',
       path: '/v1/messages?beta=true',
-      headers: { 'x-api-key': 'stolen', 'anthropic-beta': 'a-1, b-2', 'user-agent': 'ua/1', 'content-type': 'application/json' },
+      headers: { 'x-api-key': BOX, 'anthropic-beta': 'a-1, b-2', 'user-agent': 'ua/1', 'content-type': 'application/json' },
       body: '{"model":"secret-body"}',
     });
     await send(sock, { method: 'GET', path: '/v1/models' });
     expect(events).toEqual([
-      { method: 'POST', path: '/v1/messages', status: 200, auth: 'api-key', beta: ['a-1', 'b-2'], betaDropped: 0, userAgent: true, xApp: false },
-      { method: 'GET', path: '/v1/models', status: 200, auth: 'api-key', beta: [], betaDropped: 0, userAgent: false, xApp: false },
+      { method: 'POST', path: '/v1/messages', status: 200, auth: 'api-key', box: 'feat-1', beta: ['a-1', 'b-2'], betaDropped: 0, userAgent: true, xApp: false },
+      { method: 'GET', path: '/v1/models', status: 200, auth: 'api-key', box: 'feat-1', beta: [], betaDropped: 0, userAgent: false, xApp: false },
     ]);
-    expect(JSON.stringify(events)).not.toMatch(/stolen|test-key|secret-body/);
+    expect(JSON.stringify(events)).not.toMatch(/abab|test-key|secret-body/);
+  });
+
+  describe('box identity', () => {
+    it('refuses a request with no box token, a wrong one, or one of a removed box, before anything reaches upstream', async () => {
+      const sock = await start();
+      for (const headers of <Record<string, string>[]>[{ 'x-api-key': '' }, { authorization: 'Bearer ' }, { 'x-api-key': `feat-1.${'cd'.repeat(32)}` }, { authorization: 'Bearer guess' }]) {
+        expect((await send(sock, { path: '/v1/models', headers })).status, JSON.stringify(headers)).toBe(401);
+      }
+      expect(arrived).toBe(0);
+    });
+
+    it('refuses when the token cannot be checked', async () => {
+      const sock = await start({ identify: async () => Promise.reject(new Error('EACCES')) });
+      expect((await send(sock, { path: '/v1/models' })).status).toBe(401);
+      expect(arrived).toBe(0);
+    });
+
+    it('refuses before taking a slot or counting against the cap', async () => {
+      const sock = await start({ maxConcurrent: 1, dailyTokenCap: 1 });
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', headers: { 'x-api-key': 'wrong' }, body: '{}' })).status).toBe(401);
+    });
+
+    it('takes the legacy placeholder as an anonymous box, as either credential', async () => {
+      const events: Array<{ box?: string }> = [];
+      const sock = await start({ log: (e) => events.push(e) });
+      expect((await send(sock, { path: '/v1/models', headers: { authorization: 'Bearer box-proxy' } })).status).toBe(200);
+      expect((await send(sock, { path: '/v1/models', headers: { 'x-api-key': 'box-proxy' } })).status).toBe(200);
+      expect(events.map((e) => 'box' in e)).toEqual([false, false]);
+    });
+
+    it('names the box of a bearer token', async () => {
+      const events: Array<{ box?: string }> = [];
+      const sock = await start({ log: (e) => events.push(e) });
+      await send(sock, { path: '/v1/models', headers: { authorization: `Bearer ${BOX}` } });
+      expect(events[0]!.box).toBe('feat-1');
+      expect(seen[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    });
   });
 
   it('logs a bearer request as subscription, never the token', async () => {
@@ -307,7 +353,7 @@ describe('model proxy', () => {
     const firstChunk = new Promise<string>((resolve, reject) => {
       let all = '';
       const req = request(
-        { socketPath: sock, method: 'POST', path: '/v1/messages', agent: false },
+        { socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false },
         (res) => {
           expect(res.headers['content-type']).toBe('text/event-stream');
           res.setEncoding('utf8');
@@ -353,7 +399,7 @@ describe('model proxy', () => {
       path: '/v1/messages?beta=true',
       headers: {
         authorization: 'Bearer box-proxy',
-        'x-api-key': 'stolen',
+        'x-api-key': BOX,
         'proxy-authorization': 'Basic eDp5',
         cookie: 'a=b',
         'anthropic-beta': 'claude-code-20250219,oauth-2025-04-20',
@@ -416,11 +462,11 @@ describe('model proxy', () => {
 
   it('trims the subscription token and answers 503 when it is empty', async () => {
     const sock = await start({ readSubscriptionToken: async () => `${TOKEN}\n` });
-    await send(sock, { path: '/v1/models', headers: { authorization: 'Bearer x' } });
+    await send(sock, { path: '/v1/models', headers: { authorization: `Bearer ${BOX}` } });
     expect(seen[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
     await proxy!.close();
     const empty = await start({ readSubscriptionToken: async () => ' \n' });
-    expect((await send(empty, { path: '/v1/models', headers: { authorization: 'Bearer x' } })).status).toBe(503);
+    expect((await send(empty, { path: '/v1/models', headers: { authorization: `Bearer ${BOX}` } })).status).toBe(503);
     expect(seen).toHaveLength(1);
   });
 
@@ -473,7 +519,7 @@ describe('model proxy', () => {
     });
     const sock = await start();
     await new Promise<void>((resolve, reject) => {
-      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false }, (res) => {
         res.on('data', (c: Buffer) => {
           if (c.toString().includes('message_start')) {
             req.destroy();
@@ -521,7 +567,7 @@ describe('model proxy', () => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
     const sock = await start();
-    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false });
     req.on('error', () => undefined);
     req.end('{"model":"m","max_tokens":300}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -535,7 +581,7 @@ describe('model proxy', () => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
     const sock = await start({ dailyTokenCap: 1_000_000 });
-    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false });
     req.on('error', () => undefined);
     req.end('{"model":"m"}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -613,7 +659,7 @@ describe('model proxy', () => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
     const sock = await start({ maxConcurrent: 1 });
-    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages/count_tokens', agent: false });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages/count_tokens', headers: asBox(), agent: false });
     req.on('error', () => undefined);
     req.end('{"max_tokens":1}');
     await vi.waitFor(() => expect(seen).toHaveLength(1));
@@ -658,7 +704,7 @@ describe('model proxy', () => {
     const upstreamClosed = new Promise<void>((resolve) => {
       handle = (_req, res) => res.on('close', () => resolve());
     });
-    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
+    const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false });
     req.on('error', () => undefined);
     req.end(body);
     await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 5000 });
@@ -711,7 +757,7 @@ describe('model proxy', () => {
     const sock = await start({ dailyTokenCap: 1_000_000 });
     const body = Buffer.concat([Buffer.from('{"max_tokens":1,"x":"a'), Buffer.from([0xff, 0xfe]), Buffer.from('"}')]);
     const status = await new Promise<number>((resolve, reject) => {
-      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
@@ -753,7 +799,7 @@ describe('model proxy', () => {
     await usage.add('2026-12-06', 40_000);
     const readKey = vi.fn(async () => KEY);
     const sock = await start({ dailyTokenCap: 100_000, readKey });
-    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
+    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false });
     first.on('error', () => undefined);
     first.write('{"max_tokens":');
     await vi.waitFor(() => expect(readKey).toHaveBeenCalledTimes(1));
@@ -775,7 +821,7 @@ describe('model proxy', () => {
       return KEY;
     };
     const sock = await start({ readKey, maxConcurrent: 1 });
-    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false });
+    const first = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false });
     first.on('error', () => undefined);
     first.on('close', () => clientGone());
     first.end('{"max_tokens":1}');
@@ -857,7 +903,7 @@ describe('model proxy', () => {
       const body = framing.startsWith('Content') ? '{}' : '2\r\n{}\r\n0\r\n\r\n';
       const response = await rawRequest(
         sock,
-        `GET /v1/models HTTP/1.1\r\nHost: x\r\n${framing}\r\nConnection: close\r\n\r\n${body}`,
+        `GET /v1/models HTTP/1.1\r\nHost: x\r\nx-api-key: ${BOX}\r\n${framing}\r\nConnection: close\r\n\r\n${body}`,
       );
       expect(response, framing).toMatch(/^HTTP\/1\.1 400 /);
     }
@@ -871,7 +917,7 @@ describe('model proxy', () => {
     const body = JSON.stringify({ max_tokens: 1, pad: 'x'.repeat(11 * 1024 * 1024) });
     const sock = await start({ dailyTokenCap: 100_000_000, maxConcurrent: 1 });
     const status = await new Promise<number>((resolve, reject) => {
-      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', agent: false }, (res) => {
+      const req = request({ socketPath: sock, method: 'POST', path: '/v1/messages', headers: asBox(), agent: false }, (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       });
