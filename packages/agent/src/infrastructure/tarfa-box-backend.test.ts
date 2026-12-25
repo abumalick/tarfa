@@ -28,6 +28,8 @@ class FakeShell implements Shell {
 }
 
 const guest = (args: readonly string[]) => args.at(-1)!;
+// A removal ends with the box, then its network.
+const REMOVAL = [expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'"), expect.stringContaining("'docker' 'network' 'rm' 'box-feat-1'")];
 const isRmCmd = (cmd: string) => cmd.includes("'docker' 'rm'");
 const noSuchImage = (args: readonly string[]): Reply | undefined =>
   guest(args).includes("'image' 'inspect'") ? { code: 1, stderr: 'Error: No such image: x' } : undefined;
@@ -122,7 +124,7 @@ describe('TarfaBoxBackend.start', () => {
     await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('resolving the base failed');
     const cmds = shell.guestCmds();
     expect(cmds.findIndex((c) => c.includes("'docker' 'run'"))).toBeGreaterThan(-1);
-    expect(cmds.at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(cmds.slice(-2)).toEqual(REMOVAL);
   });
 
   it('says so when removing the box also fails', async () => {
@@ -225,7 +227,7 @@ describe('TarfaBoxBackend.collect', () => {
     const cmds = shell.guestCmds();
     const at = (match: (c: string) => boolean) => cmds.findIndex(match);
     expect(at((c) => c.includes('tar -czf -'))).toBeGreaterThan(at((c) => c.includes('rev-list --count --all --not HEAD')));
-    expect(at(isRmCmd)).toBe(cmds.length - 1);
+    expect(at(isRmCmd)).toBe(cmds.length - 2);
   });
 
   it("keeps the box when saving its Claude sessions fails", async () => {
@@ -250,7 +252,7 @@ describe('TarfaBoxBackend.collect', () => {
     const bundle = await boxCommitBundle();
     const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : undefined)));
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: true });
-    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(shell.guestCmds().slice(-2)).toEqual(REMOVAL);
     expect(git(project, 'log', '-1', '--format=%s', 'box/feat-1').toString().trim()).toBe('from the box');
   });
 
@@ -283,7 +285,7 @@ describe('TarfaBoxBackend.collect', () => {
     const at = (match: (c: string) => boolean) => cmds.findIndex(match);
     expect(at(isStatusCmd)).toBeGreaterThan(at((c) => c.includes('git bundle create')));
     expect(at((c) => c.includes('rev-list --count --all --not HEAD'))).toBeGreaterThan(at(isStatusCmd));
-    expect(at(isRmCmd)).toBe(cmds.length - 1);
+    expect(at(isRmCmd)).toBe(cmds.length - 2);
   });
 
   it('fetches, then keeps the box when git status fails in it', async () => {
@@ -329,7 +331,7 @@ describe('TarfaBoxBackend.collect', () => {
     expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 0, removed: true });
     const status = shell.guestCmds().find((c) => c.includes('status --porcelain'))!;
     expect(status).toContain("'bash' '-c'");
-    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(shell.guestCmds().slice(-2)).toEqual(REMOVAL);
   });
 
   it('keeps a box with no new commits but uncommitted changes', async () => {
@@ -451,7 +453,7 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     const tgz = execFileSync('tar', ['-czf', '-', '-C', tmp, 'acme']);
     const shell = new HostShell((_cmd, args) => (guest(args).includes('tar -czf -') ? { stdout: tgz } : undefined));
     await backend(shell).remove('feat-1');
-    expect(shell.guestCmds()).toEqual([expect.stringContaining('tar -czf -'), expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
+    expect(shell.guestCmds()).toEqual([expect.stringContaining('tar -czf -'), ...REMOVAL]);
     expect(await readdir(join(tmp, 'state', 'sessions'))).toHaveLength(1);
   });
 
@@ -459,7 +461,7 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
   it('removes the box even when saving its sessions fails', async () => {
     const shell = new FakeShell((_cmd, args) => (guest(args).includes('tar -czf -') ? { code: 2 } : undefined));
     await backend(shell).remove('feat-1');
-    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(shell.guestCmds().slice(-2)).toEqual(REMOVAL);
   });
 
   it('bounds the save before a removal to the short step timeout', async () => {
@@ -567,7 +569,7 @@ describe('TarfaBoxBackend channel', () => {
   it('removes the box when installing the channel fails', async () => {
     const shell = new FakeShell((_cmd, args) => (guest(args).includes('channel.cjs install') ? { code: 1, stderr: 'boom' } : undefined));
     await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow(/installing the box channel failed/);
-    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+    expect(shell.guestCmds().slice(-2)).toEqual(REMOVAL);
   });
 
   describe('readChannel', () => {

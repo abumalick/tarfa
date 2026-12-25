@@ -22,6 +22,11 @@ function positiveInteger(value: number, name: string): number {
   return value;
 }
 
+/** Each box has a bridge of its own, so no box reaches another's ports or sees its traffic. */
+export function boxNetwork(name: string): string {
+  return `box-${parseBoxName(name)}`;
+}
+
 export function containerArgs(b: BoxSpec): string[] {
   const name = parseBoxName(b.name);
   const mem = `${positiveInteger(b.memMiB, 'memMiB')}m`;
@@ -44,6 +49,7 @@ export function containerArgs(b: BoxSpec): string[] {
     'docker', 'run', '-d',
     '--name', `box-${name}`,
     '--hostname', name,
+    '--network', boxNetwork(name),
     '--restart', 'unless-stopped',
     '--pull', 'never',
     // tini as PID 1 reaps the orphans of tmux and the agent and passes signals on to the entrypoint.

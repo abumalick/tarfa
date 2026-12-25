@@ -69,6 +69,44 @@ describe('createBox', () => {
     expect(argv.at(-1)).toBe('tarfa-box-agent');
   });
 
+  it('puts the box on a network of its own, made before the box', async () => {
+    const shell = new FakeShell();
+    await createBox(shell, target, { name: 'feat-1' });
+    const argvs = shell.guestCmds().map(guestArgv);
+    const net = argvs.findIndex((a) => a[1] === 'network');
+    expect(argvs[net]).toEqual(['docker', 'network', 'create', 'box-feat-1']);
+    const run = argvs.findIndex((a) => a[1] === 'run');
+    expect(net).toBeLessThan(run);
+    expect(argvs[run]![argvs[run]!.indexOf('--network') + 1]).toBe('box-feat-1');
+  });
+
+  it('reuses the network a crashed create left behind', async () => {
+    const shell = new FakeShell((cmd) =>
+      cmd.includes("'network' 'create'") ? { code: 1, stderr: 'Error response from daemon: network with name box-feat-1 already exists' } : undefined,
+    );
+    await createBox(shell, target, { name: 'feat-1' });
+    expect(guestArgv(shell.guestCmds().at(-1)!)[1]).toBe('run');
+  });
+
+  it('refuses to run the box when its network cannot be made', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'network' 'create'") ? { code: 1, stderr: 'could not find an available, non-overlapping IPv4 address pool' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('docker network create failed (exit 1): could not find an available');
+    expect(shell.guestCmds().some((c) => c.includes("'docker' 'run'"))).toBe(false);
+  });
+
+  it('removes the network again when the box does not start', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toThrow('no such image');
+    expect(guestArgv(shell.guestCmds().at(-1)!)).toEqual(['docker', 'network', 'rm', 'box-feat-1']);
+  });
+
+  it('leaves the network of a box another create took the name of', async () => {
+    const conflict = 'docker: Error response from daemon: Conflict. The container name "/box-feat-1" is already in use by container "0123abcd".';
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: conflict } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-1' })).rejects.toBeInstanceOf(BoxExistsError);
+    expect(shell.guestCmds().some((c) => c.includes("'network' 'rm'"))).toBe(false);
+  });
+
   it('runs the image it is given', async () => {
     const shell = new FakeShell();
     await createBox(shell, target, { name: 'feat-1', image: 'tarfa-box-recipe-acme' });
@@ -113,10 +151,23 @@ describe('listBoxes', () => {
 });
 
 describe('removeBox', () => {
-  it('force-removes the container with its volumes', async () => {
+  it('force-removes the container with its volumes, then its network', async () => {
     const shell = new FakeShell();
     await removeBox(shell, target, 'feat-1');
-    expect(guestArgv(shell.guestCmds()[0]!)).toEqual(['docker', 'rm', '-f', '-v', 'box-feat-1']);
+    expect(shell.guestCmds().map(guestArgv)).toEqual([
+      ['docker', 'rm', '-f', '-v', 'box-feat-1'],
+      ['docker', 'network', 'rm', 'box-feat-1'],
+    ]);
+  });
+
+  it('takes a missing network as removed: a box made before boxes had one', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'network' 'rm'") ? { code: 1, stderr: 'Error response from daemon: network box-feat-1 not found' } : undefined));
+    await removeBox(shell, target, 'feat-1');
+  });
+
+  it('reports a network that will not go', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'network' 'rm'") ? { code: 1, stderr: 'error while removing network: network box-feat-1 has active endpoints' } : undefined));
+    await expect(removeBox(shell, target, 'feat-1')).rejects.toThrow('docker network rm failed (exit 1): error while removing network');
   });
 
   it('validates the name first', async () => {

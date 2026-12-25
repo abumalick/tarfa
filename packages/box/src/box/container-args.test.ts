@@ -31,6 +31,7 @@ describe('containerArgs', () => {
     expect(flag(args, '--restart')).toBe('unless-stopped');
     expect(args).toContain('--cgroupns=private');
     expect(args).toContain('--init');
+    expect(flag(args, '--network')).toBe('box-feat-1');
     expect(args.at(-1)).toBe(BOX_IMAGE);
   });
 

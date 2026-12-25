@@ -1,7 +1,7 @@
 import type { Shell, ShellResult } from '../ports/shell';
 import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, containerArgs } from './container-args';
+import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs } from './container-args';
 import { BoxExistsError, parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
@@ -73,10 +73,17 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
   });
   const names = (await mustGuest(shell, target, 'docker ps', sudo(['docker', 'ps', '-a', '--format', '{{.Names}}']))).stdout.toString().split('\n');
   if (names.includes(`box-${opts.name}`)) throw new BoxExistsError(opts.name);
+  const network = boxNetwork(opts.name);
+  const made = await guestExec(shell, target, sudo(['docker', 'network', 'create', network]));
+  // Left by a create that died before its box ran: no box of this name uses it.
+  if (made.code !== 0 && !/already exists/.test(made.stderr)) throw new Error(`docker network create failed (exit ${made.code}): ${made.stderr.trim()}`);
   // A create racing this one can take the name between the check and the run: docker refuses it.
   const run = await guestExec(shell, target, sudo(args));
   if (run.code !== 0 && /Conflict\. The container name .* is already in use/.test(run.stderr)) throw new BoxExistsError(opts.name);
-  if (run.code !== 0) throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
+  if (run.code !== 0) {
+    await guestExec(shell, target, sudo(['docker', 'network', 'rm', network])).catch(() => undefined);
+    throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
+  }
 }
 
 export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ name: string; state: string; memMiB: number }[]> {
@@ -92,6 +99,9 @@ export async function listBoxes(shell: Shell, target: GuestTarget): Promise<{ na
 export async function removeBox(shell: Shell, target: GuestTarget, name: string): Promise<void> {
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
+  const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));
+  // A box made before boxes had a network of their own has none.
+  if (gone.code !== 0 && !/not found/.test(gone.stderr)) throw new Error(`docker network rm failed (exit ${gone.code}): ${gone.stderr.trim()}`);
 }
 
 export function boxExecFor(shell: Shell, target: GuestTarget, name: string): BoxExec {
