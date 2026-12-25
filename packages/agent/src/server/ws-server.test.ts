@@ -3221,8 +3221,7 @@ describe('WsServer POST /message', () => {
     expect((await post('/hooks', { sessionName: 'perch-child-1', event: 'Stop', claude: {} })).status).toBe(204);
     expect(status.get('perch-child-1')).toBe('working');
     socket.send(JSON.stringify({ type: 'list' }));
-    let list = await nextMessage(socket);
-    while (list.type !== 'workspaces') list = await nextMessage(socket);
+    const list = await replyOfType(socket, 'workspaces');
     expect(list.workspaces.find((w) => w.id === 'perch-child-1')).toMatchObject({ waitingOn: 'parent' });
   });
 
