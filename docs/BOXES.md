@@ -58,7 +58,10 @@ Details and wordings in `docs/WORKSPACES.md`; the rules:
   the box's new commits into `box/<id>` in the project and removes the box. Before any removal
   the box is checked: it is kept, with whatever was fetched, when its work tree has changes
   (untracked files included) or when it holds commits HEAD does not reach (a stash, another
-  branch), and when that check or the fetch fails. Text from the box (its errors) is stripped of
+  branch), and when that check or the fetch fails. Just before the removal the box's Claude
+  Code transcripts are saved to the box state dir (README, "Saved sessions"); a failed save (a stopped
+  box, transcripts past the 256 MiB cap) keeps the box too, with the error and the way out:
+  `pnpm box rm <id> --discard-sessions`. Text from the box (its errors) is stripped of
   control characters before it reaches the log, `tarfa close` or the phone.
   `tarfa close` waits for the collect and prints its result; the phone's close does not.
 - **Park** is refused (`park-boxed`): the box would run on unseen.
@@ -235,7 +238,7 @@ and again after every base image build. What a working recipe taught:
 - **Reviewing the work.** A close leaves `box/<id>` in the project: review, merge or delete it
   by hand. It also leaves the recorded base, `refs/box-base/<id>`: `pnpm box fetch <id> --repo
   <project> --forget` drops it. A kept box (dirty, or an error) and an orphan box stay until `pnpm box fetch <id>
-  --repo <project>` and `pnpm box rm <id>` (then `pnpm box fetch <id> --repo <project>
+  --repo <project>` and `pnpm box rm <id>`, which saves its sessions first (then `pnpm box fetch <id> --repo <project>
   --forget`).
 - **Attention past the hooks.** A boxed pane's OSC 7501 is never read (above), so an Esc
   interrupt, which fires no hook, leaves a boxed workspace `working`: look at it.

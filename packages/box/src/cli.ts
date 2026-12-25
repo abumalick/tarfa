@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './box/boxes';
 import { BOX_IMAGE, parseCpus, parseMemMiB } from './box/container-args';
 import { parseBoxName } from './box/name';
+import { saveSessions } from './box/sessions';
 import { loadConfig } from './config';
 import { DEFAULT_ALLOWLIST, readAllowlistExtras } from './egress/default-allowlist';
 import { startEgressProxy } from './egress/proxy';
@@ -20,7 +21,7 @@ import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Re
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
 
-const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build [--recipe <recipe>]\n       pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]\n       pnpm box ls | rm <name> | attach <name>\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
+const USAGE = 'usage: pnpm box vm up|down|status\n       pnpm box image build [--recipe <recipe>]\n       pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]\n       pnpm box ls | attach <name>\n       pnpm box rm <name> [--discard-sessions]   (saves its Claude sessions first; refuses when that fails)\n       pnpm box exec <name> -- <command…>\n       pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]\n       pnpm box fetch <name> --repo <path> [--force]\n       pnpm box fetch <name> --repo <path> --forget   (drops the recorded base; run it after pnpm box rm)\n       pnpm box proxies   (foreground; what the tarfa-box-proxies unit runs)';
 const KEY_PATH = join(CONFIG_DIR, 'anthropic-key');
 const SUBSCRIPTION_TOKEN_PATH = join(CONFIG_DIR, 'claude-oauth-token');
 const UPSTREAM = new URL('https://api.anthropic.com');
@@ -189,6 +190,22 @@ async function runFetch(args: string[]): Promise<void> {
   console.log(`${result.ref}: ${result.commits} new commit${result.commits === 1 ? '' : 's'}\n${result.diffstat}`);
 }
 
+async function runRm(args: string[]): Promise<void> {
+  const discard = flag(args, '--discard-sessions');
+  const [name, ...rest] = args;
+  if (name === undefined || rest.length > 0) throw new Error(USAGE);
+  const shell = new NodeShell();
+  const target = await guestTarget();
+  if (!discard) {
+    const file = await saveSessions(shell, boxExecFor(shell, target, parseBoxName(name)), name, { dir: target.paths.sessionsDir }).catch((error: unknown) => {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; box ${name} kept (--discard-sessions removes it anyway)`);
+    });
+    console.log(file === undefined ? `box ${name} has no Claude session to save` : `Claude sessions saved to ${file}`);
+  }
+  await removeBox(shell, target, parseBoxName(name));
+  console.log(`box ${name} removed`);
+}
+
 async function runCreate(args: string[]): Promise<void> {
   const mem = option(args, '--mem');
   const cpus = option(args, '--cpus');
@@ -237,9 +254,7 @@ async function main(argv: readonly string[]): Promise<number | undefined> {
       }
       return 0;
     case 'rm':
-      if (action === undefined || rest.length > 0) throw new Error(USAGE);
-      await removeBox(new NodeShell(), await guestTarget(), parseBoxName(action));
-      console.log(`box ${action} removed`);
+      await runRm(argv.slice(1));
       return 0;
     case 'push':
       await runPush(argv.slice(1));

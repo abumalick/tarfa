@@ -7,6 +7,7 @@ import { parseBoxName } from '@tarfa/box/name';
 import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
+import { saveSessions } from '@tarfa/box/sessions';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
 import { fetchOut, hostEnv, NoNewCommitsError, printable, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
 import { boxPaths, guestExec, sshArgs, vmStatus, type GuestTarget } from '@tarfa/box/vm';
@@ -139,6 +140,11 @@ export class TarfaBoxBackend implements BoxBackend {
     if (unfetched instanceof Error) return { fetched, removed: false, error: unfetched.message };
     if (unfetched) return { fetched, removed: false, kept: 'dirty' };
     try {
+      await this.saveSessions(name, this.shell);
+    } catch (error) {
+      return { fetched, removed: false, error: `${clean(error).message} (pnpm box rm ${name} --discard-sessions removes it without saving)` };
+    }
+    try {
       await removeBox(this.quick, this.target, name);
       return { fetched, removed: true };
     } catch (error) {
@@ -238,7 +244,14 @@ export class TarfaBoxBackend implements BoxBackend {
     return result.stdout.toString('utf8').split('\n').filter((name) => name !== '');
   }
 
+  // Kept for a later read of what the box did (mistakes, prompt injection, exfiltration).
+  private saveSessions(name: string, shell: Shell): Promise<string | undefined> {
+    return saveSessions(shell, boxExecFor(shell, this.target, name), name, { dir: this.target.paths.sessionsDir });
+  }
+
+  /** Best-effort and short on the sessions: it removes a box that failed to start, which must not run on unseen. */
   async remove(name: string): Promise<void> {
+    await this.saveSessions(name, this.quick).catch(() => undefined);
     await removeBox(this.quick, this.target, name).catch((error: unknown) => {
       throw clean(error);
     });

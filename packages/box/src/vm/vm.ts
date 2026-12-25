@@ -38,6 +38,8 @@ export interface BoxPaths {
   knownHosts: string;
   egressSocket: string;
   modelSocket: string;
+  /** Each removed box's Claude Code transcripts, as the box left them (`saveSessions`). */
+  sessionsDir: string;
 }
 
 export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
@@ -51,6 +53,7 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     knownHosts: join(stateDir, 'known_hosts'),
     egressSocket: join(stateDir, 'egress.sock'),
     modelSocket: join(stateDir, 'model.sock'),
+    sessionsDir: join(stateDir, 'sessions'),
   };
 }
 

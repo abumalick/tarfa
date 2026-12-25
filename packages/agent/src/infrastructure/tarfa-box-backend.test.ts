@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -209,9 +209,42 @@ describe('TarfaBoxBackend.collect', () => {
   const isStatusCmd = (c: string) => c.includes('status --porcelain');
   const isRevList = (args: readonly string[]) => guest(args).includes('rev-list --count --all --not HEAD');
   const isRm = (args: readonly string[]) => guest(args).includes("'docker' 'rm'");
-  // A box with nothing beyond HEAD, unless `reply` says otherwise.
+  const isSave = (args: readonly string[]) => guest(args).includes('tar -czf -');
+  // A box with nothing beyond HEAD and no Claude session, unless `reply` says otherwise.
   const inBox = (reply: (args: readonly string[]) => Reply | undefined = () => undefined) => (_cmd: string, args: readonly string[]) =>
-    reply(args) ?? (isRevList(args) ? { stdout: Buffer.from('0\n') } : undefined);
+    reply(args) ?? (isRevList(args) ? { stdout: Buffer.from('0\n') } : isSave(args) ? { code: 3 } : undefined);
+  const sessionsTgz = () => execFileSync('tar', ['-czf', '-', '-C', tmp, 'acme']);
+  const savedSessions = () => readdir(join(tmp, 'state', 'sessions')).catch(() => []);
+
+  it("saves the box's Claude sessions, then removes it", async () => {
+    const bundle = await boxCommitBundle();
+    const tgz = sessionsTgz();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isSave(args) ? { stdout: tgz } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({ fetched: 1, removed: true });
+    expect(await savedSessions()).toEqual([expect.stringMatching(/^feat-1-\d{8}T\d{6}Z\.tar\.gz$/)]);
+    const cmds = shell.guestCmds();
+    const at = (match: (c: string) => boolean) => cmds.findIndex(match);
+    expect(at((c) => c.includes('tar -czf -'))).toBeGreaterThan(at((c) => c.includes('rev-list --count --all --not HEAD')));
+    expect(at(isRmCmd)).toBe(cmds.length - 1);
+  });
+
+  it("keeps the box when saving its Claude sessions fails", async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isSave(args) ? { code: 2, stderr: 'tar: disk full' } : undefined)));
+    expect(await backend(shell).collect('feat-1', project)).toEqual({
+      fetched: 1,
+      removed: false,
+      error: "saving the box's Claude sessions failed (exit 2): tar: disk full (pnpm box rm feat-1 --discard-sessions removes it without saving)",
+    });
+    expect(shell.guestCmds().some(isRmCmd)).toBe(false);
+  });
+
+  it("does not save the sessions of a box it keeps for its work", async () => {
+    const bundle = await boxCommitBundle();
+    const shell = new HostShell(inBox((args) => (isBundle(args) ? { stdout: bundle } : isStatus(args) ? { stdout: Buffer.from('?? notes.txt\n') } : undefined)));
+    await backend(shell).collect('feat-1', project);
+    expect(shell.guestCmds().some((c) => c.includes('tar -czf -'))).toBe(false);
+  });
 
   it('fetches the commits, then removes the box', async () => {
     const bundle = await boxCommitBundle();
@@ -414,10 +447,25 @@ describe('TarfaBoxBackend.list and attachArgv', () => {
     await expect(backend(new HostShell()).branches(tmp)).rejects.toThrow(`listing the box branches of ${tmp} failed`);
   });
 
-  it('removes a box with its volumes', async () => {
-    const shell = new FakeShell();
+  it('removes a box with its volumes, saving its Claude sessions first', async () => {
+    const tgz = execFileSync('tar', ['-czf', '-', '-C', tmp, 'acme']);
+    const shell = new HostShell((_cmd, args) => (guest(args).includes('tar -czf -') ? { stdout: tgz } : undefined));
     await backend(shell).remove('feat-1');
-    expect(shell.guestCmds()).toEqual([expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
+    expect(shell.guestCmds()).toEqual([expect.stringContaining('tar -czf -'), expect.stringContaining("'docker' 'rm' '-f' '-v' 'box-feat-1'")]);
+    expect(await readdir(join(tmp, 'state', 'sessions'))).toHaveLength(1);
+  });
+
+  // It removes a box that failed to start, whose Claude Code would otherwise work on unseen.
+  it('removes the box even when saving its sessions fails', async () => {
+    const shell = new FakeShell((_cmd, args) => (guest(args).includes('tar -czf -') ? { code: 2 } : undefined));
+    await backend(shell).remove('feat-1');
+    expect(shell.guestCmds().at(-1)).toContain("'docker' 'rm' '-f' '-v' 'box-feat-1'");
+  });
+
+  it('bounds the save before a removal to the short step timeout', async () => {
+    const shell = new FakeShell((_cmd, args) => (guest(args).includes('tar -czf -') ? { code: 3 } : undefined));
+    await backend(shell).remove('feat-1');
+    expect(shell.calls.find((c) => c.cmd === 'ssh' && guest(c.args).includes('tar -czf -'))!.timeoutMs).toBe(60_000);
   });
 });
 

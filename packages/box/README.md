@@ -60,7 +60,7 @@ host side of `--extra` must be absolute paths; relative ones are refused.
 | `pnpm box image build [--recipe <recipe>]` | Builds the box image in the VM, through the egress proxy; with `--recipe`, the recipe's project image. |
 | `pnpm box create <name> [--recipe <recipe>] [--mem 2g] [--cpus 2]` | Starts a box (default 2048 MiB, 2 CPUs, 4096 pids, Sysbox); with `--recipe`, on its image and with its caps. |
 | `pnpm box ls` | Lists boxes with their state and memory cap. |
-| `pnpm box rm <name>` | Removes a box and its nested Docker data. |
+| `pnpm box rm <name> [--discard-sessions]` | Saves the box's Claude sessions (below), then removes the box and its nested Docker data. Refuses when the save fails (a stopped box, say); `--discard-sessions` removes it without saving. |
 | `pnpm box exec <name> -- <command…>` | Runs a command as `agent` in `/work`; stdin is passed on. Output past 16 MiB stops the command with an error. |
 | `pnpm box attach <name>` | Attaches to the box's tmux session, where Claude Code runs. |
 | `pnpm box push <name> --repo <path> [--ref HEAD] [--extra host:box …] [--brief-file <path>] [--model <model>] [--name <session>] [--force]` | Copies a commit into `/work` as a bundle, plus extra files and the recipe's seed extras, then writes the launch data, which starts Claude Code. |
@@ -125,6 +125,18 @@ The brief is used once: on launch the session renames `ready` to `started`. A bo
 and notes but no brief; if that fails (no session to continue), it starts a fresh claude, still
 without the brief. Each push clears the whole dir, `started` included, but does not restart a
 claude that is already running: the new launch data applies at the box's next start.
+
+## Saved sessions
+
+Before a box is removed, its Claude Code transcripts (`~agent/.claude/projects`) are copied out
+to `~/.local/share/tarfa-box/sessions/<name>-<UTC time>.tar.gz` (mode 0600, in a 0700 dir), so
+what the agent did can be read later for mistakes, prompt injection or exfiltration. `pnpm box
+rm`, a workspace close (`docs/BOXES.md`) and the cleanup of a box that failed to start all save
+first; only that last one removes the box when the save fails. A box with no `projects` dir (its
+Claude Code never ran) saves nothing. The archive is read through `docker exec` (`docker cp`
+fails on a freshly created Sysbox box), capped at 256 MiB (a box past it is kept until `--discard-sessions`), checked whole with `tar -tzf` and never
+extracted on the host. The box wrote it: it is evidence of what the box chose to leave, not a
+tamper-proof record, and a hostile box can make it say anything. Nothing prunes the directory.
 
 ## Live tests
 
