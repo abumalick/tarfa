@@ -101,13 +101,24 @@ describe('createBox', () => {
 
   it("records the box's role once it runs, clears one an earlier box of the name left, and records none for a box that did not start", async () => {
     await createBox(new FakeShell(), target, { name: 'feat-5', role: 'dev' });
-    expect(boxRole(target.paths.rolesDir, 'feat-5')).toBe('dev');
-    await saveBoxRole(target.paths.rolesDir, 'feat-6', 'dev');
+    expect(boxRole(target.paths.boxRolesDir, 'feat-5')).toBe('dev');
+    await saveBoxRole(target.paths.boxRolesDir, 'feat-6', 'dev');
     await createBox(new FakeShell(), target, { name: 'feat-6' });
-    expect(boxRole(target.paths.rolesDir, 'feat-6')).toBeUndefined();
+    expect(boxRole(target.paths.boxRolesDir, 'feat-6')).toBeUndefined();
     const failing = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
     await expect(createBox(failing, target, { name: 'feat-7', role: 'dev' })).rejects.toThrow();
-    expect(boxRole(target.paths.rolesDir, 'feat-7')).toBeUndefined();
+    expect(boxRole(target.paths.boxRolesDir, 'feat-7')).toBeUndefined();
+  });
+
+  it('saves no token, and removes the box and its network, when its role cannot be recorded', async () => {
+    const blocked = { paths: { ...target.paths, boxRolesDir: '/proc/tarfa-box-no-such-dir/box-roles' }, sshPort: 47122 };
+    const shell = new FakeShell();
+    await expect(createBox(shell, blocked, { name: 'feat-9', role: 'dev' })).rejects.toThrow();
+    expect(await boxOfToken(target.paths.tokensDir, tokenOf(shell))).toBeUndefined();
+    expect(shell.guestCmds().map(guestArgv).slice(-2)).toEqual([
+      ['docker', 'rm', '-f', '-v', 'box-feat-9'],
+      ['docker', 'network', 'rm', 'box-feat-9'],
+    ]);
   });
 
   it('saves no token for a box that did not start', async () => {
@@ -221,7 +232,7 @@ describe('removeBox', () => {
   it('forgets the box role with it', async () => {
     await createBox(new FakeShell(), target, { name: 'feat-8', role: 'dev' });
     await removeBox(new FakeShell(), target, 'feat-8');
-    expect(boxRole(target.paths.rolesDir, 'feat-8')).toBeUndefined();
+    expect(boxRole(target.paths.boxRolesDir, 'feat-8')).toBeUndefined();
   });
 
   it('forgets the box token before removing anything', async () => {

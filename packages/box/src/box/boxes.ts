@@ -91,14 +91,15 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
     throw new Error(`docker run failed (exit ${run.code}): ${run.stderr.trim()}`);
   }
   // Saved only by the create whose box runs, so a create that lost the name never touches the
-  // winner's token. It replaces the token of an earlier box of this name that an older release
-  // removed without forgetting it. The box makes no request before its launch data is pushed.
+  // winner's token or role. They replace those of an earlier box of this name that was removed
+  // without forgetting them. The role first: until the token names the box, no record grants anything.
   try {
+    if (opts.role === undefined) await forgetBoxRole(target.paths.boxRolesDir, opts.name);
+    else await saveBoxRole(target.paths.boxRolesDir, opts.name, opts.role);
     await saveBoxToken(target.paths.tokensDir, opts.name, token);
-    if (opts.role === undefined) await forgetBoxRole(target.paths.rolesDir, opts.name);
-    else await saveBoxRole(target.paths.rolesDir, opts.name, opts.role);
   } catch (error) {
     await forgetBoxToken(target.paths.tokensDir, opts.name).catch(() => undefined);
+    await forgetBoxRole(target.paths.boxRolesDir, opts.name).catch(() => undefined);
     await guestExec(shell, target, sudo(['docker', 'rm', '-f', '-v', `box-${opts.name}`])).catch(() => undefined);
     await dropNetwork();
     throw error;
@@ -120,7 +121,7 @@ export async function removeBox(shell: Shell, target: GuestTarget, name: string)
   // First, so the box's token names it nowhere before anything else of it goes. A box whose removal
   // then fails is left without its identity: it can only be removed.
   await forgetBoxToken(target.paths.tokensDir, box);
-  await forgetBoxRole(target.paths.rolesDir, box);
+  await forgetBoxRole(target.paths.boxRolesDir, box);
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
   const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));

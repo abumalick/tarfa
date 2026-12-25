@@ -149,14 +149,17 @@ A role is what a box may do beyond the base, kept in `~/.config/tarfa-box/roles/
 { "allow": ["demo.example.com", "*.example.org"] }
 ```
 
-Each entry is a host name or `*.` and one, in the allowlist's syntax, with no scheme, port or IP.
-A box gets its role from its recipe's `role`, at create, and nowhere else: there is no flag to
-pick one, so an agent that can create boxes cannot widen its own reach. The role is recorded on the
+Each entry is a host name or `*.` and a name of two labels or more, in the allowlist's syntax,
+with no scheme, port or IP. `*.example.org` opens everything under it: never write `*.co.uk` or
+another public suffix. A box gets its role from its project's recipe, at create, and nowhere else:
+there is no flag to pick one. Whoever creates a box still chooses the project (`tarfa spawn --box
+<path>`, `pnpm box create --recipe`), so a host-side agent can name another project to get its
+role; a box itself cannot create boxes. The role is recorded on the
 host in `~/.local/share/tarfa-box/box-roles/<name>` (0600), written once the box runs and removed
 with it, beside the box's token. The egress proxy gives a box the base list (default, plus
 `allowlist.txt`) and its role's hosts, read from the role file on every request, so an edit takes
 effect at once. A box with no role, whose role is gone or whose role file does not parse gets the
-base list only (the proxy says so on stderr). The model proxy treats every role alike.
+base list only (the proxy says so on stderr, once per box and failure). The model proxy treats every role alike.
 
 What roles do not do yet:
 - **No secrets.** Nothing from a role reaches a box. Credentials a role will use go to host-side

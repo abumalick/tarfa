@@ -178,7 +178,7 @@ describe('TarfaBoxBackend.start', () => {
     let whileRunning: string | undefined;
     const shell = new FakeShell((cmd, args) => {
       if (cmd === 'git') {
-        whileRunning = boxRole(target.paths.rolesDir, 'feat-1');
+        whileRunning = boxRole(target.paths.boxRolesDir, 'feat-1');
         return { code: 128, stderr: 'stop here' };
       }
       if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
@@ -186,7 +186,7 @@ describe('TarfaBoxBackend.start', () => {
     });
     await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('stop here');
     expect(whileRunning).toBe('dev');
-    expect(boxRole(target.paths.rolesDir, 'feat-1')).toBeUndefined();
+    expect(boxRole(target.paths.boxRolesDir, 'feat-1')).toBeUndefined();
   });
 
   it('refuses a recipe naming a role that does not exist, before creating anything', async () => {

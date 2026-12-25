@@ -44,6 +44,8 @@ describe('loadRole', () => {
     [{ allow: ['example.com:8080'] }, 'not a host'],
     [{ allow: ['*'] }, 'not a host'],
     [{ allow: ['*.com.'] }, 'not a host'],
+    [{ allow: ['*.com'] }, 'not a host'],
+    [{ allow: ['*.*.example.com'] }, 'not a host'],
     [{ allow: ['10.0.0.1'] }, 'not a host'],
     [{ allow: [''] }, 'not a host'],
     [{ allow: ['a b'] }, 'not a host'],
@@ -95,6 +97,7 @@ describe('roleAllowOf', () => {
     const allow = roleAllowOf({ rolesDir: roles, recordsDir: records, warn: (w) => warnings.push(w) });
     expect(allow('feat-1')).toEqual([]);
     expect(allow('feat-2')).toEqual([]);
+    expect(allow('feat-1')).toEqual([]);
     expect(warnings).toHaveLength(2);
     expect(warnings[0]).toContain('feat-1');
   });

@@ -4,7 +4,7 @@ const ALLOWED_PORTS = new Set([80, 443]);
 const HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
 // WHATWG URL parsing reads a name whose last label is numeric as an IPv4 address (inet_aton
 // forms such as 2130706433, 0x7f.1 or 017700000001), so such a name is never a hostname.
-const NUMERIC_LAST_LABEL = /(^|\.)(\d+|0x[0-9a-f]*)$/;
+export const NUMERIC_LAST_LABEL = /(^|\.)(\d+|0x[0-9a-f]*)$/;
 
 function normalizeHost(host: string): string {
   const lower = host.toLowerCase();

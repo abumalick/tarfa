@@ -39,7 +39,7 @@ async function runProxies(): Promise<void> {
   const config = await loadConfig();
   const paths = boxPaths();
   const identify = (token: string) => boxOfToken(paths.tokensDir, token);
-  const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.rolesDir, warn: (w) => process.stderr.write(`tarfa-box egress: ${w}\n`) });
+  const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn: (w) => process.stderr.write(`tarfa-box egress: ${w}\n`) });
   const egress = await startEgressProxy({
     socketPath: paths.egressSocket,
     list: (box) => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras(), ...roleAllow(box)],
@@ -168,7 +168,7 @@ async function runPush(args: string[]): Promise<void> {
   if (briefFile !== undefined) requireAbsolute(briefFile, 'brief file');
   const shell = new NodeShell();
   const recipe = recipeFor(repo, loadRecipes());
-  requireBoxRole((await guestTarget()).paths.rolesDir, parseBoxName(name), recipe?.role);
+  requireBoxRole((await guestTarget()).paths.boxRolesDir, parseBoxName(name), recipe?.role);
   if (recipe?.seed !== undefined) {
     console.log(`running seed of recipe ${recipe.name}`);
     extras.push(...(await runSeed(shell, recipe, repo, seedEnv())));

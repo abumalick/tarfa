@@ -206,7 +206,8 @@ repository (format and fields: `packages/box/README.md`, "Recipes"). A boxed wor
 by its project path (the project itself, a subfolder or one of its git worktrees) and gets its
 image, caps, seed extras, notes and role (its extra egress hosts, README "Roles"); `pnpm box
 image build --recipe <recipe>` builds the image, and again after every base image build. A role
-comes from the recipe only, never from the spawn, so a child cannot ask for more reach. What a working recipe taught:
+follows the project's recipe, never a flag of the spawn; whoever spawns chooses the project, and a
+box cannot spawn. What a working recipe taught:
 
 - **The box gets the commit, not the checkout.** Files that exist only on another branch, or
   only in the working tree, are not in `/work`. Put the recipe's own scripts in the image

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BOX_NAME_RE, parseBoxName } from '../box/name';
+import { NUMERIC_LAST_LABEL } from '../egress/allowlist';
 import { CONFIG_DIR } from '../paths';
 import { isRecord, parseJson } from '../shared';
 
@@ -14,9 +15,9 @@ export interface Role {
 
 export const ROLES_DIR = join(CONFIG_DIR, 'roles');
 
-// The allowlist's own match: a host name, or `*.` and one. No port, scheme, IP or trailing dot.
-const HOST = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/;
-const NUMERIC_LAST_LABEL = /(^|\.)(\d+|0x[0-9a-f]*)$/;
+// The allowlist's own match: a host name, or `*.` and a name of two labels or more (`*.com`
+// would open a whole top-level domain). No port, scheme, IP or trailing dot.
+const HOST = /^(\*\.[a-z0-9-]+\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/;
 
 function parseRoleName(name: string): string {
   if (!BOX_NAME_RE.test(name)) throw new Error(`invalid role name: ${JSON.stringify(name)}`);
@@ -75,14 +76,20 @@ export function boxRole(dir: string, box: string): string | undefined {
  * A box with no role, or whose role is gone or broken, gets none: it falls back to the base list.
  */
 export function roleAllowOf(opts: { rolesDir: string; recordsDir: string; warn: (message: string) => void }): (box: string | undefined) => string[] {
+  // Said once per box and failure, not on every request of a box whose role stays broken.
+  const warned = new Map<string, string>();
   return (box) => {
     if (box === undefined) return [];
     const role = boxRole(opts.recordsDir, box);
     if (role === undefined) return [];
     try {
-      return loadRole(role, opts.rolesDir).allow;
+      const allow = loadRole(role, opts.rolesDir).allow;
+      warned.delete(box);
+      return allow;
     } catch (error) {
-      opts.warn(`box ${box}: role ${role} unreadable, base list only: ${error instanceof Error ? error.message : String(error)}`);
+      const warning = `box ${box}: role ${role} unreadable, base list only: ${error instanceof Error ? error.message : String(error)}`;
+      if (warned.get(box) !== warning) opts.warn(warning);
+      warned.set(box, warning);
       return [];
     }
   };
