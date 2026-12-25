@@ -124,3 +124,103 @@ test.describe('crowded rows', () => {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 });
+
+// The wide layout's sidebar (240px, 320px from 1024px up) is narrower than a phone, and its rows
+// carry the same pills.
+test.describe('sidebar rows', () => {
+  let dev: FakeAgent;
+  let mac: FakeAgent;
+  const progress = { name: 'In progress', kind: 'active' as const };
+  const review = { name: 'Review', kind: 'waiting' as const };
+  const at = (id: string, folder: string, stage: typeof progress | typeof review, extra: Record<string, unknown> = {}) => ({
+    machineId: 'agent-machine-id',
+    id,
+    name: `${id}-a-name-long-enough-to-need-its-ellipsis`,
+    projectPath: `/home/u/workspace/${folder}`,
+    command: 'claude',
+    createdAt: 1,
+    lastActivityAt: Date.now() - 3_600_000,
+    status: 'needs-feedback',
+    stage: { ...stage, since: 1 },
+    ...extra,
+  });
+
+  test.beforeAll(async () => {
+    dev = await startFakeAgent([
+      at('acme-notes-2', 'acme/acme-notes', progress),
+      at('foo-12', 'foo', progress, { status: 'working' }),
+      at('storefront-4', 'acme/storefront', review, { status: 'working', parentId: 'foo-12' }),
+      at('storefront-3', 'acme/storefront', review),
+      at('solo-1', 'acme/solo', review, { status: 'working', waitingOn: 'parent' }),
+    ]);
+    mac = await startFakeAgent([at('billing-api-1', 'acme/billing-api', progress)]);
+    dev.stages = mac.stages = [progress, review];
+  });
+  test.afterAll(async () => {
+    await dev.close();
+    await mac.close();
+  });
+
+  for (const { width, grouped } of [
+    { width: 1280, grouped: false },
+    { width: 1000, grouped: false },
+    { width: 1000, grouped: true },
+  ]) {
+    test(`fit at ${width}px${grouped ? ', grouped by project' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const defaultPath = '/home/u/workspace';
+      await page.addInitScript(
+        ({ entries, grouped }) => {
+          localStorage.setItem('tarfa.machines', JSON.stringify(entries));
+          localStorage.setItem('tarfa.stagesView', '1');
+          if (grouped) localStorage.setItem('tarfa.groupByProject', '1');
+        },
+        {
+          grouped,
+          entries: [
+            await machineEntry(dev, { id: 'dev', name: 'dev', defaultPath }),
+            await machineEntry(mac, { id: 'mac', name: 'macbook', defaultPath }),
+          ],
+        },
+      );
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Show 1 child workspace' }).click();
+      await expect(page.locator('.row')).toHaveCount(6);
+      await expect(page.locator('section.project')).toHaveCount(grouped ? 5 : 0);
+
+      const cut = (selector: string) =>
+        page.evaluate(
+          (sel) => [...document.querySelectorAll(sel)].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+          selector,
+        );
+      expect(await cut('.row .path-line')).toEqual([]);
+      expect(await cut('.row .id-folder')).toEqual([]);
+      if (width >= 1024) expect(await cut('.row .path')).toEqual([]);
+      const rows = await page.evaluate(() =>
+        [...document.querySelectorAll('.row')]
+          .filter((row) => row.querySelector('.path'))
+          .map((row) => {
+            const box = (sel: string) => row.querySelector(sel)!.getBoundingClientRect();
+            const [path, badge, id] = [box('.path'), box('.badge'), box('.workspace-id')];
+            return {
+              badge: row.querySelector('.badge')!.textContent,
+              folderWidth: path.width,
+              sharesLine: badge.top < path.bottom && path.top < badge.bottom,
+              pillsBelow: id.top >= path.bottom && id.top >= badge.bottom,
+            };
+          }),
+      );
+      expect(rows).toHaveLength(grouped ? 1 : 6);
+      for (const row of rows) {
+        expect(row.folderWidth, row.badge!).toBeGreaterThanOrEqual(56);
+        expect(row.pillsBelow, row.badge!).toBe(true);
+        // At 240px only the short badge leaves the folder enough room beside a row's button.
+        if (row.badge === 'Working' || (width >= 1024 && row.badge === 'Needs you')) {
+          expect(row.sharesLine, row.badge!).toBe(true);
+        }
+      }
+      // Only the child filed under its orchestrator's stage names its own.
+      await expect(page.locator('.row .stage')).toHaveText(['Review']);
+    });
+  }
+});
