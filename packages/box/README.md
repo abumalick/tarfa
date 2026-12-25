@@ -189,15 +189,23 @@ request and every other host are tunnelled untouched, so they need the list as b
   credentials and the broker adds them. Downloads GitHub redirects to (`codeload.github.com`,
   `objects.githubusercontent.com`) are plain tunnels: list them in the role if the box needs them.
 - **What the broker refuses, whatever the token may do** (`egress/github-policy.ts`), with a 403
-  that says why and before anything reaches GitHub: merging (`PUT …/pulls/<n>/merge`, `POST
-  …/merges`), approving a deployment (`pending_deployments`, `deployment_protection_rule`),
-  dispatching a workflow (`…/workflows/<id>/dispatches`, `…/dispatches`), a review whose event is
-  `APPROVE`, and over GraphQL `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`,
-  `mergeBranch`, `approveDeployments` and a review mutation carrying `APPROVE`. A review or GraphQL
-  body is read whole (1 MiB at most, 413 past it) and refused when it does not parse. Paths are
-  matched decoded, in lower case, without the query.
+  that says why and before anything reaches GitHub, under `/repos/<owner>/<repo>` and
+  `/repositories/<id>` alike: merging (any write to `…/pulls/<n>/merge`, `POST …/merges`), approving
+  a deployment (`pending_deployments`, `deployment_protection_rule`) or a fork's workflow run
+  (`…/runs/<id>/approve`), dispatching a workflow (`…/workflows/<id>/dispatches`, `…/dispatches`), a
+  review whose `event` is `APPROVE`, and over GraphQL (body or query string) `mergePullRequest`,
+  `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`, `approveDeployments` and a review
+  mutation with the `APPROVE` enum or a variable equal to it. A mutation is matched by its name in
+  the document, so a document that merely mentions one in a string literal is refused too. A review
+  or GraphQL body is read whole (1 MiB at most, 413 past it) and refused when it does not parse.
+  Paths are matched decoded and in lower case; one with a `.` or `..` segment, `;` or a backslash
+  is refused rather than guessed at, and method-override headers are dropped. Re-running a
+  workflow is not refused. On `github.com` itself nothing is refused: it takes the token for git,
+  and its web routes want a browser session instead.
 - **Every brokered request is recorded** in `~/.local/share/tarfa-box/github-log/<box>.jsonl`
-  (0600): time, host, method, path with its query, status and, for a refused one, why.
+  (0600) when its connection is done: time, host, method, path with its query, status (`aborted`
+  when either side hung up first, so GitHub may have acted) and, for a refused one, why. The log
+  stays after the box goes and is not rotated.
 - **The token's permissions are the boundary.** The list above is a backstop, not an allowlist:
   pushing to a branch, closing an issue or anything else the token can do goes through. A role must
   hold a token that cannot do what the role must not, and the repository's rules must hold too.

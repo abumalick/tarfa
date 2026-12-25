@@ -32,7 +32,7 @@ export interface EgressBroker {
   leaf(host: string): { key: string; cert: string };
   /** Trusted for the upstream connection on top of the system roots (tests). */
   upstreamCa?: string;
-  /** Each brokered request, once answered: what it asked for and what it got. */
+  /** Each brokered request, once its connection is done: what it asked for and what it got. */
   record?: (e: BrokeredRequest) => void;
 }
 
@@ -41,7 +41,8 @@ export interface BrokeredRequest {
   host: string;
   method: string;
   path: string;
-  status: number;
+  /** 'aborted' when the box or GitHub hung up before the answer was sent: GitHub may have acted. */
+  status: number | 'aborted';
   /** Why the broker refused it (github-policy.ts); it never reached GitHub. */
   denied?: string;
 }
@@ -71,15 +72,15 @@ export interface EgressProxyOptions {
 export const GRANT_HOST = 'grant.tarfa-box.internal';
 const MAX_GRANT_REQUEST_BYTES = 16 * 1024 * 1024;
 
+/** The body, or undefined past `limit`: the rest is read and dropped, so the refusal still reaches the box. */
 async function readBody(req: IncomingMessage, limit: number): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > limit) return undefined;
-    chunks.push(chunk);
+    if (size <= limit) chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return size > limit ? undefined : Buffer.concat(chunks);
 }
 
 function parseGrantRequest(body: Buffer): GrantRequest | undefined {
@@ -198,7 +199,8 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     const method = req.method!;
     const path = req.url;
     let denial: string | undefined;
-    res.on('finish', () => broker?.record?.({ box: ctx.box, host: ctx.host, method, path, status: res.statusCode, ...(denial ? { denied: denial } : {}) }));
+    // On close, not finish: a request the box hangs up on may still have reached GitHub.
+    res.on('close', () => broker?.record?.({ box: ctx.box, host: ctx.host, method, path, status: res.writableFinished ? res.statusCode : 'aborted', ...(denial ? { denied: denial } : {}) }));
     let body: Buffer | undefined;
     if (policyNeedsBody(ctx.host, method, path)) {
       body = Number(req.headers['content-length'] ?? 0) > MAX_POLICY_BODY_BYTES ? undefined : await readBody(req, MAX_POLICY_BODY_BYTES);
@@ -214,6 +216,8 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     }
     const headers = withoutHopByHop(req.headers);
     delete headers.authorization;
+    // The policy judges the method on the request line; no header may change it upstream.
+    for (const name of ['x-http-method-override', 'x-http-method', 'x-method-override']) delete headers[name];
     // Transfer-Encoding is hop by hop and dropped above. A chunked body sent on unframed would let
     // the box write raw bytes, a second request, on a connection the credential opened. A body
     // read for the policy goes on whole, with its length.

@@ -5,7 +5,7 @@ import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect, createSecureContext } from 'node:tls';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureBoxCa } from './box-ca';
 import { startEgressProxy, type EgressEvent, type EgressProxyOptions, type BrokeredRequest } from './proxy';
 
@@ -294,6 +294,29 @@ describe('egress broker', () => {
     expect(records.map((r) => [r.status, r.denied])).toEqual([[403, 'approving a review'], [200, undefined]]);
   });
 
+  it('records a request the box hangs up on, as aborted', async () => {
+    const records: BrokeredRequest[] = [];
+    let answer!: () => void;
+    handle = (_s, res) => (answer = () => res.end('{}'));
+    const sock = await start({ broker: { authorization: () => 'Bearer role-secret', leaf: (host) => ca.leaf(host), upstreamCa: ca.cert, record: (e) => records.push(e) } });
+    const raw = connect(sock);
+    raw.write(`CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n${proxyAuth(BOX)}\r\n`);
+    await new Promise((r) => raw.once('data', r));
+    const tls = tlsConnect({ socket: raw, servername: 'api.github.com', ca: ca.cert });
+    await new Promise((r) => tls.once('secureConnect', r));
+    tls.write('POST /repos/acme-org/acme-app/issues HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 2\r\n\r\n{}');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    tls.destroy();
+    await vi.waitFor(() => expect(records).toEqual([{ box: 'feat-1', host: 'api.github.com', method: 'POST', path: '/repos/acme-org/acme-app/issues', status: 'aborted' }]));
+    answer();
+  });
+
+  it('drops a method override header, so the method judged is the one sent', async () => {
+    const sock = await start();
+    await viaProxy(sock, { token: BOX, method: 'POST', path: '/repos/acme-org/acme-app/issues', headers: { 'x-http-method-override': 'PUT', 'content-length': '2' }, body: '{}' });
+    expect(seen[0]!.headers['x-http-method-override']).toBeUndefined();
+  });
+
   it('refuses a merge mutation over GraphQL', async () => {
     const sock = await start();
     const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'transfer-encoding': 'chunked' }, body: JSON.stringify({ query: 'mutation { mergePullRequest(input: {}) { clientMutationId } }' }) });
@@ -303,8 +326,11 @@ describe('egress broker', () => {
 
   it('answers 413 to a body too large to judge', async () => {
     const sock = await start();
-    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'content-length': String(2 * 1024 * 1024) } }).catch(() => ({ responses: [{ status: 413 }] }));
-    expect(responses[0]!.status).toBe(413);
+    const big = JSON.stringify({ query: 'query { viewer { login } }', pad: 'x'.repeat(1024 * 1024) });
+    const chunked = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'transfer-encoding': 'chunked' }, body: big });
+    expect(chunked.responses[0]!.status).toBe(413);
+    const declared = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'content-length': String(big.length) }, body: big });
+    expect(declared.responses[0]!.status).toBe(413);
     expect(seen).toEqual([]);
   });
 

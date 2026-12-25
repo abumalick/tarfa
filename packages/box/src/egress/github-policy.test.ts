@@ -14,6 +14,18 @@ describe('githubDenial', () => {
     ['POST', '/repos/acme-org/acme-app/actions/runs/99/deployment_protection_rule', 'approving a deployment'],
     ['POST', '/repos/acme-org/acme-app/actions/workflows/deploy.yml/dispatches', 'dispatching a workflow'],
     ['POST', '/repos/acme-org/acme-app/dispatches', 'dispatching a workflow'],
+    ['POST', '/repos/acme-org/acme-app/pulls/12/merge', 'merging a pull request'],
+    ['POST', '/repos/acme-org/acme-app/actions/runs/99/approve', "approving a fork's workflow run"],
+    ['PUT', '/repositories/123/pulls/12/merge', 'merging a pull request'],
+    ['POST', '/repositories/123/merges', 'merging a branch'],
+    ['POST', '/repositories/123/actions/runs/9/pending_deployments', 'approving a deployment'],
+    ['POST', '/repositories/123/dispatches', 'dispatching a workflow'],
+    ['PUT', '/repos/acme-org/acme-app/pulls/12/x/../merge', 'a path the broker does not route'],
+    ['PUT', '/repos/acme-org/acme-app/pulls/12/merge;x', 'a path the broker does not route'],
+    ['PUT', '/repos/acme-org/acme-app/pulls/12/./merge', 'a path the broker does not route'],
+    ['PUT', '/repos/acme-org/acme-app/pulls/12/%2e%2e/merge', 'a path the broker does not route'],
+    ['GET', '/graphql?query=mutation%20%7B%20mergePullRequest(input%3A%7B%7D)%20%7B%20clientMutationId%20%7D%20%7D', 'the mutation mergePullRequest'],
+    ['POST', '/repos/acme-org/acme-app/pulls/12/reviews?event=APPROVE', 'approving a review'],
   ])('refuses %s %s', (method, path, what) => {
     expect(githubDenial('api.github.com', method, path)).toBe(what);
   });
@@ -36,6 +48,9 @@ describe('githubDenial', () => {
     expect(githubDenial('api.github.com', 'POST', path, Buffer.from('{"event":"\\u0041PPROVE"}'))).toBe('approving a review');
     expect(githubDenial('api.github.com', 'POST', `${path}/5/events`, json({ event: 'approve' }))).toBe('approving a review');
     expect(githubDenial('api.github.com', 'POST', path, json({ event: 'COMMENT', body: 'looks fine' }))).toBeUndefined();
+    expect(githubDenial('api.github.com', 'POST', path, json({ event: 'COMMENT', body: 'I cannot approve this yet. APPROVE later.' }))).toBeUndefined();
+    expect(policyNeedsBody('api.github.com', 'POST', '/repositories/123/pulls/12/reviews')).toBe(true);
+    expect(githubDenial('api.github.com', 'POST', '/repositories/123/pulls/12/reviews', json({ event: 'APPROVE' }))).toBe('approving a review');
     expect(githubDenial('api.github.com', 'POST', path, Buffer.from('not json'))).toBe('a request the broker cannot read');
   });
 
@@ -49,5 +64,8 @@ describe('githubDenial', () => {
     expect(gql({ query: 'mutation { addPullRequestReview(input: {event: COMMENT, body: "nit"}) { clientMutationId } }' })).toBeUndefined();
     expect(gql({ query: 'query { repository(owner: "acme-org", name: "acme-app") { pullRequests(first: 5) { nodes { title } } } }' })).toBeUndefined();
     expect(gql({ query: 'mutation { createPullRequest(input: {}) { clientMutationId } }' })).toBeUndefined();
+    expect(gql({ query: 'mutation($b: String!) { addPullRequestReview(input: {event: COMMENT, body: $b}) { clientMutationId } }', variables: { b: 'I approve of the approach, mergePullRequest later' } })).toBeUndefined();
+    expect(gql({ query: 'mutation { addPullRequestReview(input: {event: COMMENT, body: "approve"}) { clientMutationId } }' })).toBeUndefined();
+    expect(gql({ id: 'persisted-hash' })).toBe('a request the broker cannot read');
   });
 });
