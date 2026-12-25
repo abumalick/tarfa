@@ -65,6 +65,7 @@ function setup(options: { offsets?: Record<string, number>; installFails?: boole
   const calls: string[] = [];
   const streams: Array<{ box: string; from: number | 'end'; stream: FakeStream }> = [];
   const replies: Array<{ box: string; id: string; result: string }> = [];
+  const grants: Array<Record<string, unknown>> = [];
   const hooks: Array<{ session: string; event: string; claude: Record<string, unknown> }> = [];
   const sends: Array<{ session: string; box: string; to: string; body: string; savedAtDelivery: number | undefined }> = [];
   const logs: string[] = [];
@@ -107,6 +108,10 @@ function setup(options: { offsets?: Record<string, number>; installFails?: boole
       sends.push({ session, box, ...req, savedAtDelivery: saved.get('acme-1') });
       return onSend(session, req);
     },
+    onGrant: async (session, box, req) => {
+      grants.push({ session, box, ...req });
+      return 'asked: waiting for the phone';
+    },
     now: () => Date.now(),
     log: (line) => logs.push(line),
   });
@@ -117,6 +122,7 @@ function setup(options: { offsets?: Record<string, number>; installFails?: boole
     calls,
     streams,
     replies,
+    grants,
     hooks,
     sends,
     logs,
@@ -282,6 +288,17 @@ describe('BoxChannels', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(t.streams.map((s) => s.from)).toEqual(['end', 19 * bytes(line)]);
     expect(t.hooks).toHaveLength(19);
+    t.channels.stop();
+  });
+
+  it('a grant request goes to onGrant, and its answer into the box', async () => {
+    const t = setup();
+    await t.channels.reconcile([SESSION]);
+    await flush();
+    t.stream().emit(start(0) + `${JSON.stringify({ k: 'grant', id: sendId(1), grant: 'prod-read', minutes: 10, reason: 'one row' })}\n`);
+    await flush();
+    expect(t.grants).toEqual([{ session: 'ws-1', box: 'acme-1', grant: 'prod-read', minutes: 10, reason: 'one row' }]);
+    expect(t.replies).toEqual([{ box: 'acme-1', id: sendId(1), result: 'asked: waiting for the phone' }]);
     t.channels.stop();
   });
 

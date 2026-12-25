@@ -12,6 +12,7 @@
   import DictationErrorBanner from './lib/DictationErrorBanner.svelte';
   import ActionErrorBanner from './lib/ActionErrorBanner.svelte';
   import DeviceEnrolledNotice from './lib/DeviceEnrolledNotice.svelte';
+  import GrantAskNotice from './lib/GrantAskNotice.svelte';
   import InstallFirst from './lib/InstallFirst.svelte';
   import OpenInAppFirst from './lib/OpenInAppFirst.svelte';
   import { takeWorkspaceLinkFragment } from './core/workspace-link-open';
@@ -190,6 +191,7 @@
 <DictationErrorBanner {store} />
 <ActionErrorBanner {store} />
 <DeviceEnrolledNotice {store} />
+<GrantAskNotice {store} />
 <textarea bind:this={kbAnchor} class="kb-anchor" aria-hidden="true" tabindex="-1"></textarea>
 
 <style>

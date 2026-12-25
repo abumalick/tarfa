@@ -3453,6 +3453,61 @@ describe('WsServer box channels (real tmux)', () => {
     expect(logged).toMatchObject([{ from: child, to: parent, relation: 'boxed-child', outcome: 'delivered' }]);
   });
 
+  it('a grant line asks the phones, and an approval gives the grant and tells the box', async () => {
+    const t = channelBoxes();
+    const boxed = `perch-${process.pid}-changrant`;
+    await boxedSession(boxed, 'acme-1');
+    const delivered: Array<{ id: string; box?: string; text: string }> = [];
+    const given: Array<{ box: string; grant: string; minutes: number }> = [];
+    await channelServer(t, {
+      messaging: {
+        ancestry: { isAncestor: async () => false },
+        delivery: {
+          deliver: async (target, text) => {
+            delivered.push({ id: target.id, box: target.box, text });
+            return { ok: true };
+          },
+        },
+        log: { append: async () => undefined },
+      },
+      boxGrants: {
+        offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60 } } }),
+        give: async (box, grant, minutes) => {
+          given.push({ box, grant, minutes });
+          return new Date('2026-12-25T11:00:00Z');
+        },
+      },
+    });
+    const socket = new WebSocket(await clientUrl());
+    await new Promise((r) => socket.once('open', r));
+    socket.send(JSON.stringify({ type: 'auth', token: '' }));
+    await nextMessage(socket);
+    const emit = await t.opened('acme-1');
+
+    const asked = replyOfType(socket, 'grantRequests');
+    emit({ k: 'grant', id: '0123456789abcdef', grant: 'prod-read', minutes: 20, reason: 'check one row' });
+    const pushed = await asked;
+    expect(pushed.requests).toMatchObject([{ workspaceId: boxed, role: 'web-dev', grant: 'prod-read', label: 'Read prod', minutes: 20, reason: 'check one row' }]);
+    await vi.waitFor(() => expect(t.replies).toMatchObject([{ box: 'acme-1', id: '0123456789abcdef', result: expect.stringMatching(/^asked: /) }]), LOADED_WAIT);
+
+    const cleared = replyOfType(socket, 'grantRequests');
+    const decided = replyOfType(socket, 'grantDecided');
+    socket.send(JSON.stringify({ type: 'decideGrant', id: pushed.requests[0]!.id, approve: true }));
+    expect(await decided).toEqual({ type: 'grantDecided', id: pushed.requests[0]!.id, approved: true, ok: true });
+    expect((await cleared).requests).toEqual([]);
+    expect(given).toEqual([{ box: 'acme-1', grant: 'prod-read', minutes: 20 }]);
+    expect(delivered).toMatchObject([{ id: boxed, box: 'acme-1' }]);
+    expect(delivered[0]!.text).toContain('approved until 2026-12-25T11:00:00.000Z');
+    expect(delivered[0]!.text.split('\n')[0]).not.toMatch(/^\[Tarfa message/);
+
+    emit({ k: 'grant', id: '0123456789abcdee', grant: 'prod-read', reason: 'again' });
+    expect((await replyOfType(socket, 'grantRequests')).requests).toHaveLength(1);
+    const dropped = replyOfType(socket, 'grantRequests');
+    await exec('tmux', ['kill-session', '-t', `=${boxed}:`]);
+    expect((await dropped).requests).toEqual([]);
+    socket.close();
+  });
+
   it('a failed tmux listing keeps the readers and their offsets, and stop() stops them', async () => {
     const t = channelBoxes();
     await boxedSession(`perch-${process.pid}-chankeep`, 'acme-1');

@@ -2198,3 +2198,55 @@ describe('ConnectionHandler voice call', () => {
     expect(c.tmux.sendKeys).toHaveBeenCalledWith('b', ['C-x', 'h']);
   });
 });
+
+describe('ConnectionHandler box grants', () => {
+  const request = { id: 'g1', workspaceId: 'perch-1', role: 'web-dev', grant: 'prod-read', label: 'Read prod', minutes: 30, reason: 'one row', askedAt: '2026-12-25T10:00:00.000Z' };
+
+  function grantHandler(grantRequests?: ConnectionHandlerDeps['grantRequests']) {
+    const deps: ConnectionHandlerDeps = baseDeps();
+    if (grantRequests) deps.grantRequests = grantRequests;
+    const conn = fakeConn();
+    const handler = new ConnectionHandler(conn.conn, deps);
+    const send = async (message: unknown) => {
+      conn.emit(message);
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    return { handler, send, sent: conn.sent };
+  }
+
+  it('sends the waiting requests after every workspaces reply', async () => {
+    const t = grantHandler({ list: () => [request], decide: async () => ({ ok: true }) });
+    await authenticate(t.handler, t.send);
+    await t.send({ type: 'list' });
+    const types = t.sent.map((m: { type: string }) => m.type);
+    expect(types.indexOf('grantRequests')).toBe(types.indexOf('workspaces') + 1);
+    expect(t.sent.find((m: { type: string }) => m.type === 'grantRequests')).toEqual({ type: 'grantRequests', requests: [request] });
+  });
+
+  it('passes a decision on and answers with its outcome', async () => {
+    const decide = vi.fn(async () => ({ ok: false as const, error: 'that request is no longer waiting' }));
+    const t = grantHandler({ list: () => [], decide });
+    await authenticate(t.handler, t.send);
+    await t.send({ type: 'decideGrant', id: 'g1', approve: true });
+    expect(decide).toHaveBeenCalledWith('g1', true);
+    expect(t.sent.at(-1)).toEqual({ type: 'grantDecided', id: 'g1', approved: true, ok: false, error: 'that request is no longer waiting' });
+  });
+
+  it('refuses a decision when grants are off, and sends no requests', async () => {
+    const t = grantHandler();
+    await authenticate(t.handler, t.send);
+    await t.send({ type: 'list' });
+    await t.send({ type: 'decideGrant', id: 'g1', approve: true });
+    expect(t.sent.some((m: { type: string }) => m.type === 'grantRequests')).toBe(false);
+    expect(t.sent.at(-1)).toEqual({ type: 'grantDecided', id: 'g1', approved: true, ok: false, error: 'grants are off on this agent' });
+  });
+
+  it('pushes requests only to an authenticated phone', async () => {
+    const t = grantHandler({ list: () => [], decide: async () => ({ ok: true }) });
+    t.handler.pushGrantRequests([request]);
+    expect(t.sent.filter((m: { type: string }) => m.type === 'grantRequests')).toHaveLength(0);
+    await authenticate(t.handler, t.send);
+    t.handler.pushGrantRequests([request]);
+    expect(t.sent.filter((m: { type: string }) => m.type === 'grantRequests')).toHaveLength(1);
+  });
+});

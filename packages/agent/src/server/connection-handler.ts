@@ -1,6 +1,7 @@
 import { exactTarget } from '../infrastructure/tmux-adapter';
 import type { OpenRequest, OpenRequests } from '../application/open-requests';
-import { findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats } from '@tarfa/contracts';
+import { findStage, parseClientMessage, isWorkspaceStatus, type BrowserSession, type ClientMessage, type Workspace, type MachineStats, type GrantRequest } from '@tarfa/contracts';
+import type { BoxGrantRequests } from '../application/box-grant-requests';
 import type { ClientConnection } from '../ports/client-connection';
 import type { PtyPort, PtySession } from '../ports/pty-port';
 import type { ViewerRegistry, Viewer } from './viewer-registry';
@@ -104,6 +105,8 @@ export interface ConnectionHandlerDeps {
   dismiss?: (id: string) => void;
   // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
   holdTurn?: (id: string, held: boolean) => void;
+  /** Boxes' grant requests waiting for a phone (AGENT_FEATURES.boxGrants). */
+  grantRequests?: Pick<BoxGrantRequests, 'list' | 'decide'>;
   repoRemote?: RepoRemotePort;
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
@@ -191,6 +194,10 @@ export class ConnectionHandler {
     if (this.authed && (device.x25519 === undefined || this.conn.device !== device.x25519)) {
       this.conn.send({ type: 'deviceEnrolled', id: device.id, name: device.name, at: device.at });
     }
+  }
+
+  pushGrantRequests(requests: GrantRequest[]): void {
+    if (this.authed) this.conn.send({ type: 'grantRequests', requests });
   }
 
   pushStats(stats: MachineStats): void {
@@ -294,6 +301,7 @@ export class ConnectionHandler {
         ).filter((w) => !isHiddenPath(w.projectPath, hidden));
         const claudeVoice = (await this.deps.claudeVoice?.available()) ?? false;
         this.conn.send({ type: 'workspaces', workspaces, claudeVoice });
+        if (this.deps.grantRequests) this.conn.send({ type: 'grantRequests', requests: this.deps.grantRequests.list() });
         await this.sendBrowserSessions();
         return;
       }
@@ -636,6 +644,15 @@ export class ConnectionHandler {
       case 'setStage':
         await this.setStage(message.workspaceId, message.stage);
         return;
+      case 'decideGrant': {
+        if (!this.deps.grantRequests) {
+          this.conn.send({ type: 'grantDecided', id: message.id, approved: message.approve, ok: false, error: 'grants are off on this agent' });
+          return;
+        }
+        const decided = await this.deps.grantRequests.decide(message.id, message.approve);
+        this.conn.send({ type: 'grantDecided', id: message.id, approved: message.approve, ...(decided.ok ? { ok: true } : { ok: false, error: decided.error }) });
+        return;
+      }
       case 'clientLog': {
         // Answered either way: the PWA keeps its events buffered until it sees `ok`.
         let ok = JSON.stringify(message.batch).length <= CLIENT_LOG_MAX_BYTES;

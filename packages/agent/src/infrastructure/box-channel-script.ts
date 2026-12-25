@@ -1,4 +1,4 @@
-import { BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, BOX_SEND_WAIT_MS, MAX_BOX_SEND_BODY_BYTES } from '../application/box-channel-rules';
+import { BOX_GRANT_NAME, BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, BOX_SEND_WAIT_MS, MAX_BOX_GRANT_MINUTES, MAX_BOX_SEND_BODY_BYTES } from '../application/box-channel-rules';
 import { HOOK_EVENTS } from '../application/install-hooks';
 
 // Installed into each box as ~/.tarfa-box/channel.cjs and called by the host over `docker exec`, by
@@ -18,6 +18,8 @@ const SEND_ID = new RegExp(${JSON.stringify(BOX_SEND_ID.source)});
 const SEND_TO = new RegExp(${JSON.stringify(BOX_SEND_TO.source)});
 const MAX_BODY_BYTES = ${MAX_BOX_SEND_BODY_BYTES};
 const SEND_WAIT_MS = ${BOX_SEND_WAIT_MS};
+const GRANT_NAME = new RegExp(${JSON.stringify(BOX_GRANT_NAME.source)});
+const MAX_GRANT_MINUTES = ${MAX_BOX_GRANT_MINUTES};
 const REPLY_MAX_AGE_MS = 10 * 60 * 1000;
 const MAX_REPLY_CHARS = 64000;
 const MAX_LINE_BYTES = 65536;
@@ -176,6 +178,31 @@ async function send(args) {
   const id = crypto.randomBytes(8).toString('hex');
   if (!SEND_ID.test(id)) refuse('could not make a message id');
   appendLine({ k: 'send', id, to, body });
+  await waitReply(id, 'delivered', () => console.log('delivered'), refuse);
+}
+
+// The host asks the phone; its decision comes later, as a message into this session.
+async function grant(args) {
+  const refuse = (why) => {
+    console.log('refused: ' + why);
+    process.exit(1);
+  };
+  const dash = args.indexOf('--');
+  const head = dash < 0 ? args : args.slice(0, dash);
+  const reason = dash < 0 ? '' : args.slice(dash + 1).join(' ');
+  const [name, ...flags] = head;
+  let minutes;
+  if (flags.length === 2 && flags[0] === '--minutes') minutes = Number(flags[1]);
+  else if (flags.length > 0) refuse('usage: tarfa grant <grant> [--minutes N] -- <why the task needs it>');
+  if (!name || !GRANT_NAME.test(name)) refuse('usage: tarfa grant <grant> [--minutes N] -- <why the task needs it>');
+  if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_GRANT_MINUTES)) refuse('minutes must be a whole number from 1 to ' + MAX_GRANT_MINUTES);
+  if (reason.trim() === '') refuse('say why the task needs it, after --');
+  const id = crypto.randomBytes(8).toString('hex');
+  appendLine(minutes === undefined ? { k: 'grant', id, grant: name, reason } : { k: 'grant', id, grant: name, minutes, reason });
+  await waitReply(id, 'asked', (reply) => console.log(typeof reply.message === 'string' ? reply.message : 'asked'), refuse);
+}
+
+async function waitReply(id, ok, onOk, refuse) {
   const replyFile = path.join(repliesDir(), id + '.json');
   const waitMs = Number(process.env.TARFA_BOX_SEND_WAIT_MS) || SEND_WAIT_MS;
   const end = Date.now() + waitMs;
@@ -192,8 +219,8 @@ async function send(args) {
     } catch {
       // install and read sweep stale replies.
     }
-    if (isObject(reply) && reply.result === 'delivered') {
-      console.log('delivered');
+    if (isObject(reply) && reply.result === ok) {
+      onOk(reply);
       return;
     }
     refuse(isObject(reply) && typeof reply.reason === 'string' ? reply.reason : 'the host did not deliver it');
@@ -344,12 +371,20 @@ async function main() {
         process.exit(1);
       }
       return;
+    case 'grant':
+      try {
+        return await grant(rest);
+      } catch (err) {
+        console.log('refused: ' + err.message);
+        process.exit(1);
+      }
+      return;
     case 'deliver':
       return deliver();
     case 'read':
       return read(rest[0]);
     default:
-      console.log('inside a box, tarfa only sends to your parent: tarfa send <parent id> "<message>"');
+      console.log('inside a box, tarfa only sends to your parent: tarfa send <parent id> "<message>"; and asks for a grant of your role: tarfa grant <grant> [--minutes N] -- <why>');
       process.exit(2);
   }
 }

@@ -169,6 +169,16 @@ describe('clientMessageSchema', () => {
 });
 
 describe('agentMessageSchema', () => {
+  it('parses grantRequests, grantDecided and decideGrant', () => {
+    const request = { id: 'g1', workspaceId: 'tarfa-3', role: 'web-dev', grant: 'prod-read', label: 'Read the production database', minutes: 30, reason: 'check one row', askedAt: '2026-12-25T10:00:00.000Z' };
+    expect(parseAgentMessage({ type: 'grantRequests', requests: [request] })).toEqual({ type: 'grantRequests', requests: [request] });
+    expect(parseAgentMessage({ type: 'grantRequests' })).toEqual({ type: 'grantRequests', requests: [] });
+    expect(() => parseAgentMessage({ type: 'grantRequests', requests: [{ ...request, minutes: 0 }] })).toThrow();
+    expect(parseAgentMessage({ type: 'grantDecided', id: 'g1', approved: true, ok: true })).toEqual({ type: 'grantDecided', id: 'g1', approved: true, ok: true });
+    expect(parseClientMessage({ type: 'decideGrant', id: 'g1', approve: false })).toEqual({ type: 'decideGrant', id: 'g1', approve: false });
+    expect(() => parseClientMessage({ type: 'decideGrant', id: 'g1' })).toThrow();
+  });
+
   it('parses deviceEnrolled, the notice a new phone paired', () => {
     const msg = { type: 'deviceEnrolled', id: 'c590-c6a1-9f8d', name: 'Android · Chrome', at: '2026-11-05T10:00:00.000Z' };
     expect(parseAgentMessage(msg)).toEqual(msg);

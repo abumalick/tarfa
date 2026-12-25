@@ -246,8 +246,15 @@ expiry inside); it stops counting when it expires, and is removed on `pnpm box r
   written) and one when it ends (exit code, sizes, why it was stopped). Output reaches the box, 16
   MiB at most per stream; a cut one makes the box's ssh fail. What the gate returns, including
   the host ssh's own errors, is what the task reads. A refusal names no host path.
-- **Who may give a grant:** whoever runs `pnpm box grant` on the host. Asking for one from the box
-  and approving it on the phone come next.
+- **Who may give a grant:** whoever runs `pnpm box grant` on the host, or a phone paired with the
+  agent, when the box asks. Inside a box, `tarfa grant <grant> [--minutes N] -- <why>` sends the
+  request over the box channel; the agent checks it against the box role (a grant it offers, within
+  its `maxMinutes`, one waiting request per workspace) and answers at once that the phone was asked. Every
+  paired phone shows it with the workspace, role, grant label and minutes, all from the host, and
+  the box's reason marked as its own words. Approve gives the grant for the minutes asked, as
+  `pnpm box grant` does; deny gives nothing; a request nobody decides lapses after 15 minutes, and
+  closing the workspace drops it. The box's Claude is told the outcome as a message into its
+  session. Each request needs its own approval: nothing renews itself.
 
 What roles do not do yet:
 - **No secret in a box.** A role's credentials stay on the host, in the role dir; no password

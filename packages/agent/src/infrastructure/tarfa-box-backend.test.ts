@@ -575,6 +575,8 @@ describe('TarfaBoxBackend channel', () => {
     const [a, b] = shell.calls.filter((c) => c.cmd === 'ssh');
     expect(JSON.parse(a!.input!.toString('utf8'))).toEqual({ result: 'delivered' });
     expect(JSON.parse(b!.input!.toString('utf8'))).toEqual({ result: 'refused', reason: 'not your parent' });
+    await backend(shell).replyInto('feat-1', id, 'asked: the phone was asked');
+    expect(JSON.parse(shell.calls.filter((c) => c.cmd === 'ssh')[2]!.input!.toString('utf8'))).toEqual({ result: 'asked', message: 'the phone was asked' });
     expect(a!.args.at(-1)).toContain(`replies/${id}.json`);
     expect(a!.args.at(-1)).toContain('mkdir -p');
   });

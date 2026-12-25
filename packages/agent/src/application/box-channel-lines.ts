@@ -1,5 +1,5 @@
-import { printable } from '@tarfa/box/transfer';
-import { BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, MAX_BOX_SEND_BODY_BYTES } from './box-channel-rules';
+import { printable, replaceControls } from '@tarfa/box/transfer';
+import { BOX_GRANT_NAME, BOX_HOOK_FIELDS, BOX_SEND_ID, BOX_SEND_TO, MAX_BOX_GRANT_MINUTES, MAX_BOX_GRANT_REASON_CHARS, MAX_BOX_SEND_BODY_BYTES } from './box-channel-rules';
 import { HOOK_EVENTS } from './install-hooks';
 import { MAX_REPLY_CHARS } from './last-replies';
 
@@ -51,6 +51,7 @@ export class BoxLineSplitter {
 export type BoxChannelEvent =
   | { k: 'hook'; event: string; claude: Record<string, unknown> }
   | { k: 'send'; id: string; to: string; body: string }
+  | { k: 'grant'; id: string; grant: string; minutes?: number; reason: string }
   | { k: 'bad-send'; id: string; reason: string }
   | { k: 'start'; offset: number };
 
@@ -90,6 +91,16 @@ export function parseBoxChannelLine(line: string): BoxChannelEvent | null {
     const size = typeof body === 'string' ? Buffer.byteLength(body) : 0;
     if (typeof body !== 'string' || size < 1 || size > MAX_BOX_SEND_BODY_BYTES) return { k: 'bad-send', id, reason: 'bad message size' };
     return { k: 'send', id, to, body };
+  }
+  if (obj.k === 'grant') {
+    const { id, grant, minutes, reason } = obj;
+    if (typeof id !== 'string' || !BOX_SEND_ID.test(id)) return null;
+    if (typeof grant !== 'string' || !BOX_GRANT_NAME.test(grant)) return { k: 'bad-send', id, reason: 'that is not a grant name' };
+    if (minutes !== undefined && (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_BOX_GRANT_MINUTES)) {
+      return { k: 'bad-send', id, reason: `minutes must be a whole number from 1 to ${MAX_BOX_GRANT_MINUTES}` };
+    }
+    if (typeof reason !== 'string' || reason.trim() === '') return { k: 'bad-send', id, reason: 'say why the task needs it' };
+    return { k: 'grant', id, grant, ...(minutes === undefined ? {} : { minutes }), reason: replaceControls(reason, { layout: true }).trim().slice(0, MAX_BOX_GRANT_REASON_CHARS) };
   }
   if (obj.k === 'start') {
     return typeof obj.offset === 'number' && Number.isSafeInteger(obj.offset) && obj.offset >= 0 ? { k: 'start', offset: obj.offset } : null;

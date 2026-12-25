@@ -1,5 +1,5 @@
 import type { AgentMessage, BrowserSession, ClientMessage, MachineStats, MediaResult, Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink } from '@tarfa/contracts';
+import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink, type GrantRequest } from '@tarfa/contracts';
 import { linkedMachine, resolveLinkOpen } from './core/workspace-link-open';
 import { normalizeProjectPath } from './core/resolve-path';
 import { SvelteSet } from 'svelte/reactivity';
@@ -28,6 +28,15 @@ import { UnreadableDeviceKeyError, type KeyStorage } from './core/ports/device-i
 import { describeError } from './core/describe-error';
 import { parsePairingLink } from '@tarfa/secure-channel';
 import { acceptPairingLink, pairingPlan, readPairingLink } from './core/pairing';
+
+/** A boxed workspace's grant request, as the banner shows it: everything but `reason` is the host's. */
+export interface GrantAsk {
+  machineId: string;
+  machine: string;
+  workspace: string;
+  request: GrantRequest;
+  deciding: boolean;
+}
 
 export interface DeviceNotice {
   machine: string;
@@ -241,6 +250,10 @@ export class TarfaStore {
   actionError = $state<string | null>(null);
   // Devices a machine says were just enrolled, newest last, each shown until dismissed.
   deviceNotices = $state<DeviceNotice[]>([]);
+  // Each machine's grant requests waiting for a decision (AGENT_FEATURES.boxGrants), as it last sent them.
+  grantRequests = $state<Record<string, GrantRequest[]>>({});
+  // Requests whose decision is on its way, by `<machine id> <request id>`.
+  grantDeciding = $state<ReadonlySet<string>>(new Set());
   // True while the New-workspace folder picker is open. It shares dirEntries/browseError
   // with the file browser (the two are never open at once) and only needs this flag so an
   // agent `error` is routed to the picker even though the view is still 'create'.
@@ -573,6 +586,9 @@ export class TarfaStore {
       this.agentTooOld = { ...this.agentTooOld, [machineId]: false };
       this.agentFeatures = { ...this.agentFeatures, [machineId]: [] };
       this.dropDictationKeys(machineId);
+      const { [machineId]: _asks, ...asks } = this.grantRequests;
+      this.grantRequests = asks;
+      this.grantDeciding = new Set([...this.grantDeciding].filter((key) => !key.startsWith(`${machineId} `)));
       for (const provider of DICTATION_KEY_PROVIDERS) {
         if (this.dictationKeySaves[machineId]?.[provider]?.state === 'pending') {
           this.settleKeySave(machineId, provider, { state: 'failed', error: msg().settings.keySaveOffline });
@@ -837,6 +853,16 @@ export class TarfaStore {
         };
         this.viewError = null;
         return;
+      case 'grantRequests':
+        this.grantRequests = { ...this.grantRequests, [machineId]: message.requests };
+        return;
+      case 'grantDecided': {
+        const next = new Set(this.grantDeciding);
+        next.delete(`${machineId} ${message.id}`);
+        this.grantDeciding = next;
+        if (!message.ok) this.actionError = message.error ?? msg().app.grantAsk.notApplied;
+        return;
+      }
       case 'deviceEnrolled': {
         const machine = this.machines.find((m) => m.id === machineId)?.name ?? machineId;
         this.deviceNotices = [...this.deviceNotices, { machine, id: message.id, name: message.name, at: message.at }];
@@ -1074,6 +1100,26 @@ export class TarfaStore {
 
   dismissActionError(): void {
     this.actionError = null;
+  }
+
+  get grantAsks(): GrantAsk[] {
+    return Object.entries(this.grantRequests).flatMap(([machineId, requests]) => {
+      const machine = this.machines.find((m) => m.id === machineId)?.name ?? machineId;
+      return requests.map((request) => ({
+        machineId,
+        machine,
+        workspace: this.workspaces.find((w) => w.machineId === machineId && w.id === request.workspaceId)?.name ?? request.workspaceId,
+        request,
+        deciding: this.grantDeciding.has(`${machineId} ${request.id}`),
+      }));
+    });
+  }
+
+  decideGrant(ask: GrantAsk, approve: boolean): void {
+    const key = `${ask.machineId} ${ask.request.id}`;
+    if (this.grantDeciding.has(key)) return;
+    this.grantDeciding = new Set([...this.grantDeciding, key]);
+    this.send(ask.machineId, { type: 'decideGrant', id: ask.request.id, approve });
   }
 
   dismissDeviceNotice(notice: DeviceNotice): void {

@@ -43,6 +43,14 @@ export const app = {
     pasteNote: ' and paste the link there.',
     openHere: 'Open it in this browser instead',
   },
+  grantAsk: {
+    asks: (workspace: string, machine: string) => `${workspace} on ${machine} asks for access`,
+    grant: (label: string, role: string, minutes: number) => `${label} (role ${role}) for ${minutes} min`,
+    reason: "The box’s reason, in its own words:",
+    approve: "Approve",
+    deny: "Deny",
+    notApplied: "The grant decision did not apply",
+  },
   deviceNotice: {
     newDevice: (machine: string, name: string, id: string) => `New device paired with ${machine}: ${name} (${id})`,
     notYou: (id: string) => `Not you? Revoke it on that machine: tarfa devices revoke ${id}`,

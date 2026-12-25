@@ -211,7 +211,9 @@ box cannot spawn. A role
 holding a `github-token` gets GitHub through the egress proxy, which adds the token on the host
 (README, "GitHub broker"): the box never holds it. A role's grants (an SSH command service,
 such as a read-only database gate) run on the host for a box only while `pnpm box grant` has given
-one, and the box's `ssh` is a shim that asks for it (README, "Grants"). What a working recipe taught:
+one, and the box's `ssh` is a shim that asks for it (README, "Grants"). A box asks for one with
+`tarfa grant`; the agent shows the request on every paired phone (`grantRequests`, feature
+`boxGrants`) and gives the grant on approval (`application/box-grant-requests.ts`). What a working recipe taught:
 
 - **The box gets the commit, not the checkout.** Files that exist only on another branch, or
   only in the working tree, are not in `/work`. Put the recipe's own scripts in the image

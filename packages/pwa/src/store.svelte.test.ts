@@ -1394,6 +1394,34 @@ describe('TarfaStore file browser', () => {
     expect(store.deviceNotices.map((n) => n.id)).toEqual(['aaaa-bbbb-cccc']);
   });
 
+  it('shows a box grant request with the workspace name, and sends one decision for it', () => {
+    const { store, sockets } = openWorkspace();
+    sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces: [{ machineId: 'agent-id', id: 'perch-a', name: 'fix invoices', projectPath: '/p', command: 'box', createdAt: 0, lastActivityAt: 0, status: 'working' }] });
+    const request = { id: 'g1', workspaceId: 'perch-a', role: 'web-dev', grant: 'prod-read', label: 'Read prod', minutes: 30, reason: 'one row', askedAt: '2026-12-25T10:00:00.000Z' };
+    store.handleMessage('mac', { type: 'grantRequests', requests: [request] });
+    expect(store.grantAsks).toEqual([{ machineId: 'mac', machine: 'Mac', workspace: 'fix invoices', request, deciding: false }]);
+
+    store.decideGrant(store.grantAsks[0]!, true);
+    store.decideGrant(store.grantAsks[0]!, false);
+    const decisions = sockets['wss://mac']!.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'decideGrant');
+    expect(decisions).toEqual([{ type: 'decideGrant', id: 'g1', approve: true }]);
+    expect(store.grantAsks[0]!.deciding).toBe(true);
+
+    store.handleMessage('mac', { type: 'grantDecided', id: 'g1', approved: true, ok: false, error: 'the host could not give the grant' });
+    expect(store.actionError).toBe('the host could not give the grant');
+    store.handleMessage('mac', { type: 'grantRequests', requests: [] });
+    expect(store.grantAsks).toEqual([]);
+  });
+
+  it('drops a machine grant requests when its session ends', () => {
+    const { store } = openWorkspace();
+    store.setStatus('mac', 'online');
+    store.handleMessage('mac', { type: 'grantRequests', requests: [{ id: 'g1', workspaceId: 'perch-a', role: 'r', grant: 'g', label: 'L', minutes: 5, reason: 'x', askedAt: 't' }] });
+    expect(store.grantAsks).toHaveLength(1);
+    store.setStatus('mac', 'offline');
+    expect(store.grantAsks).toEqual([]);
+  });
+
   it('dismisses an action error', () => {
     const { store } = openWorkspace();
     store.handleMessage('mac', { type: 'error', code: 'not-restorable', message: 'nope' });

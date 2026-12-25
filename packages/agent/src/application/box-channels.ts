@@ -9,6 +9,8 @@ export interface BoxChannelsDeps {
   onHook(session: string, event: string, claude: Record<string, unknown>): void;
   /** `box` is the box whose channel carried the send. Resolves to `delivered` or `refused: <reason>`. */
   onSend(session: string, box: string, req: { to: string; body: string }): Promise<string>;
+  /** A grant the box asked for. Resolves to `asked: <what happens next>` or `refused: <reason>`. */
+  onGrant?(session: string, box: string, req: { grant: string; minutes?: number; reason: string }): Promise<string>;
   now(): number;
   log(line: string): void;
   retryMs?: number;
@@ -230,11 +232,18 @@ class BoxReader {
       }
     } else if (event.k === 'bad-send') {
       this.reply(event.id, `refused: ${event.reason}`, true);
-    } else if (event.k === 'send' && !this.seen.has(event.id)) {
+    } else if ((event.k === 'send' || event.k === 'grant') && !this.seen.has(event.id)) {
       if (this.sendRate.take()) {
         this.seen.add(event.id);
         this.sendStarts.push(this.handled!);
-        this.deliver(event.id, { to: event.to, body: event.body }, end);
+        const onGrant = this.deps.onGrant;
+        const run =
+          event.k === 'send'
+            ? () => this.deps.onSend(this.session, this.box, { to: event.to, body: event.body })
+            : onGrant
+              ? () => onGrant(this.session, this.box, { grant: event.grant, ...(event.minutes === undefined ? {} : { minutes: event.minutes }), reason: event.reason })
+              : async () => 'refused: grants are off on this agent';
+        this.deliver(event.id, run, end);
       } else {
         this.reply(event.id, 'refused: rate limited', true);
       }
@@ -243,7 +252,7 @@ class BoxReader {
     this.dirty();
   }
 
-  private deliver(id: string, req: { to: string; body: string }, end: number): void {
+  private deliver(id: string, run: () => Promise<string>, end: number): void {
     this.deliveries = this.deliveries.then(async () => {
       if (this.stopped) return;
       try {
@@ -256,19 +265,19 @@ class BoxReader {
       this.sendStarts.shift();
       this.dirty();
       if (this.stopped) return;
-      this.answer(id, await this.send(req));
+      this.answer(id, await this.send(run));
     }).catch(() => this.note('a delivery failed'));
   }
 
   // A hung delivery would hold every later send and the saved offset, so it gets a deadline.
-  private async send(req: { to: string; body: string }): Promise<string> {
+  private async send(run: () => Promise<string>): Promise<string> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<string>((resolve) => {
       timer = setTimeout(() => resolve('refused: the host did not deliver in time'), this.deps.sendTimeoutMs ?? SEND_TIMEOUT_MS);
       timer.unref?.();
     });
     try {
-      return await Promise.race([this.deps.onSend(this.session, this.box, req), timeout]);
+      return await Promise.race([run(), timeout]);
     } catch {
       return 'refused: delivery failed';
     } finally {

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { ClaudeVoice } from '../application/claude-voice';
 import type { VoiceCall } from '../application/voice-call';
 import { constantTimeEqual } from '@tarfa/secure-channel';
@@ -47,6 +48,7 @@ import { sessionOfCodexThread } from '../application/agent-message';
 import { leadNote } from '../application/lead-note';
 import { sendFromBox, sendMessage, speaksAsLead, type SendMessageDeps } from '../application/send-message';
 import type { BoxChannels, BoxChannelsDeps } from '../application/box-channels';
+import { BoxGrantRequests, type BoxGrantsPort } from '../application/box-grant-requests';
 import { setStageFromCli } from '../application/set-stage';
 import type { StageConfigPort } from '../ports/stage-config-port';
 import type { ProjectIdentityPort } from '../ports/project-identity-port';
@@ -99,7 +101,9 @@ export interface WsServerDeps {
   boxes?: BoxBackend;
   // Builds the readers of each boxed workspace's box channel (its hooks and `tarfa send`), handed
   // the server's own hook and send paths. Without it a boxed workspace reports nothing.
-  boxChannels?: (handlers: Pick<BoxChannelsDeps, 'onHook' | 'onSend'>) => Pick<BoxChannels, 'reconcile' | 'stop'>;
+  boxChannels?: (handlers: Pick<BoxChannelsDeps, 'onHook' | 'onSend' | 'onGrant'>) => Pick<BoxChannels, 'reconcile' | 'stop'>;
+  /** A box's grants on this host: with box channels, boxes can ask for one and a phone decides. */
+  boxGrants?: BoxGrantsPort;
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
@@ -155,6 +159,7 @@ export class WsServer {
   private statsPoll: ReturnType<typeof setInterval> | null = null;
   private boxesAvailable = false;
   private channels: Pick<BoxChannels, 'reconcile' | 'stop'> | undefined;
+  private grantRequests: BoxGrantRequests | undefined;
   private channelRounds = 0;
   private channelRoundApplied = 0;
   private readonly lastWorkspaces = new Map<string, Workspace>();
@@ -298,6 +303,21 @@ export class WsServer {
     this.deps.status.onChange((workspaceId) => {
       void this.broadcastWorkspace(workspaceId);
     });
+    const grants = this.deps.boxGrants;
+    const delivery = this.deps.messaging?.delivery;
+    this.grantRequests =
+      grants && delivery && this.deps.boxChannels
+        ? new BoxGrantRequests({
+            grants,
+            now: () => new Date(),
+            newId: () => randomBytes(8).toString('hex'),
+            onChange: () => this.broadcastGrantRequests(),
+            tell: async (session, box, text) => {
+              const sent = await delivery.deliver({ id: session, from: 'tarfa-host', cli: 'claude', command: '', box }, `[Tarfa grant decision — from the host]\n---\n${text}`);
+              if (!sent.ok) throw new Error(sent.reason);
+            },
+          })
+        : undefined;
     // Claude's own hooks call tarfa-hook.sh with no agent argument, so a box's hooks carry none either.
     this.channels = this.deps.boxChannels?.({
       onHook: (session, event, claude) => this.applyHook(session, event, claude, undefined),
@@ -307,6 +327,7 @@ export class WsServer {
         const sent = await sendFromBox({ ...this.messagingDeps(), delivery, log }, { session, box, ...req });
         return sent.result === 'delivered' ? 'delivered' : `refused: ${sent.reason}`;
       },
+      onGrant: async (session, box, req) => this.grantRequests?.ask(session, box, req) ?? 'refused: grants are off on this agent',
     });
     this.titlePoll = setInterval(() => void this.pollTick(), this.deps.titlePollMs ?? DEFAULT_TITLE_POLL_MS);
     this.titlePoll.unref?.();
@@ -339,6 +360,7 @@ export class WsServer {
       ...(this.deps.projectIdentity ? [AGENT_FEATURES.projectColors] : []),
       ...(this.boxesAvailable ? [AGENT_FEATURES.boxes] : []),
       ...(this.deps.voiceCall ? [AGENT_FEATURES.voiceCall] : []),
+      ...(this.grantRequests ? [AGENT_FEATURES.boxGrants] : []),
     ];
     const features = extra.length > 0 ? { features: [...(options.features ?? FEATURES), ...extra] } : {};
     const conn = new NoiseClientConnection(socket, staticPrivate, { ...options, ...features });
@@ -378,6 +400,7 @@ export class WsServer {
       },
       lastReplies: this.lastReplies,
       openRequests: this.openRequests,
+      grantRequests: this.grantRequests,
     });
     this.handlers.add(handler);
     conn.onClose(() => {
@@ -769,6 +792,11 @@ export class WsServer {
     this.deps.onPollTick?.();
   }
 
+  private broadcastGrantRequests(): void {
+    const requests = this.grantRequests?.list() ?? [];
+    for (const handler of this.handlers) handler.pushGrantRequests(requests);
+  }
+
   // A failed listing skips the round: reconciling an empty list would stop every reader and
   // forget its offset. Rounds are not awaited, so a listing older than one already applied is
   // dropped rather than undoing it.
@@ -779,6 +807,7 @@ export class WsServer {
       const sessions = await this.deps.tmux.listSessions(this.deps.config.sessionPrefix);
       if (round < this.channelRoundApplied) return;
       this.channelRoundApplied = round;
+      this.grantRequests?.prune(new Set(sessions.filter((s) => s.box !== undefined).map((s) => s.name)));
       await this.channels?.reconcile(sessions);
     } catch {
       // Best-effort, like the tick.
@@ -974,6 +1003,7 @@ export class WsServer {
   stop(): Promise<void> {
     this.channels?.stop();
     this.channels = undefined;
+    this.grantRequests?.stop();
     if (this.titlePoll) {
       clearInterval(this.titlePoll);
       this.titlePoll = null;

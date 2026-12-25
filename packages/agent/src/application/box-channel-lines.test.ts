@@ -108,6 +108,21 @@ describe('parseBoxChannelLine', () => {
   const id = '0123456789abcdef';
   const send = (o: Record<string, unknown>) => JSON.stringify({ k: 'send', id, to: 'acme-1', body: 'hi', ...o });
 
+  it('parses a grant request, its reason capped and made printable', () => {
+    const grant = (o: Record<string, unknown>) => JSON.stringify({ k: 'grant', id, grant: 'prod-read', reason: 'check a row', ...o });
+    expect(parseBoxChannelLine(grant({}))).toEqual({ k: 'grant', id, grant: 'prod-read', reason: 'check a row' });
+    expect(parseBoxChannelLine(grant({ minutes: 15 }))).toEqual({ k: 'grant', id, grant: 'prod-read', minutes: 15, reason: 'check a row' });
+    const long = parseBoxChannelLine(grant({ reason: 'x\u001b[2J'.repeat(400) }));
+    expect(long).toMatchObject({ k: 'grant' });
+    expect((long as { reason: string }).reason.length).toBeLessThanOrEqual(500);
+    expect((long as { reason: string }).reason).not.toContain('\u001b');
+    expect((parseBoxChannelLine(grant({ reason: 'ok \u202e reversed' })) as { reason: string }).reason).toBe('ok ? reversed');
+    expect(parseBoxChannelLine(grant({ id: 'x' }))).toBeNull();
+    for (const bad of [{ grant: '../x' }, { grant: 5 }, { minutes: 0 }, { minutes: 1.5 }, { minutes: 1441 }, { minutes: '5' }, { reason: '  ' }, { reason: 7 }]) {
+      expect(parseBoxChannelLine(grant(bad)), JSON.stringify(bad)).toMatchObject({ k: 'bad-send', id });
+    }
+  });
+
   it('parses a valid send', () => {
     expect(parseBoxChannelLine(send({}))).toEqual({ k: 'send', id, to: 'acme-1', body: 'hi' });
   });

@@ -29,3 +29,9 @@ export const MAX_BOX_SEND_BODY_BYTES = 16_384;
 // deadline and a reader's reconnect. A send queued behind a backlog of held lines can still
 // outlast it, which is why the timeout says the send may yet be delivered.
 export const BOX_SEND_WAIT_MS = 60_000;
+
+// `tarfa grant` in a box: a grant name of its role (the box-name rule), the minutes it asks for and
+// why, all untrusted; the phone shows the reason as the box's words.
+export const BOX_GRANT_NAME = /^[a-z][a-z0-9-]{0,30}$/;
+export const MAX_BOX_GRANT_REASON_CHARS = 500;
+export const MAX_BOX_GRANT_MINUTES = 1440;

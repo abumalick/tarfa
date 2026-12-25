@@ -135,6 +135,11 @@ export interface FakeAgent {
   // then picked up at once, or refused with `callError`.
   voiceCall: boolean;
   callError: string | null;
+  // A box asks for a grant, as the real agent's BoxGrantRequests does: every phone is sent the
+  // waiting set now and after each `list`, and a decideGrant takes it out, answered grantDecided.
+  askGrant: (request: { id: string; workspaceId: string; role: string; grant: string; label: string; minutes: number; reason: string; askedAt: string }) => void;
+  // Each decideGrant received, in order.
+  grantDecisions: Array<{ id: string; approve: boolean }>;
   // The scratch directory holding its roster and pairing files, removed by close().
   home: string;
   close: () => Promise<void>;
@@ -269,6 +274,11 @@ export async function startFakeAgent(
       browserSessionsOverride ??
       (workspaces.some((w) => w.id === 'perch-demo') ? [{ name: 'perch-demo' }] : []);
     const wire = (ws: FakeWorkspace) => (stages ? { ...ws, stages } : ws);
+    const grantRequests: Array<Parameters<FakeAgent['askGrant']>[0]> = [];
+    const grantDecisions: FakeAgent['grantDecisions'] = [];
+    const broadcastGrants = () => {
+      for (const client of conns) client.send({ type: 'grantRequests', requests: grantRequests });
+    };
     const broadcast = (ws: FakeWorkspace) => {
       for (const client of conns) client.send({ type: 'workspaceUpdated', workspace: wire(ws) });
     };
@@ -377,6 +387,7 @@ export async function startFakeAgent(
             // Faithful to the real agent: browserSessions follows every workspaces reply;
             // sending the (possibly empty) list also marks the agent as browser-capable.
             send({ type: 'browserSessions', sessions: browserSessions });
+            if (grantRequests.length > 0) send({ type: 'grantRequests', requests: grantRequests });
             // Faithful to a Linux agent: load readings arrive unprompted on a timer. One
             // right after the list is enough for the E2E, and mirrors the first real tick.
             send({
@@ -405,6 +416,20 @@ export async function startFakeAgent(
               else delete ws.turnEnded;
               broadcast(ws);
             }
+            break;
+          }
+          case 'decideGrant': {
+            const id = String(msg.id);
+            const approve = msg.approve === true;
+            grantDecisions.push({ id, approve });
+            const at = grantRequests.findIndex((r) => r.id === id);
+            if (at < 0) {
+              send({ type: 'grantDecided', id, approved: approve, ok: false, error: 'that request is no longer waiting' });
+              break;
+            }
+            grantRequests.splice(at, 1);
+            broadcastGrants();
+            send({ type: 'grantDecided', id, approved: approve, ok: true });
             break;
           }
           case 'setStage': {
@@ -684,6 +709,11 @@ export async function startFakeAgent(
       },
       created,
       received,
+      askGrant: (request) => {
+        grantRequests.push(request);
+        broadcastGrants();
+      },
+      grantDecisions,
       openUrl: (workspaceId, id, url) => {
         openRequests.set(workspaceId, { id, url });
         holders.get(workspaceId)?.send({ type: 'openUrl', workspaceId, id, url });

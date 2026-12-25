@@ -221,7 +221,12 @@ export class TarfaBoxBackend implements BoxBackend {
 
   async replyInto(name: string, id: string, result: string): Promise<void> {
     if (!BOX_SEND_ID.test(id)) throw new Error('reply id is not 16 hex characters');
-    const reply = result === 'delivered' ? { result: 'delivered' } : { result: 'refused', reason: printable(result.replace(/^refused: /, ''), MAX_REASON_CHARS) };
+    const reply =
+      result === 'delivered'
+        ? { result: 'delivered' }
+        : result.startsWith('asked: ')
+          ? { result: 'asked', message: printable(result.slice('asked: '.length), MAX_REASON_CHARS) }
+          : { result: 'refused', reason: printable(result.replace(/^refused: /, ''), MAX_REASON_CHARS) };
     const file = `${CHANNEL_DIR}/replies/${id}.json`;
     const out = await boxExecFor(this.quick, this.target, name).run(`mkdir -p ${CHANNEL_DIR}/replies && cat > ${file}`, Buffer.from(JSON.stringify(reply)), { login: false });
     if (out.code !== 0) throw new Error(`replying into the box failed (exit ${out.code}): ${out.stderr.trim()}`);

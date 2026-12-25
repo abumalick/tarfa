@@ -45,6 +45,14 @@ export const app: Messages['app'] = {
     pasteNote: ' et collez-y le lien.',
     openHere: 'L’ouvrir plutôt dans ce navigateur',
   },
+  grantAsk: {
+    asks: (workspace, machine) => `${workspace} sur ${machine} demande un accès`,
+    grant: (label, role, minutes) => `${label} (rôle ${role}) pour ${minutes} min`,
+    reason: "La raison donnée par la box, telle quelle :",
+    approve: "Approuver",
+    deny: "Refuser",
+    notApplied: "La décision sur l’accès n’a pas été appliquée",
+  },
   deviceNotice: {
     newDevice: (machine, name, id) => `Nouvel appareil associé à ${machine} : ${name} (${id})`,
     notYou: (id) => `Ce n’est pas vous ? Révoquez-le sur cette machine : tarfa devices revoke ${id}`,

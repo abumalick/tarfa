@@ -219,6 +219,49 @@ describe('hook', () => {
   });
 });
 
+describe('grant', () => {
+  const firstLine = () =>
+    until(() => {
+      try {
+        return eventLines()[0];
+      } catch {
+        return undefined;
+      }
+    });
+
+  it('asks the host and prints its answer', async () => {
+    mkdirSync(join(home, '.tarfa-box', 'replies'));
+    const done = finish(start(['grant', 'prod-read', '--minutes', '15', '--', 'check', 'one', 'row']));
+    const line = await firstLine();
+    expect(line).toMatchObject({ k: 'grant', grant: 'prod-read', minutes: 15, reason: 'check one row' });
+    writeFileSync(join(home, '.tarfa-box', 'replies', `${line.id}.json`), '{"result":"asked","message":"the phone was asked"}');
+    const res = await done;
+    expect(res.code).toBe(0);
+    expect(res.stdout.trim()).toBe('the phone was asked');
+  });
+
+  it('prints the reason when the host refuses', async () => {
+    mkdirSync(join(home, '.tarfa-box', 'replies'));
+    const done = finish(start(['grant', 'prod-read', '--', 'why']));
+    const line = await firstLine();
+    expect(line).not.toHaveProperty('minutes');
+    writeFileSync(join(home, '.tarfa-box', 'replies', `${line.id}.json`), '{"result":"refused","reason":"no such grant"}');
+    expect(await done).toMatchObject({ code: 1, stdout: 'refused: no such grant\n' });
+  });
+
+  it.each([
+    [['grant', 'prod-read'], 'say why'],
+    [['grant', '../x', '--', 'why'], 'usage'],
+    [['grant', 'prod-read', '--minutes', '0', '--', 'why'], 'minutes must be'],
+    [['grant', 'prod-read', '--other', '--', 'why'], 'usage'],
+  ])('refuses %j without asking', async (args, error) => {
+    const res = await run(args);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toContain(error);
+    expect(() => eventLines()).toThrow();
+  });
+});
+
 describe('send', () => {
   it('prints delivered once the reply file says so', async () => {
     mkdirSync(join(home, '.tarfa-box', 'replies'));
@@ -295,7 +338,7 @@ describe('send', () => {
   it('points any other subcommand at tarfa send', async () => {
     const res = await run(['ls']);
     expect(res.code).toBe(2);
-    expect(res.stdout.trim()).toBe('inside a box, tarfa only sends to your parent: tarfa send <parent id> "<message>"');
+    expect(res.stdout.trim()).toBe('inside a box, tarfa only sends to your parent: tarfa send <parent id> "<message>"; and asks for a grant of your role: tarfa grant <grant> [--minutes N] -- <why>');
   });
 });
 
