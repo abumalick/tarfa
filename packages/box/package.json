@@ -12,6 +12,7 @@
     "./ports/shell": "./src/ports/shell.ts",
     "./recipe": "./src/recipe/recipe.ts",
     "./sessions": "./src/box/sessions.ts",
+    "./role": "./src/role/role.ts",
     "./transfer": "./src/git/transfer.ts",
     "./vm": "./src/vm/vm.ts"
   },

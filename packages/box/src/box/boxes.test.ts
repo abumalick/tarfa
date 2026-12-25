@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { boxOfToken } from './identity';
+import { boxRole, saveBoxRole } from '../role/role';
 import type { Shell, ShellResult } from '../ports/shell';
 import { boxPaths, type GuestTarget } from '../vm/vm';
 import { attachCommand, boxExecFor, buildImage, createBox, listBoxes, removeBox } from './boxes';
@@ -96,6 +97,17 @@ describe('createBox', () => {
     expect(shell.calls.every((c) => !c.args.join(' ').includes(token.split('.')[1]!))).toBe(true);
     expect(await boxOfToken(target.paths.tokensDir, token)).toBe('feat-1');
     expect(run.input!.toString()).toContain(`HTTPS_PROXY=http://box:${token}@10.0.2.100:3128`);
+  });
+
+  it("records the box's role once it runs, clears one an earlier box of the name left, and records none for a box that did not start", async () => {
+    await createBox(new FakeShell(), target, { name: 'feat-5', role: 'dev' });
+    expect(boxRole(target.paths.rolesDir, 'feat-5')).toBe('dev');
+    await saveBoxRole(target.paths.rolesDir, 'feat-6', 'dev');
+    await createBox(new FakeShell(), target, { name: 'feat-6' });
+    expect(boxRole(target.paths.rolesDir, 'feat-6')).toBeUndefined();
+    const failing = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
+    await expect(createBox(failing, target, { name: 'feat-7', role: 'dev' })).rejects.toThrow();
+    expect(boxRole(target.paths.rolesDir, 'feat-7')).toBeUndefined();
   });
 
   it('saves no token for a box that did not start', async () => {
@@ -204,6 +216,12 @@ describe('removeBox', () => {
       ['docker', 'rm', '-f', '-v', 'box-feat-1'],
       ['docker', 'network', 'rm', 'box-feat-1'],
     ]);
+  });
+
+  it('forgets the box role with it', async () => {
+    await createBox(new FakeShell(), target, { name: 'feat-8', role: 'dev' });
+    await removeBox(new FakeShell(), target, 'feat-8');
+    expect(boxRole(target.paths.rolesDir, 'feat-8')).toBeUndefined();
   });
 
   it('forgets the box token before removing anything', async () => {

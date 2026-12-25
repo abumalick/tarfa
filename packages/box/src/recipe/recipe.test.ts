@@ -88,6 +88,15 @@ describe('loadRecipes', () => {
     expect(() => loadRecipes(root)).toThrow('invalid box name');
   });
 
+  it('reads the role a recipe names, and refuses one no box could carry', () => {
+    writeRecipe('acme', { project: '/srv/acme', role: 'dev' });
+    expect(loadRecipes(root)[0]!.role).toBe('dev');
+    for (const role of ['../x', 3, '']) {
+      writeRecipe('acme', { project: '/srv/acme', role });
+      expect(() => loadRecipes(root)).toThrow('invalid role');
+    }
+  });
+
   it('names the file whose JSON does not parse', () => {
     mkdirSync(join(root, 'acme'));
     writeFileSync(join(root, 'acme', 'recipe.json'), '{');

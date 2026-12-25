@@ -116,6 +116,17 @@ describe('egress proxy', () => {
       expect(events).toEqual([{ host: 'allowed.test', port: 443, allowed: true, box: 'feat-1' }]);
     });
 
+    it("reaches the hosts of the box's own list, which no other box and no anonymous request gets", async () => {
+      const sock = await start({ list: (box) => (box === 'feat-1' ? ['role.test'] : []) });
+      const asked = (auth: string) => openRaw(sock, `CONNECT role.test:443 HTTP/1.1\r\nHost: role.test:443\r\n${auth}\r\n`);
+      const mine = asked(BOX_AUTH);
+      expect(await mine.head).toMatch(/^HTTP\/1\.1 200 /);
+      mine.socket.destroy();
+      const anonymous = asked('');
+      expect(await anonymous.head).toMatch(/^HTTP\/1\.1 403 /);
+      anonymous.socket.destroy();
+    });
+
     it('logs a request without credentials as anonymous, on the same list', async () => {
       const sock = await start();
       const { socket, head } = openRaw(sock, 'CONNECT allowed.test:443 HTTP/1.1\r\nHost: allowed.test:443\r\n\r\n');

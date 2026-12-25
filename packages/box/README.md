@@ -133,10 +133,39 @@ in the recipe dir; an absolute path or a `..` is refused. `push` reads every rec
   fetched out of a box, so running them runs the box's code on the host.
 - **`notes`** reach Claude Code as `--append-system-prompt`.
 - **`mem`** and **`cpus`** are the caps of `pnpm box create --recipe`; `--mem` and `--cpus` win.
+- **`role`** names the role its boxes get (below). It must exist when a box is created.
 
 A recipe is picked twice and nothing checks the two agree: `pnpm box create --recipe <recipe>`
 picks the image and caps, and `pnpm box push` picks the seed and notes from `--repo` (a
 repository two recipes match is refused). Create the box with the recipe its repository matches.
+A push whose recipe names another role than the box was made with is refused.
+
+## Roles
+
+A role is what a box may do beyond the base, kept in `~/.config/tarfa-box/roles/<role>/role.json`
+(the name follows the box-name rule). Today that is only extra egress hosts:
+
+```json
+{ "allow": ["demo.example.com", "*.example.org"] }
+```
+
+Each entry is a host name or `*.` and one, in the allowlist's syntax, with no scheme, port or IP.
+A box gets its role from its recipe's `role`, at create, and nowhere else: there is no flag to
+pick one, so an agent that can create boxes cannot widen its own reach. The role is recorded on the
+host in `~/.local/share/tarfa-box/box-roles/<name>` (0600), written once the box runs and removed
+with it, beside the box's token. The egress proxy gives a box the base list (default, plus
+`allowlist.txt`) and its role's hosts, read from the role file on every request, so an edit takes
+effect at once. A box with no role, whose role is gone or whose role file does not parse gets the
+base list only (the proxy says so on stderr). The model proxy treats every role alike.
+
+What roles do not do yet:
+- **No secrets.** Nothing from a role reaches a box. Credentials a role will use go to host-side
+  brokers, as files the operator puts in the role dir (0600); no password manager is read at spawn.
+- **The box's browser gets the base list only.** Chromium drops credentials from a proxy URL, so
+  its requests reach the egress proxy anonymous.
+- **One role per project.** A project's recipe picks it; nothing grants a box more for one task.
+- **Running the orchestrator itself in a box is not covered.** Boxes hold workers; the session that
+  spawns them, reads their results and lands their work stays on the host.
 
 ## The control dir
 
@@ -239,9 +268,9 @@ The VM's own daemons (dockerd, containerd, sysbox-mgr, sysbox-fs) add about 230 
 
 ## Limits and known gaps
 
-- **The proxies know each box, but treat them alike.** Both name the box that sent a request
-  (above), yet the egress allowlist, the token cap and the concurrency cap (4 requests) are still
-  shared by every box. Every box can reach the VM itself through its network's gateway (its sshd
+- **The proxies know each box, but treat most of them alike.** Both name the box that sent a
+  request (above), and egress adds each box's role hosts, yet the base allowlist, the token cap and
+  the concurrency cap (4 requests) are still shared by every box. Every box can reach the VM itself through its network's gateway (its sshd
   takes keys only).
 - **The egress proxy checks names, not TLS.** A CONNECT is allowed by its hostname, but inside the
   tunnel the box chooses the TLS SNI. An allowlisted name served by a shared CDN front end

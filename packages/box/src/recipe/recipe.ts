@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { buildImage } from '../box/boxes';
 import { BOX_IMAGE, parseCpus, parseMemMiB } from '../box/container-args';
-import { parseBoxName } from '../box/name';
+import { BOX_NAME_RE, parseBoxName } from '../box/name';
 import { hostEnv, parseExtra, requireAbsolute, SAFE_CONFIG, type Extra } from '../git/transfer';
 import { CONFIG_DIR } from '../paths';
 import { OutputLimitError, type Shell } from '../ports/shell';
@@ -24,6 +24,8 @@ export interface Recipe {
   notes?: string;
   memMiB?: number;
   cpus?: number;
+  /** The role its boxes get (`role/role.ts`). */
+  role?: string;
 }
 
 export const RECIPES_DIR = join(CONFIG_DIR, 'projects');
@@ -40,11 +42,12 @@ function recipeFile(dir: string, file: unknown, key: string, path: string): stri
 function parseRecipe(name: string, dir: string, path: string): Recipe {
   const json = parseJson(readFileSync(path, 'utf8'));
   if (!isRecord(json)) throw new Error(`${path}: not a JSON object`);
-  const { project, mem, cpus } = json;
+  const { project, mem, cpus, role } = json;
   if (typeof project !== 'string' || !isAbsolute(project)) throw new Error(`${path}: project must be an absolute path: ${JSON.stringify(project)}`);
   if (mem !== undefined && typeof mem !== 'string') throw new Error(`${path}: invalid memory: ${JSON.stringify(mem)}`);
   if (cpus !== undefined && typeof cpus !== 'number') throw new Error(`${path}: invalid cpus: ${JSON.stringify(cpus)}`);
-  const recipe: Recipe = { name, dir, project };
+  if (role !== undefined && (typeof role !== 'string' || !BOX_NAME_RE.test(role))) throw new Error(`${path}: invalid role: ${JSON.stringify(role)}`);
+  const recipe: Recipe = { name, dir, project, ...(role === undefined ? {} : { role }) };
   const files = { dockerfile: json.dockerfile, seed: json.seed, notes: json.notes };
   for (const [key, value] of Object.entries(files) as [keyof typeof files, unknown][]) {
     const file = recipeFile(dir, value, key, path);

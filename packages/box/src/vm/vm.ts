@@ -42,6 +42,8 @@ export interface BoxPaths {
   sessionsDir: string;
   /** One hash per live box: its identity at both proxies (`box/identity.ts`). */
   tokensDir: string;
+  /** Each box's role, by box name (`role/role.ts`). */
+  rolesDir: string;
   /** The model proxy's record of every request and response, per box and UTC day (`model/traffic.ts`). */
   trafficDir: string;
 }
@@ -59,6 +61,7 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     modelSocket: join(stateDir, 'model.sock'),
     sessionsDir: join(stateDir, 'sessions'),
     tokensDir: join(stateDir, 'tokens'),
+    rolesDir: join(stateDir, 'box-roles'),
     trafficDir: join(stateDir, 'traffic'),
   };
 }

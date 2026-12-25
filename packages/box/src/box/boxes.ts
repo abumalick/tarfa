@@ -3,6 +3,7 @@ import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
 import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs, containerEnv } from './container-args';
 import { forgetBoxToken, newBoxToken, saveBoxToken } from './identity';
+import { forgetBoxRole, saveBoxRole } from '../role/role';
 import { BoxExistsError, parseBoxName } from './name';
 
 const BUILD_TIMEOUT_MS = 90 * 60_000;
@@ -23,6 +24,8 @@ export interface CreateBoxOptions {
   pids?: number;
   runtime?: 'privileged' | 'sysbox';
   image?: string;
+  /** The role it was made for (`role/role.ts`), recorded on the host beside its token. */
+  role?: string;
 }
 
 /** Quotes one word for the guest's shell. */
@@ -92,7 +95,10 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
   // removed without forgetting it. The box makes no request before its launch data is pushed.
   try {
     await saveBoxToken(target.paths.tokensDir, opts.name, token);
+    if (opts.role === undefined) await forgetBoxRole(target.paths.rolesDir, opts.name);
+    else await saveBoxRole(target.paths.rolesDir, opts.name, opts.role);
   } catch (error) {
+    await forgetBoxToken(target.paths.tokensDir, opts.name).catch(() => undefined);
     await guestExec(shell, target, sudo(['docker', 'rm', '-f', '-v', `box-${opts.name}`])).catch(() => undefined);
     await dropNetwork();
     throw error;
@@ -114,6 +120,7 @@ export async function removeBox(shell: Shell, target: GuestTarget, name: string)
   // First, so the box's token names it nowhere before anything else of it goes. A box whose removal
   // then fails is left without its identity: it can only be removed.
   await forgetBoxToken(target.paths.tokensDir, box);
+  await forgetBoxRole(target.paths.rolesDir, box);
   // -v: the box's nested Docker data lives in an anonymous volume.
   await mustGuest(shell, target, 'docker rm', sudo(['docker', 'rm', '-f', '-v', `box-${parseBoxName(name)}`]));
   const gone = await guestExec(shell, target, sudo(['docker', 'network', 'rm', boxNetwork(name)]));

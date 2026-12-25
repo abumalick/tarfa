@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { boxPaths, type GuestTarget } from '@tarfa/box/vm';
+import { boxRole } from '@tarfa/box/role';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import { TarfaBoxBackend } from './tarfa-box-backend';
 import { BOX_CHANNEL_SCRIPT } from './box-channel-script';
@@ -37,6 +38,7 @@ const noSuchImage = (args: readonly string[]): Reply | undefined =>
 let tmp: string;
 let project: string;
 let recipesDir: string;
+let rolesDir: string;
 let target: GuestTarget;
 
 function git(dir: string, ...args: string[]): Buffer {
@@ -74,7 +76,7 @@ async function writeRecipe(fields: Record<string, unknown>, files: Record<string
 }
 
 function backend(shell: Shell): TarfaBoxBackend {
-  return new TarfaBoxBackend({ target, shell, recipesDir });
+  return new TarfaBoxBackend({ target, shell, recipesDir, rolesDir });
 }
 
 beforeEach(async () => {
@@ -84,6 +86,7 @@ beforeEach(async () => {
   git(project, 'init', '-q', '-b', 'main');
   git(project, 'commit', '-q', '--allow-empty', '-m', 'a');
   recipesDir = join(tmp, 'recipes');
+  rolesDir = join(tmp, 'roles');
   target = { paths: boxPaths(join(tmp, 'state')), sshPort: 47122 };
 });
 
@@ -166,6 +169,31 @@ describe('TarfaBoxBackend.start', () => {
     expect(run).toContain("'4096m'");
     expect(run).toContain("'3'");
     expect(shell.calls.some((c) => c.cmd === join(recipesDir, 'acme', 'seed.sh'))).toBe(true);
+  });
+
+  it("records the recipe's role for the box while it runs, and drops it with the box", async () => {
+    await mkdir(join(rolesDir, 'dev'), { recursive: true });
+    await writeFile(join(rolesDir, 'dev', 'role.json'), '{"allow":["example.com"]}');
+    await writeRecipe({ role: 'dev' });
+    let whileRunning: string | undefined;
+    const shell = new FakeShell((cmd, args) => {
+      if (cmd === 'git') {
+        whileRunning = boxRole(target.paths.rolesDir, 'feat-1');
+        return { code: 128, stderr: 'stop here' };
+      }
+      if (cmd === 'ssh' && guest(args).includes('.git ]')) return { stdout: Buffer.from('none\n') };
+      return undefined;
+    });
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('stop here');
+    expect(whileRunning).toBe('dev');
+    expect(boxRole(target.paths.rolesDir, 'feat-1')).toBeUndefined();
+  });
+
+  it('refuses a recipe naming a role that does not exist, before creating anything', async () => {
+    await writeRecipe({ role: 'nope' });
+    const shell = new FakeShell();
+    await expect(backend(shell).start('feat-1', project, { brief: 'b', model: 'm', name: 'n' }, [])).rejects.toThrow('no role "nope"');
+    expect(shell.guestCmds()).toEqual([]);
   });
 
   it('gives no spawned process a TARFA_ variable', async () => {

@@ -19,6 +19,7 @@ import { readKeyFile } from './model/key-file';
 import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
+import { loadRole, requireBoxRole, roleAllowOf, ROLES_DIR } from './role/role';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
@@ -38,9 +39,10 @@ async function runProxies(): Promise<void> {
   const config = await loadConfig();
   const paths = boxPaths();
   const identify = (token: string) => boxOfToken(paths.tokensDir, token);
+  const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.rolesDir, warn: (w) => process.stderr.write(`tarfa-box egress: ${w}\n`) });
   const egress = await startEgressProxy({
     socketPath: paths.egressSocket,
-    list: () => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras()],
+    list: (box) => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras(), ...roleAllow(box)],
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...e })}\n`),
     identify,
   });
@@ -166,6 +168,7 @@ async function runPush(args: string[]): Promise<void> {
   if (briefFile !== undefined) requireAbsolute(briefFile, 'brief file');
   const shell = new NodeShell();
   const recipe = recipeFor(repo, loadRecipes());
+  requireBoxRole((await guestTarget()).paths.rolesDir, parseBoxName(name), recipe?.role);
   if (recipe?.seed !== undefined) {
     console.log(`running seed of recipe ${recipe.name}`);
     extras.push(...(await runSeed(shell, recipe, repo, seedEnv())));
@@ -224,8 +227,9 @@ async function runCreate(args: string[]): Promise<void> {
     memMiB: mem === undefined ? recipe?.memMiB : parseMemMiB(mem),
     cpus: cpus === undefined ? recipe?.cpus : parseCpus(cpus),
     image: recipe && recipeImage(recipe),
+    role: recipe?.role === undefined ? undefined : loadRole(recipe.role).name,
   });
-  console.log(`box ${name} created`);
+  console.log(`box ${name} created${recipe?.role ? ` with role ${recipe.role}` : ''}`);
 }
 
 async function runExec(args: readonly string[]): Promise<number> {

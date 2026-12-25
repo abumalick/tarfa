@@ -16,7 +16,8 @@ export interface EgressEvent {
 
 export interface EgressProxyOptions {
   socketPath: string;
-  list: () => readonly string[];
+  /** The hosts `box` may reach; undefined for an anonymous box. */
+  list: (box?: string) => readonly string[];
   log: (e: EgressEvent) => void;
   /**
    * The box a token (the password of Basic proxy credentials) belongs to, or undefined (refused, 407).
@@ -110,7 +111,7 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
   }
 
   async function vet(host: string, port: number, who: { box?: string }): Promise<{ address: string } | { status: number }> {
-    if (!isAllowed(host, port, opts.list())) {
+    if (!isAllowed(host, port, opts.list(who.box))) {
       opts.log({ host, port, allowed: false, ...who });
       return { status: 403 };
     }

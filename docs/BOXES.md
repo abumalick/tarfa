@@ -204,8 +204,9 @@ buffering what it drops; ending one later than a terminal would only drops more.
 A project's box setup is a recipe in `~/.config/tarfa-box/projects/<recipe>/`, outside every
 repository (format and fields: `packages/box/README.md`, "Recipes"). A boxed workspace picks it
 by its project path (the project itself, a subfolder or one of its git worktrees) and gets its
-image, caps, seed extras and notes; `pnpm box image build --recipe <recipe>` builds the image,
-and again after every base image build. What a working recipe taught:
+image, caps, seed extras, notes and role (its extra egress hosts, README "Roles"); `pnpm box
+image build --recipe <recipe>` builds the image, and again after every base image build. A role
+comes from the recipe only, never from the spawn, so a child cannot ask for more reach. What a working recipe taught:
 
 - **The box gets the commit, not the checkout.** Files that exist only on another branch, or
   only in the working tree, are not in `/work`. Put the recipe's own scripts in the image

@@ -8,6 +8,7 @@ import { BOX_IMAGE } from '@tarfa/box/container-args';
 import { NodeShell } from '@tarfa/box/infrastructure/node-shell';
 import type { Shell, ShellOptions, ShellResult } from '@tarfa/box/ports/shell';
 import { saveSessions } from '@tarfa/box/sessions';
+import { loadRole, ROLES_DIR } from '@tarfa/box/role';
 import { loadRecipes, recipeFor, recipeImage, RECIPES_DIR, runSeed, type Recipe } from '@tarfa/box/recipe';
 import { fetchOut, hostEnv, NoNewCommitsError, printable, pushIn, SAFE_CONFIG, type Extra } from '@tarfa/box/transfer';
 import { boxPaths, guestExec, sshArgs, vmStatus, type GuestTarget } from '@tarfa/box/vm';
@@ -51,6 +52,7 @@ export interface TarfaBoxBackendOptions {
   target: GuestTarget;
   shell?: Shell;
   recipesDir?: string;
+  rolesDir?: string;
   probeTimeoutMs?: number;
   shortStepTimeoutMs?: number;
   spawn?: typeof nodeSpawn;
@@ -62,6 +64,7 @@ export class TarfaBoxBackend implements BoxBackend {
   private readonly quick: Shell;
   private readonly target: GuestTarget;
   private readonly recipesDir: string;
+  private readonly rolesDir: string;
   private readonly probeTimeoutMs: number;
   private readonly spawn: typeof nodeSpawn;
 
@@ -69,6 +72,7 @@ export class TarfaBoxBackend implements BoxBackend {
     this.shell = new ChildEnvShell(opts.shell ?? new NodeShell());
     this.target = opts.target;
     this.recipesDir = opts.recipesDir ?? RECIPES_DIR;
+    this.rolesDir = opts.rolesDir ?? ROLES_DIR;
     this.probeTimeoutMs = opts.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
     this.spawn = opts.spawn ?? nodeSpawn;
     const short = opts.shortStepTimeoutMs ?? SHORT_STEP_TIMEOUT_MS;
@@ -100,8 +104,9 @@ export class TarfaBoxBackend implements BoxBackend {
 
   private async startBox(name: string, projectPath: string, launch: BoxLaunch, extras: Extra[]): Promise<void> {
     const recipe = recipeFor(projectPath, loadRecipes(this.recipesDir), childEnv(hostEnv()));
+    const role = recipe?.role === undefined ? undefined : loadRole(recipe.role, this.rolesDir).name;
     await this.requireImage(recipe);
-    await createBox(this.shell, this.target, { name, memMiB: recipe?.memMiB, cpus: recipe?.cpus, image: recipe && recipeImage(recipe) });
+    await createBox(this.shell, this.target, { name, memMiB: recipe?.memMiB, cpus: recipe?.cpus, image: recipe && recipeImage(recipe), role });
     try {
       await this.installChannel(name);
       const seeded = recipe ? await runSeed(this.shell, recipe, projectPath, childEnv()) : [];
