@@ -995,13 +995,21 @@ describe('WorkspaceList stages', () => {
     expect(names(container)).toEqual(['d1', 'runs']);
   });
 
-  it('shows the stage beside the activity, and Waiting for a turn that ended on a waiting stage', () => {
-    const store = stagedStore(list);
-    render(WorkspaceList, { props: { store: store as never } });
-    const rowOf = (name: string) => screen.getByText(name, { selector: '.name' }).closest('.row')!;
-    expect(rowOf('runs').querySelector('.stage')).toHaveTextContent('In progress');
-    expect(rowOf('r2').querySelector('.badge')).toHaveTextContent('Waiting');
-    expect(rowOf('r2').querySelector('.stage')).toHaveTextContent('In review');
+  it('names no stage on a row under its own stage heading, and Waiting for a turn that ended on a waiting stage', () => {
+    const { container } = render(WorkspaceList, { props: { store: stagedStore(list) as never } });
+    expect(screen.getByText('r2', { selector: '.name' }).closest('.row')!.querySelector('.badge')).toHaveTextContent('Waiting');
+    expect(container.querySelector('.row .stage')).toBeNull();
+  });
+
+  it('names the stage of a child filed under another stage heading', () => {
+    const parent = at('lead', 'working', 'In progress');
+    const same = at('same', 'working', 'In progress', { parentId: 'lead' });
+    const other = at('other', 'needs-feedback', 'In review', { parentId: 'lead' });
+    const { container } = render(WorkspaceList, {
+      props: { store: { ...stagedStore([other, same, parent]), expandedParents: new Set(['mac:lead']) } as never },
+    });
+    expect([...container.querySelectorAll('.row .stage')].map((s) => s.textContent)).toEqual(['In review']);
+    expect(screen.getByText('other', { selector: '.name' }).closest('.row')!.querySelector('.stage')).not.toBeNull();
   });
 
   it('marks a row that climbs within its stage', async () => {

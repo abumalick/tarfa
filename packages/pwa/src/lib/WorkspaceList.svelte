@@ -256,8 +256,8 @@
 </script>
 
 <!-- Under a project header the row drops the folder the header already names; a child working
-     in another folder keeps its own. -->
-{#snippet workspaceRow(ws: Workspace, section: string | null = null)}
+     in another folder keeps its own. Likewise the stage, under its stage heading. -->
+{#snippet workspaceRow(ws: Workspace, section: string | null = null, heading = '')}
   <button
     type="button"
     class="row"
@@ -281,7 +281,7 @@
         {#if ws.box}
           <span class="boxed" data-testid="boxed" title={msg().home.boxedTitle}>{msg().home.boxed}</span>
         {/if}
-        {#if store.stagesView && ws.stage}
+        {#if store.stagesView && ws.stage && ws.stage.name !== heading}
           <span class="stage">{ws.stage.name}</span>
         {/if}
         <span class="badge" data-status={statusTone(ws)}>{statusLabel(ws)}</span>
@@ -313,23 +313,23 @@
   {/if}
 {/snippet}
 
-{#snippet actionRow(ws: Workspace, section: string | null, closing: boolean)}
+{#snippet actionRow(ws: Workspace, section: string | null, closing: boolean, heading: string)}
   {#if hasAction(ws, closing)}
     <div class="parent">
-      {@render workspaceRow(ws, section)}
+      {@render workspaceRow(ws, section, heading)}
       {@render rowAction(ws, closing)}
     </div>
   {:else}
-    {@render workspaceRow(ws, section)}
+    {@render workspaceRow(ws, section, heading)}
   {/if}
 {/snippet}
 
-{#snippet groupItem(ws: Workspace, children: Workspace[], section: string | null, closing: boolean)}
+{#snippet groupItem(ws: Workspace, children: Workspace[], section: string | null, closing: boolean, heading: string)}
   {#if children.length > 0}
     <!-- The toggle sits beside the row, not inside it, so a tap on it never opens the
          orchestrator. Children arrive in list order, so the first is the most urgent. -->
     <div class="parent">
-      {@render workspaceRow(ws, section)}
+      {@render workspaceRow(ws, section, heading)}
       {@render rowAction(ws, closing)}
       <button
         type="button"
@@ -346,17 +346,17 @@
       <ul class="children" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
         {#each children as child (rowKey(child))}
           <li animate:flip={{ duration: motionDuration(REORDER_MS) }}>
-            {@render actionRow(child, section, closing)}
+            {@render actionRow(child, section, closing, heading)}
           </li>
         {/each}
       </ul>
     {/if}
   {:else}
-    {@render actionRow(ws, section, closing)}
+    {@render actionRow(ws, section, closing, heading)}
   {/if}
 {/snippet}
 
-{#snippet groupList(groups: WorkspaceGroup[], section: string | null = null, closing = false)}
+{#snippet groupList(groups: WorkspaceGroup[], section: string | null = null, closing = false, heading = '')}
   <ul>
     {#each groups as { workspace: ws, children } (rowKey(ws))}
       <li
@@ -365,7 +365,7 @@
         in:slide={{ duration: ready ? motionDuration(ENTER_LEAVE_MS) : 0 }}
         out:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}
       >
-        {@render groupItem(ws, children, section, closing)}
+        {@render groupItem(ws, children, section, closing, heading)}
       </li>
     {/each}
   </ul>
@@ -391,7 +391,7 @@
       </button>
       {#if !store.collapsedStages.has(bucket.name)}
         <div class="stage-fold" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
-          {@render groupList(bucket.groups, section, bucket.kind === 'done')}
+          {@render groupList(bucket.groups, section, bucket.kind === 'done', bucket.name)}
         </div>
       {/if}
     {/each}
@@ -801,6 +801,17 @@
     border-radius: 999px;
   }
   .stage + .badge { margin-left: 0; }
+  /* The wide layout's sidebar is narrower than a phone: the folder and the badge take the first
+     line, and the pills wrap below them. A badge that would leave the folder under 3.5rem wraps
+     to a line of its own. */
+  @media (min-width: 980px) {
+    .path-line { flex-wrap: wrap; row-gap: 0.25rem; }
+    .path-line .chev { display: none; }
+    .path-line:has(.path)::before { content: ''; order: -1; flex: 0 0 100%; }
+    .path { order: -2; flex: 1 1 3.5rem; }
+    .path ~ .badge { order: -2; }
+    .stage { margin-left: 0; }
+  }
   .badge[data-status='finished'] { color: var(--ok); }
   .badge[data-status='working'] { color: var(--accent); }
   .badge[data-status='waiting'] { color: var(--waiting); }
