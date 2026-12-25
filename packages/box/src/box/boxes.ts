@@ -1,7 +1,8 @@
 import type { Shell, ShellResult } from '../ports/shell';
 import { MIB } from '../shared';
 import { guestExec, sshArgs, type GuestTarget } from '../vm/vm';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs, containerEnv } from './container-args';
+import { ensureBoxCa } from '../egress/box-ca';
+import { BOX_CA_PATH, BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, BOX_PROXY, boxNetwork, containerArgs, containerEnv } from './container-args';
 import { forgetBoxToken, newBoxToken, saveBoxToken } from './identity';
 import { forgetBoxRole, saveBoxRole } from '../role/role';
 import { BoxExistsError, parseBoxName } from './name';
@@ -94,6 +95,13 @@ export async function createBox(shell: Shell, target: GuestTarget, opts: CreateB
   // winner's token or role. They replace those of an earlier box of this name that was removed
   // without forgetting them. The role first: until the token names the box, no record grants anything.
   try {
+    await mustGuest(
+      shell,
+      target,
+      'installing the broker CA',
+      sudo(['docker', 'exec', '-i', '-u', 'root', `box-${opts.name}`, 'sh', '-c', `cat > ${BOX_CA_PATH} && update-ca-certificates >/dev/null`]),
+      Buffer.from(ensureBoxCa(target.paths.boxCaDir).cert),
+    );
     if (opts.role === undefined) await forgetBoxRole(target.paths.boxRolesDir, opts.name);
     else await saveBoxRole(target.paths.boxRolesDir, opts.name, opts.role);
     await saveBoxToken(target.paths.tokensDir, opts.name, token);

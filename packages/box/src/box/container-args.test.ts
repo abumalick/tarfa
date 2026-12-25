@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, containerEnv, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
+import { BOX_CA_PATH, BOX_DEFAULTS, BOX_IMAGE, BOX_NO_PROXY, containerArgs, containerEnv, parseCpus, parseMemMiB, type BoxSpec } from './container-args';
 
 const spec: BoxSpec = { name: 'feat-1', ...BOX_DEFAULTS, image: BOX_IMAGE };
 
@@ -76,6 +76,10 @@ describe('containerArgs', () => {
       DISABLE_AUTOUPDATER: '1',
       CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
     });
+  });
+
+  it("trusts the broker CA in Node too, and gives gh a placeholder the broker replaces, and has git send its proxy credentials up front", () => {
+    expect(envOf(containerEnv(token))).toMatchObject({ NODE_EXTRA_CA_CERTS: BOX_CA_PATH, GH_TOKEN: 'tarfa-box-broker', GIT_HTTP_PROXY_AUTHMETHOD: 'basic' });
   });
 
   it('carries no secret', () => {

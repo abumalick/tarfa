@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { createServer, request as httpRequest, STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect, type Socket } from 'node:net';
+import { connect as tlsConnect, createSecureContext, rootCertificates, TLSSocket } from 'node:tls';
 import type { Duplex } from 'node:stream';
 import { carriesBody, withoutHopByHop } from '../http/headers';
 import { listenOnUnixSocket } from '../infrastructure/unix-socket';
@@ -12,6 +13,20 @@ export interface EgressEvent {
   allowed: boolean;
   /** The box whose proxy credentials came with it; absent for an anonymous request. */
   box?: string;
+  /** The proxy answered the tunnel itself and sent its requests on with the role's credential. */
+  brokered?: true;
+}
+
+/** The hosts whose tunnels the proxy can answer itself, to add a credential the box never holds. */
+export const BROKERED_HOSTS: ReadonlySet<string> = new Set(['github.com', 'api.github.com']);
+
+export interface EgressBroker {
+  /** The Authorization header for a request of `box` to `host`, or undefined: tunnelled untouched. */
+  authorization(box: string, host: string): string | undefined;
+  /** The key and certificate the proxy presents for `host`, signed by the CA boxes trust. */
+  leaf(host: string): { key: string; cert: string };
+  /** Trusted for the upstream connection on top of the system roots (tests). */
+  upstreamCa?: string;
 }
 
 export interface EgressProxyOptions {
@@ -27,6 +42,7 @@ export interface EgressProxyOptions {
   resolve?: (host: string) => Promise<string[]>;
   isAddressAllowed?: (address: string) => boolean;
   dial?: (address: string, port: number) => Socket;
+  broker?: EgressBroker;
 }
 
 export interface EgressProxy {
@@ -99,6 +115,58 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
   const isAddressAllowed = opts.isAddressAllowed ?? isPublicAddress;
   const dial = opts.dial ?? dialAddress;
   const tunnels = new Set<Duplex>();
+  const brokered = new WeakMap<object, { box: string; host: string; address: string }>();
+  const broker = opts.broker;
+
+  // A brokered tunnel's requests, decrypted with the host's leaf: each is sent on, over TLS
+  // verified against the real host, with the role's credential in place of whatever the box sent.
+  const answer = createServer((req, res) => {
+    const ctx = brokered.get(req.socket);
+    const authorization = ctx && broker?.authorization(ctx.box, ctx.host);
+    if (!ctx || !authorization) {
+      res.writeHead(403, { connection: 'close' }).end();
+      return;
+    }
+    const declared = String(req.headers.host ?? '').toLowerCase().replace(/:443$/, '');
+    if (declared !== ctx.host) {
+      res.writeHead(421, { connection: 'close' }).end();
+      return;
+    }
+    const headers = withoutHopByHop(req.headers);
+    delete headers.authorization;
+    // Over a TLS socket made here. createConnection is used only with no agent: `agent: false`
+    // makes a default agent, which would send the request, credential and all, in clear text to
+    // its own host. host and port name the vetted address, so no fallback reaches localhost.
+    const upstream = httpRequest(
+      {
+        host: ctx.address,
+        port: 443,
+        method: req.method,
+        path: req.url,
+        headers: { ...headers, host: ctx.host, authorization },
+        createConnection: () =>
+          tlsConnect({
+            socket: dial(ctx.address, 443),
+            servername: ctx.host,
+            ca: broker?.upstreamCa === undefined ? undefined : [...rootCertificates, broker.upstreamCa],
+            ALPNProtocols: ['http/1.1'],
+          }),
+      },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode ?? 502, withoutHopByHop(upstreamRes.headers));
+        upstreamRes.pipe(res);
+        upstreamRes.on('error', () => res.destroy());
+      },
+    );
+    upstream.on('error', () => {
+      if (res.headersSent) res.destroy();
+      else res.writeHead(502, { connection: 'close' }).end();
+    });
+    res.on('close', () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
+    req.pipe(upstream);
+  });
 
   // The name is checked against the list before any lookup, and every address it resolves to
   // must be public: an allowed name pointing at an internal address must not reach host services.
@@ -110,8 +178,8 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     return box === undefined ? 'refused' : { box };
   }
 
-  async function vet(host: string, port: number, who: { box?: string }): Promise<{ address: string } | { status: number }> {
-    if (!isAllowed(host, port, opts.list(who.box))) {
+  async function vet(host: string, port: number, who: { box?: string }, extra: readonly string[] = []): Promise<{ address: string } | { status: number }> {
+    if (!isAllowed(host, port, [...opts.list(who.box), ...extra])) {
       opts.log({ host, port, allowed: false, ...who });
       return { status: 403 };
     }
@@ -125,7 +193,7 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       opts.log({ host, port, allowed: false, ...who });
       return { status: 403 };
     }
-    opts.log({ host, port, allowed: true, ...who });
+    opts.log({ host, port, allowed: true, ...who, ...(extra.length > 0 ? { brokered: true as const } : {}) });
     return { address: addresses[0]! };
   }
 
@@ -179,12 +247,30 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       client.end(rawStatus(407));
       return;
     }
-    const verdict = await vet(target.host, target.port, who);
+    // A host the role holds a credential for is reached through the broker, listed or not.
+    const viaBroker =
+      broker !== undefined && who.box !== undefined && target.port === 443 && BROKERED_HOSTS.has(target.host) && broker.authorization(who.box, target.host) !== undefined;
+    const verdict = await vet(target.host, target.port, who, viaBroker ? [target.host] : []);
     if ('status' in verdict) {
       client.end(rawStatus(verdict.status));
       return;
     }
     if (client.destroyed) return;
+    if (viaBroker) {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length > 0) client.unshift(head);
+      const { key, cert } = broker.leaf(target.host);
+      const tls = new TLSSocket(client, { isServer: true, secureContext: createSecureContext({ key, cert }), ALPNProtocols: ['http/1.1'] });
+      tunnels.add(tls);
+      tls.on('error', () => tls.destroy());
+      tls.on('close', () => {
+        tunnels.delete(tls);
+        client.destroy();
+      });
+      brokered.set(tls, { box: who.box!, host: target.host, address: verdict.address });
+      answer.emit('connection', tls);
+      return;
+    }
     const upstream = dial(verdict.address, target.port);
     tunnels.add(upstream);
     let connected = false;

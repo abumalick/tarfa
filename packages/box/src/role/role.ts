@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BOX_NAME_RE, parseBoxName } from '../box/name';
@@ -101,4 +101,37 @@ export function requireBoxRole(dir: string, box: string, recipeRole: string | un
   if (made === recipeRole) return;
   const name = (role: string | undefined) => (role === undefined ? 'no role' : `role ${role}`);
   throw new Error(`box ${box} was made with ${name(made)}, but this repo's recipe names ${name(recipeRole)}: make a new box for it`);
+}
+
+/** The GitHub token of a box's role: `<role dir>/github-token`, which the egress broker sends for it. */
+export const GITHUB_TOKEN_FILE = 'github-token';
+
+/**
+ * A secret file of each box's role, read on every call. A file other users could read is refused
+ * (and said once): a role's credential must stay the operator's.
+ */
+export function roleSecretOf(opts: { rolesDir: string; recordsDir: string; warn: (message: string) => void }): (box: string, file: string) => string | undefined {
+  const warned = new Set<string>();
+  return (box, file) => {
+    const role = boxRole(opts.recordsDir, box);
+    if (role === undefined) return undefined;
+    const path = join(opts.rolesDir, role, file);
+    let secret: string;
+    try {
+      if ((statSync(path).mode & 0o077) !== 0) {
+        if (!warned.has(path)) opts.warn(`${path} is readable by other users; not used until it is 0600`);
+        warned.add(path);
+        return undefined;
+      }
+      secret = readFileSync(path, 'utf8').trim();
+    } catch {
+      return undefined;
+    }
+    return secret === '' ? undefined : secret;
+  };
+}
+
+/** The Authorization GitHub takes for `token` on `host`: git's smart HTTP wants Basic, the API a bearer. */
+export function githubAuthorization(host: string, token: string): string {
+  return host === 'github.com' ? `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` : `Bearer ${token}`;
 }

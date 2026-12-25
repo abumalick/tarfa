@@ -39,6 +39,9 @@ function guestArgv(guestCmd: string): string[] {
   return out.toString().split('\0').slice(0, -1);
 }
 
+/** The docker run of a create: the broker CA is installed after it. */
+const runOf = (shell: FakeShell) => shell.guestCmds().find((c) => guestArgv(c)[1] === 'run')!;
+
 /** The token a create handed its box, read from the env file on docker run's stdin. */
 const tokenOf = (shell: FakeShell) => /^CLAUDE_CODE_OAUTH_TOKEN=(.*)$/m.exec(shell.calls.find((c) => c.input)!.input!.toString())![1]!;
 
@@ -63,13 +66,13 @@ describe('createBox', () => {
   it('does not take a name that only prefixes an existing one as taken', async () => {
     const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'ps'") ? { stdout: Buffer.from('box-feat-10\n') } : undefined));
     await createBox(shell, target, { name: 'feat-1' });
-    expect(guestArgv(shell.guestCmds().at(-1)!)[1]).toBe('run');
+    expect(guestArgv(runOf(shell))[1]).toBe('run');
   });
 
   it('runs the container args through sudo, with defaults', async () => {
     const shell = new FakeShell();
     await createBox(shell, target, { name: 'feat-1' });
-    const argv = guestArgv(shell.guestCmds().at(-1)!);
+    const argv = guestArgv(runOf(shell));
     expect(argv.slice(0, 3)).toEqual(['docker', 'run', '-d']);
     expect(argv).toContain('2048m');
     expect(argv).toContain('box-feat-1');
@@ -121,6 +124,28 @@ describe('createBox', () => {
     ]);
   });
 
+  it('installs the broker CA into the box as root, from stdin, after it runs', async () => {
+    const shell = new FakeShell();
+    await createBox(shell, target, { name: 'feat-10' });
+    const cmds = shell.guestCmds().map(guestArgv);
+    const install = cmds.findIndex((a) => a[1] === 'exec');
+    expect(install).toBeGreaterThan(cmds.findIndex((a) => a[1] === 'run'));
+    expect(cmds[install]!.slice(0, 7)).toEqual(['docker', 'exec', '-i', '-u', 'root', 'box-feat-10', 'sh']);
+    const sent = shell.calls.filter((c) => c.input).map((c) => c.input!.toString());
+    expect(sent.some((input) => input.startsWith('-----BEGIN CERTIFICATE-----'))).toBe(true);
+    expect(sent.join('')).not.toContain('PRIVATE KEY');
+  });
+
+  it('removes the box, its network and token when the CA cannot be installed', async () => {
+    const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'exec'") ? { code: 1, stderr: 'update-ca-certificates: not found' } : undefined));
+    await expect(createBox(shell, target, { name: 'feat-11' })).rejects.toThrow('installing the broker CA failed');
+    expect(await boxOfToken(target.paths.tokensDir, tokenOf(shell))).toBeUndefined();
+    expect(shell.guestCmds().map(guestArgv).slice(-2)).toEqual([
+      ['docker', 'rm', '-f', '-v', 'box-feat-11'],
+      ['docker', 'network', 'rm', 'box-feat-11'],
+    ]);
+  });
+
   it('saves no token for a box that did not start', async () => {
     const shell = new FakeShell((cmd) => (cmd.includes("'docker' 'run'") ? { code: 125, stderr: 'no such image' } : undefined));
     await expect(createBox(shell, target, { name: 'feat-2' })).rejects.toThrow('no such image');
@@ -154,7 +179,7 @@ describe('createBox', () => {
       cmd.includes("'network' 'create'") ? { code: 1, stderr: 'Error response from daemon: network with name box-feat-1 already exists' } : undefined,
     );
     await createBox(shell, target, { name: 'feat-1' });
-    expect(guestArgv(shell.guestCmds().at(-1)!)[1]).toBe('run');
+    expect(guestArgv(runOf(shell))[1]).toBe('run');
   });
 
   it('refuses to run the box when its network cannot be made', async () => {
@@ -179,7 +204,7 @@ describe('createBox', () => {
   it('runs the image it is given', async () => {
     const shell = new FakeShell();
     await createBox(shell, target, { name: 'feat-1', image: 'tarfa-box-recipe-acme' });
-    expect(guestArgv(shell.guestCmds().at(-1)!).at(-1)).toBe('tarfa-box-recipe-acme');
+    expect(guestArgv(runOf(shell)).at(-1)).toBe('tarfa-box-recipe-acme');
   });
 
   it('fails when docker cannot be asked, rather than taking the box as absent', async () => {

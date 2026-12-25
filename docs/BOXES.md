@@ -207,7 +207,9 @@ by its project path (the project itself, a subfolder or one of its git worktrees
 image, caps, seed extras, notes and role (its extra egress hosts, README "Roles"); `pnpm box
 image build --recipe <recipe>` builds the image, and again after every base image build. A role
 follows the project's recipe, never a flag of the spawn; whoever spawns chooses the project, and a
-box cannot spawn. What a working recipe taught:
+box cannot spawn. A role
+holding a `github-token` gets GitHub through the egress proxy, which adds the token on the host
+(README, "GitHub broker"): the box never holds it. What a working recipe taught:
 
 - **The box gets the commit, not the checkout.** Files that exist only on another branch, or
   only in the working tree, are not in `/work`. Put the recipe's own scripts in the image

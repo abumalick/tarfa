@@ -19,7 +19,8 @@ import { readKeyFile } from './model/key-file';
 import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
-import { loadRole, requireBoxRole, roleAllowOf, ROLES_DIR } from './role/role';
+import { ensureBoxCa } from './egress/box-ca';
+import { GITHUB_TOKEN_FILE, githubAuthorization, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, ROLES_DIR } from './role/role';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
 import { DEFAULT_VM_RESOURCES } from './vm/qemu-args';
 import { boxPaths, vmDown, vmStatus, vmUp, type GuestTarget } from './vm/vm';
@@ -39,12 +40,22 @@ async function runProxies(): Promise<void> {
   const config = await loadConfig();
   const paths = boxPaths();
   const identify = (token: string) => boxOfToken(paths.tokensDir, token);
+  const warn = (w: string) => process.stderr.write(`tarfa-box egress: ${w}\n`);
+  const secret = roleSecretOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn });
+  const ca = ensureBoxCa(paths.boxCaDir);
   const roleAllow = roleAllowOf({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir, warn: (w) => process.stderr.write(`tarfa-box egress: ${w}\n`) });
   const egress = await startEgressProxy({
     socketPath: paths.egressSocket,
     list: (box) => [...DEFAULT_ALLOWLIST, ...readAllowlistExtras(), ...roleAllow(box)],
     log: (e) => process.stdout.write(`${JSON.stringify({ time: new Date().toISOString(), ...e })}\n`),
     identify,
+    broker: {
+      authorization: (box, host) => {
+        const token = secret(box, GITHUB_TOKEN_FILE);
+        return token === undefined ? undefined : githubAuthorization(host, token);
+      },
+      leaf: (host) => ca.leaf(host),
+    },
   });
   const model = await startModelProxy({
     socketPath: paths.modelSocket,

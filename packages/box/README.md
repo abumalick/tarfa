@@ -161,9 +161,32 @@ with it, beside the box's token. The egress proxy gives a box the base list (def
 effect at once. A box with no role, whose role is gone or whose role file does not parse gets the
 base list only (the proxy says so on stderr, once per box and failure). The model proxy treats every role alike.
 
+### GitHub broker
+
+A role whose dir holds `github-token` (0600; a file other users can read is refused, said once on
+stderr) gets GitHub without the box ever holding the token. Give it a bot identity's token scoped
+to the role's repositories, never one that can approve production. For a box of that role, a
+CONNECT to `github.com:443` or `api.github.com:443` is answered by the egress proxy itself, listed
+or not: it presents a certificate for that name signed by the broker CA, reads each request, drops
+the box's `Authorization`, adds the role's (`Bearer` for the API, Basic `x-access-token` for git's
+smart HTTP) and sends it on over TLS verified against the real host. The token file is read on
+every request, so removing it stops the next one. Redirects go back to the box, never followed on
+the host, and a request inside the tunnel for another host gets 421. Any other box, an anonymous
+request and every other host are tunnelled untouched, so they need the list as before.
+
+- **The broker CA** is made once in `~/.local/share/tarfa-box/box-ca/` (key 0600). Every box
+  trusts it: `createBox` installs `ca.crt` into the system trust (curl, git, gh) and the box gets
+  `NODE_EXTRA_CA_CERTS`. Only the proxy holds its key, and it signs only the brokered names.
+- **In the box:** `gh` is in the image and `GH_TOKEN=tarfa-box-broker`, a placeholder (gh refuses to
+  run without one) the broker replaces. git needs nothing: its first request comes without
+  credentials and the broker adds them. Downloads GitHub redirects to (`codeload.github.com`,
+  `objects.githubusercontent.com`) are plain tunnels: list them in the role if the box needs them.
+- **The token's permissions are the boundary.** The broker does not yet refuse routes (approving a
+  review, merging, deployments); a role must hold a token that cannot do what the role must not.
+
 What roles do not do yet:
-- **No secrets.** Nothing from a role reaches a box. Credentials a role will use go to host-side
-  brokers, as files the operator puts in the role dir (0600); no password manager is read at spawn.
+- **No secret in a box.** A role's credentials stay on the host, in the role dir; no password
+  manager is read at spawn. Only GitHub is brokered.
 - **The box's browser gets the base list only.** Chromium drops credentials from a proxy URL, so
   its requests reach the egress proxy anonymous.
 - **One role per project.** A project's recipe picks it; nothing grants a box more for one task.

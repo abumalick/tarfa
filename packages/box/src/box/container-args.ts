@@ -33,6 +33,9 @@ const BOX_TOKEN_RE = /^[a-z][a-z0-9-]{0,30}\.[0-9a-f]{64}$/;
  * The box's environment, as a docker env file: `containerArgs` reads it from stdin, so the token
  * never reaches a command line. The token is the box's identity at both proxies (identity.ts).
  */
+/** Where a box keeps the broker CA, installed by createBox into its system trust as well. */
+export const BOX_CA_PATH = '/usr/local/share/ca-certificates/tarfa-box-broker.crt';
+
 export function containerEnv(token: string): string {
   if (!BOX_TOKEN_RE.test(token)) throw new Error('malformed box token');
   const proxy = `http://box:${token}@${EGRESS_GUEST_ADDRESS}`;
@@ -49,6 +52,14 @@ export function containerEnv(token: string): string {
     DISABLE_AUTOUPDATER: '1',
     // Otherwise it downloads and installs third-party plugins at its first start.
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+    // Node keeps its own roots: the broker's CA is added to them.
+    NODE_EXTRA_CA_CERTS: BOX_CA_PATH,
+    // gh refuses to run without a token. The egress broker replaces it with the role's, if the role
+    // holds one; otherwise GitHub refuses it.
+    GH_TOKEN: 'tarfa-box-broker',
+    // git waits for a 407 before sending proxy credentials (anyauth), and an anonymous CONNECT gets
+    // 403, not 407: without this its traffic is anonymous and never brokered.
+    GIT_HTTP_PROXY_AUTHMETHOD: 'basic',
   };
   return Object.entries(env).map(([key, value]) => `${key}=${value}\n`).join('');
 }

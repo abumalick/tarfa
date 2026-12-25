@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { boxRole, forgetBoxRole, loadRole, requireBoxRole, roleAllowOf, saveBoxRole } from './role';
+import { boxRole, forgetBoxRole, githubAuthorization, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, saveBoxRole } from './role';
 
 let root: string;
 let roles: string;
@@ -124,5 +124,42 @@ describe('requireBoxRole', () => {
     expect(() => requireBoxRole(records, 'feat-1', 'ops')).toThrow('box feat-1 was made with role web-dev, but this repo\'s recipe names role ops');
     expect(() => requireBoxRole(records, 'feat-2', 'web-dev')).toThrow('made with no role');
     expect(() => requireBoxRole(records, 'feat-1', undefined)).toThrow('names no role');
+  });
+});
+
+describe('roleSecretOf', () => {
+  it("reads a secret of the box's role on every call, and nothing for a box without that role", async () => {
+    await writeRole('web-dev', {});
+    await writeFile(join(roles, 'web-dev', 'github-token'), 'tok-1\n', { mode: 0o600 });
+    await saveBoxRole(records, 'feat-1', 'web-dev');
+    const secret = roleSecretOf({ rolesDir: roles, recordsDir: records, warn: () => undefined });
+    expect(secret('feat-1', 'github-token')).toBe('tok-1');
+    await writeFile(join(roles, 'web-dev', 'github-token'), 'tok-2', { mode: 0o600 });
+    expect(secret('feat-1', 'github-token')).toBe('tok-2');
+    expect(secret('feat-2', 'github-token')).toBeUndefined();
+    expect(secret('feat-1', 'other-token')).toBeUndefined();
+  });
+
+  it('refuses a secret other users could read, and an empty one, saying so once', async () => {
+    const warnings: string[] = [];
+    await writeRole('web-dev', {});
+    await saveBoxRole(records, 'feat-1', 'web-dev');
+    const file = join(roles, 'web-dev', 'github-token');
+    await writeFile(file, 'tok', { mode: 0o600 });
+    await chmod(file, 0o640);
+    const secret = roleSecretOf({ rolesDir: roles, recordsDir: records, warn: (w) => warnings.push(w) });
+    expect(secret('feat-1', 'github-token')).toBeUndefined();
+    expect(secret('feat-1', 'github-token')).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    await chmod(file, 0o600);
+    await writeFile(file, '  \n');
+    expect(secret('feat-1', 'github-token')).toBeUndefined();
+  });
+});
+
+describe('githubAuthorization', () => {
+  it('gives git Basic with x-access-token and the API a bearer', () => {
+    expect(githubAuthorization('github.com', 'tok')).toBe(`Basic ${Buffer.from('x-access-token:tok').toString('base64')}`);
+    expect(githubAuthorization('api.github.com', 'tok')).toBe('Bearer tok');
   });
 });

@@ -44,6 +44,8 @@ export interface BoxPaths {
   tokensDir: string;
   /** Each box's role, by box name (`role/role.ts`). */
   boxRolesDir: string;
+  /** The CA boxes trust for the hosts the egress proxy brokers (`egress/box-ca.ts`). */
+  boxCaDir: string;
   /** The model proxy's record of every request and response, per box and UTC day (`model/traffic.ts`). */
   trafficDir: string;
 }
@@ -62,6 +64,7 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     sessionsDir: join(stateDir, 'sessions'),
     tokensDir: join(stateDir, 'tokens'),
     boxRolesDir: join(stateDir, 'box-roles'),
+    boxCaDir: join(stateDir, 'box-ca'),
     trafficDir: join(stateDir, 'traffic'),
   };
 }

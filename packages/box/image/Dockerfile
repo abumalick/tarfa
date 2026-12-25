@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      docker.io docker-compose-v2 iptables git tmux curl ca-certificates python3 python3-venv less procps \
+      docker.io docker-compose-v2 iptables git gh tmux curl ca-certificates python3 python3-venv less procps \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
