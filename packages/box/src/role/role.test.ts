@@ -93,7 +93,9 @@ describe('grants of a role', () => {
   it('refuses every grant of a box whose role is broken', async () => {
     await writeRole('web-dev', '{ broken');
     await saveBoxRole(records, 'feat-1', 'web-dev');
-    expect(() => grantsOfBox(dirs(), 'feat-1')).toThrow('role web-dev unreadable');
+    const warned: string[] = [];
+    expect(() => grantsOfBox(dirs(), 'feat-1', (w) => warned.push(w))).toThrow(/^role web-dev unreadable on the host: no grant runs$/);
+    expect(warned).toEqual([expect.stringContaining(join(roles, 'web-dev', 'role.json'))]);
     expect(grantsOfBox(dirs(), 'feat-2')).toEqual({});
   });
 });

@@ -293,18 +293,23 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     const refuse = (status: number, message: string) => res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' }).end(`${message}\n`);
     if (box === undefined || !opts.grant) return void refuse(403, 'grants need a box identity');
     if (req.method !== 'POST' || req.url !== `http://${GRANT_HOST}/run`) return void refuse(400, 'POST /run only');
+    if (Number(req.headers['content-length'] ?? 0) > MAX_GRANT_REQUEST_BYTES) return void refuse(413, `a grant request is at most ${MAX_GRANT_REQUEST_BYTES} bytes`);
     const body = await readBody(req, MAX_GRANT_REQUEST_BYTES);
     const request = body && parseGrantRequest(body);
     if (!request) return void refuse(400, 'malformed grant request');
+    const hangUp = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) hangUp.abort();
+    });
     let result: GrantResult;
     try {
-      result = await opts.grant(box, request);
+      result = await opts.grant(box, { ...request, signal: hangUp.signal });
     } catch (error) {
       if (error instanceof GrantRefused) return void refuse(403, error.message);
       throw error;
     }
     opts.log({ host: GRANT_HOST, port: 80, allowed: true, box });
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: result.code, stdout: result.stdout.toString('base64'), stderr: result.stderr.toString('base64') }));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: result.code, stdout: result.stdout.toString('base64'), stderr: result.stderr.toString('base64'), truncated: result.truncated }));
   }
 
   async function tunnel(req: IncomingMessage, client: Duplex, head: Buffer): Promise<void> {

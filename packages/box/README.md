@@ -208,7 +208,7 @@ in `role.json` by the operator:
 
 `key` and `knownHosts` are files in the role dir; the key never enters a box. `pnpm box grant
 <box> prod-read` gives it, recorded in `~/.local/share/tarfa-box/grants/<box>/<grant>` (0600, its
-expiry inside), gone when it expires, on `pnpm box revoke` or with the box.
+expiry inside); it stops counting when it expires, and is removed on `pnpm box revoke` or with the box.
 
 - **The box's `ssh` is a shim** (`image/grant-ssh.cjs`, at `/usr/local/bin/ssh`): boxes reach no
   SSH port, so it posts its argv and stdin through the egress proxy to `grant.tarfa-box.internal`,
@@ -218,10 +218,15 @@ expiry inside), gone when it expires, on `pnpm box revoke` or with the box.
   is a word of the argv; the box's own options are dropped and only the words after the target go
   on, the first of which must be one of the grant's `verbs`, each plain (no shell character). It
   runs `ssh -F /dev/null` with the role's key and known hosts, `StrictHostKeyChecking=yes`, no
-  forwarding and an environment of `PATH` alone, and kills it when the grant expires.
-- **Every run is logged** in `~/.local/share/tarfa-box/grant-log/<box>.jsonl` (0600): its time,
-  grant, command, stdin (the first MiB) and exit code. Output reaches the box (64 MiB at most per
-  stream); what the gate returns is what the task reads.
+  forwarding and an environment of `PATH` alone. Two grants on one target are told apart by
+  their verbs. The run is killed when the grant expires or is revoked (looked at every 2 s) or the
+  box hangs up; that stops the host's ssh, not necessarily the command on the server, so the gate
+  should bound its own queries. One run at a time per box, four in all.
+- **Every run is logged** in `~/.local/share/tarfa-box/grant-log/<box>.jsonl` (0600): a line
+  before it starts (time, grant, command, the first MiB of stdin; nothing runs if it cannot be
+  written) and one when it ends (exit code, sizes, why it was stopped). Output reaches the box, 16
+  MiB at most per stream; a cut one makes the box's ssh fail. What the gate returns, including
+  the host ssh's own errors, is what the task reads. A refusal names no host path.
 - **Who may give a grant:** whoever runs `pnpm box grant` on the host. Asking for one from the box
   and approving it on the phone come next.
 

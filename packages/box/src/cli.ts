@@ -64,7 +64,7 @@ async function runProxies(): Promise<void> {
       leaf: (host) => ca.leaf(host),
     },
     grant: grantRunner({
-      grantsOf: (box) => grantsOfBox({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir }, box),
+      grantsOf: (box) => grantsOfBox({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir }, box, warn),
       grantsDir: paths.grantsDir,
       logDir: paths.grantLogDir,
       now: () => new Date(),

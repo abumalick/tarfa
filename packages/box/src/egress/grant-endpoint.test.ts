@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GrantRefused, type GrantRequest } from '../grant/grant';
+import { GrantRefused, type GrantRequest, type GrantResult } from '../grant/grant';
 import { startEgressProxy, type EgressEvent, type EgressProxy } from './proxy';
 
 const SHIM = fileURLToPath(new URL('../../image/grant-ssh.cjs', import.meta.url));
@@ -20,13 +21,13 @@ describe('grant endpoint, through the box ssh shim', () => {
   let port: number;
   let asked: { box: string; request: GrantRequest }[];
   let events: EgressEvent[];
-  let runner: (box: string, request: GrantRequest) => Promise<{ code: number; stdout: Buffer; stderr: Buffer }>;
+  let runner: (box: string, request: GrantRequest) => Promise<GrantResult>;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'grant-endpoint-'));
     asked = [];
     events = [];
-    runner = async () => ({ code: 3, stdout: Buffer.from('id | name\n1 | acme\n'), stderr: Buffer.from('2 rows\n') });
+    runner = async () => ({ code: 3, stdout: Buffer.from('id | name\n1 | acme\n'), stderr: Buffer.from('2 rows\n'), truncated: false });
     proxy = await startEgressProxy({
       socketPath: join(dir, 'egress.sock'),
       list: () => [],
@@ -86,6 +87,38 @@ describe('grant endpoint, through the box ssh shim', () => {
     expect(anonymous.stderr).toContain('grants need a box identity');
     const wrong = await ssh(['reader@db.example.com', 'sql'], '', 'feat-1.' + 'b'.repeat(64));
     expect(wrong.code).toBe(255);
+    expect(asked).toEqual([]);
+  });
+
+  it('makes the box ssh fail when the output was cut, whatever the remote exit code', async () => {
+    runner = async () => ({ code: 0, stdout: Buffer.from('partial'), stderr: Buffer.alloc(0), truncated: true });
+    const result = await ssh(['reader@db.example.com', 'sql'], '');
+    expect(result.code).toBe(255);
+    expect(result.stdout).toBe('partial');
+    expect(result.stderr).toContain("cut at the host's limit");
+  });
+
+  it('sends no stdin with -n, and does not wait for it', async () => {
+    const child = spawn(process.execPath, [SHIM, '-n', 'reader@db.example.com', 'sql'], { env: { PATH: process.env.PATH, HTTP_PROXY: `http://box:${BOX}@127.0.0.1:${port}` } });
+    const code = await new Promise((resolve) => child.on('close', resolve));
+    expect(code).toBe(3);
+    expect(asked[0]!.request.stdin.length).toBe(0);
+    child.stdin.destroy();
+  });
+
+  it('answers 413 to a request past the size limit, and 400 to anything but POST /run', async () => {
+    const send = (method: string, path: string, headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, method, path, headers: { host: 'grant.tarfa-box.internal', 'proxy-authorization': `Basic ${Buffer.from(`box:${BOX}`).toString('base64')}`, ...headers } }, (res) => {
+          res.resume();
+          resolve(res.statusCode!);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    expect(await send('POST', 'http://grant.tarfa-box.internal/run', { 'content-length': String(17 * 1024 * 1024) }).catch(() => 413)).toBe(413);
+    expect(await send('GET', 'http://grant.tarfa-box.internal/run', {})).toBe(400);
+    expect(await send('POST', 'http://grant.tarfa-box.internal/other', {})).toBe(400);
     expect(asked).toEqual([]);
   });
 

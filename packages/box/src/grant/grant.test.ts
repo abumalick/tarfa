@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetGrants, grantRunner, liveGrants, parseGrants, revokeGrant, saveGrant, type Spawned } from './grant';
 
 let root: string;
@@ -103,8 +103,9 @@ describe('grantRunner', () => {
       };
     };
 
-  const runner = (spawn = fakeSpawn()) =>
-    grantRunner({ grantsOf: (box) => (box === 'feat-1' ? grants() : {}), grantsDir, logDir, now: () => now, spawn });
+  const runner = (spawn = fakeSpawn(), grantsOf: (box: string) => ReturnType<typeof grants> = (box) => (box === 'feat-1' ? grants() : {})) =>
+    grantRunner({ grantsOf, grantsDir, logDir, now: () => now, spawn, checkEveryMs: 10 });
+  const logLines = async () => (await readFile(join(logDir, 'feat-1.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
 
   beforeEach(async () => {
     spawned = [];
@@ -115,7 +116,7 @@ describe('grantRunner', () => {
 
   it("runs ssh with the role's key and known hosts on the grant's target, only the command words the box gave after it", async () => {
     const result = await runner()('feat-1', { argv: ['-i', '/home/agent/.ssh/id', '-o', 'ProxyCommand=evil', 'reader@db.example.com', 'sql', '--json'], stdin: Buffer.from('select 1') });
-    expect(result).toEqual({ code: 0, stdout: Buffer.from('rows\n'), stderr: Buffer.alloc(0) });
+    expect(result).toEqual({ code: 0, stdout: Buffer.from('rows\n'), stderr: Buffer.alloc(0), truncated: false });
     expect(spawned).toHaveLength(1);
     expect(spawned[0]!.cmd).toBe('ssh');
     expect(spawned[0]!.args).toEqual([
@@ -138,8 +139,10 @@ describe('grantRunner', () => {
   it('logs each run with its box, grant, command and stdin, private to the user', async () => {
     await runner()('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.from('select secret from t') });
     const file = join(logDir, 'feat-1.jsonl');
-    const line = JSON.parse((await readFile(file, 'utf8')).trim());
-    expect(line).toMatchObject({ time: '2026-12-25T10:00:00.000Z', box: 'feat-1', grant: 'prod-read', command: ['sql'], stdin: 'select secret from t', code: 0 });
+    expect(await logLines()).toEqual([
+      { event: 'start', time: '2026-12-25T10:00:00.000Z', box: 'feat-1', grant: 'prod-read', command: ['sql'], stdin: 'select secret from t', stdinTruncated: false },
+      { event: 'done', time: '2026-12-25T10:00:00.000Z', box: 'feat-1', grant: 'prod-read', code: 0, stdoutBytes: 5, stderrBytes: 0, truncated: false },
+    ]);
     expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
@@ -171,8 +174,63 @@ describe('grantRunner', () => {
     expect(result.code).toBe(137);
   });
 
-  it('refuses a command word that is not plain', async () => {
-    await expect(runner()('feat-1', { argv: ['reader@db.example.com', 'sql', '$(id)'], stdin: Buffer.alloc(0) })).rejects.toThrow('command word');
+  it.each(['$(id)', 'a;b', "it's", 'a b', '*', '~', 'a\nb', 'a|b', '`id`', '"x"', 'a&b', '>f'])('refuses the command word %j, which a shell would read', async (word) => {
+    await expect(runner()('feat-1', { argv: ['reader@db.example.com', 'sql', word], stdin: Buffer.alloc(0) })).rejects.toThrow('command word');
     expect(spawned).toEqual([]);
+  });
+
+  it('logs a run before it runs, so one that never ends is on record', async () => {
+    const run = runner(fakeSpawn({ code: 0, hang: true }))('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.from('select 1') });
+    await vi.waitFor(() => expect(spawned).toHaveLength(1));
+    expect(await logLines()).toEqual([expect.objectContaining({ event: 'start', stdin: 'select 1' })]);
+    await revokeGrant(grantsDir, 'feat-1', 'prod-read');
+    await run;
+  });
+
+  it('runs nothing when the run cannot be logged', async () => {
+    await writeFile(join(root, 'state', 'grant-log'), 'a file where the log dir goes');
+    await expect(runner()('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) })).rejects.toThrow();
+    expect(spawned).toEqual([]);
+  });
+
+  it('stops a run when its grant is revoked mid-run', async () => {
+    const run = runner(fakeSpawn({ code: 0, hang: true }))('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) });
+    await vi.waitFor(() => expect(spawned).toHaveLength(1));
+    await revokeGrant(grantsDir, 'feat-1', 'prod-read');
+    expect((await run).code).toBe(137);
+    expect(killed).toBe(1);
+    expect((await logLines())[1]).toMatchObject({ event: 'done', stopped: 'revoked' });
+  });
+
+  it('stops a run when the box hangs up', async () => {
+    const hangUp = new AbortController();
+    const run = runner(fakeSpawn({ code: 0, hang: true }))('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0), signal: hangUp.signal });
+    await vi.waitFor(() => expect(spawned).toHaveLength(1));
+    hangUp.abort();
+    expect((await run).code).toBe(137);
+    expect((await logLines())[1]).toMatchObject({ stopped: 'hung up' });
+  });
+
+  it('runs one grant at a time per box', async () => {
+    const run = runner(fakeSpawn({ code: 0, hang: true }));
+    const first = run('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) });
+    await vi.waitFor(() => expect(spawned).toHaveLength(1));
+    await expect(run('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) })).rejects.toThrow('still going');
+    expect(spawned).toHaveLength(1);
+    await revokeGrant(grantsDir, 'feat-1', 'prod-read');
+    await first;
+  });
+
+  it('tells apart two grants on one target by which is live, then by verb', async () => {
+    const two = () => parseGrants({ 'prod-read': GRANT, 'prod-tables': { ...GRANT, key: 'tables-key', verbs: ['tables'] } }, roleDir, 'role.json');
+    await revokeGrant(grantsDir, 'feat-1', 'prod-read');
+    await saveGrant(grantsDir, 'feat-1', 'prod-tables', new Date('2026-12-25T10:30:00Z'));
+    const run = runner(fakeSpawn(), two);
+    await run('feat-1', { argv: ['reader@db.example.com', 'tables'], stdin: Buffer.alloc(0) });
+    expect(spawned[0]!.args).toContain(join(roleDir, 'tables-key'));
+    await expect(run('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) })).rejects.toThrow('not a verb of grant prod-tables');
+    await saveGrant(grantsDir, 'feat-1', 'prod-read', new Date('2026-12-25T10:30:00Z'));
+    await run('feat-1', { argv: ['reader@db.example.com', 'sql'], stdin: Buffer.alloc(0) });
+    expect(spawned[1]!.args).toContain(join(roleDir, 'reader-key'));
   });
 });

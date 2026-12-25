@@ -30,7 +30,7 @@ const SSH_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?
 const WORD = /^[A-Za-z0-9_-][A-Za-z0-9_.,:=@/+-]*$/;
 const VERB = /^[a-z][a-z0-9_-]*$/;
 const PRINTABLE_LABEL = /^[\x20-\x7e]{1,80}$/;
-const MAX_OUTPUT_BYTES = 64 * MIB;
+const MAX_OUTPUT_BYTES = 16 * MIB;
 // OpenSSH's options that take an argument (ssh(1)); it reads options after the destination too.
 const SSH_OPTION_WITH_ARG = /^-[46AaCfGgKkMNnqsTtVvXxYy]*[BbcDEeFIiJLlmOoPpQRSWw]$/;
 const MAX_LOGGED_STDIN_BYTES = MIB;
@@ -119,10 +119,18 @@ export async function liveGrants(dir: string, box: string, now: Date): Promise<{
   return live;
 }
 
+export interface SpawnResult {
+  code: number;
+  stdout: Buffer;
+  stderr: Buffer;
+  /** Output past the cap was dropped. */
+  truncated?: boolean;
+}
+
 export interface Spawned {
   write(stdin: Buffer): void;
   kill(): void;
-  done: Promise<{ code: number; stdout: Buffer; stderr: Buffer }>;
+  done: Promise<SpawnResult>;
 }
 
 export type SpawnFn = (cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) => Spawned;
@@ -131,23 +139,28 @@ export interface GrantRequest {
   /** What the box's ssh was called with. */
   argv: string[];
   stdin: Buffer;
+  /** Aborted when the box hangs up: the run is killed. */
+  signal?: AbortSignal;
 }
 
 export interface GrantResult {
   code: number;
   stdout: Buffer;
   stderr: Buffer;
+  truncated: boolean;
 }
 
-/** Refusals the box is told about: none of them ran anything. */
+/** Refusals the box is told about: none of them ran anything, and none names a host path. */
 export class GrantRefused extends Error {}
 
 function spawnSsh(cmd: string, args: string[], opts: { env: Record<string, string | undefined> }): Spawned {
   const child = spawnChild(cmd, args, { env: opts.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let truncated = false;
   const take = (stream: NodeJS.ReadableStream) => {
     const chunks: Buffer[] = [];
     let size = 0;
     stream.on('data', (c: Buffer) => {
+      if (size + c.length > MAX_OUTPUT_BYTES) truncated = true;
       if (size >= MAX_OUTPUT_BYTES) return;
       chunks.push(c.subarray(0, MAX_OUTPUT_BYTES - size));
       size += c.length;
@@ -156,9 +169,9 @@ function spawnSsh(cmd: string, args: string[], opts: { env: Record<string, strin
   };
   const stdout = take(child.stdout!);
   const stderr = take(child.stderr!);
-  const done = new Promise<{ code: number; stdout: Buffer; stderr: Buffer }>((resolve) => {
-    child.on('error', (error) => resolve({ code: 255, stdout: stdout(), stderr: Buffer.from(String(error)) }));
-    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 137 : 255), stdout: stdout(), stderr: stderr() }));
+  const done = new Promise<SpawnResult>((resolve) => {
+    child.on('error', (error) => resolve({ code: 255, stdout: stdout(), stderr: Buffer.from(String(error)), truncated }));
+    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 137 : 255), stdout: stdout(), stderr: stderr(), truncated }));
   });
   child.stdin!.on('error', () => undefined);
   return { write: (data) => child.stdin!.end(data), kill: () => child.kill('SIGKILL'), done };
@@ -174,57 +187,99 @@ function commandAfter(words: string[]): string[] {
   return words.slice(i);
 }
 
+/** One run at a time per box, and a few in all: each holds an SSH session and its output in memory. */
+const MAX_RUNS_PER_BOX = 1;
+const MAX_RUNS = 4;
+
 export interface GrantRunnerOptions {
   /** The grants the role of `box` offers (none for a box without a role). */
   grantsOf: (box: string) => Record<string, RoleGrant>;
   grantsDir: string;
-  /** `<logDir>/<box>.jsonl`: every run, its command and its stdin. */
+  /** `<logDir>/<box>.jsonl`: a line as each run starts, its command and stdin, and one when it ends. */
   logDir: string;
   now: () => Date;
   spawn?: SpawnFn;
+  /** How often a running grant is looked at again, so a revoke stops it. */
+  checkEveryMs?: number;
 }
 
 /**
- * Runs what a box's ssh asked, when the box holds a live grant for that target: the grant whose
- * `user@host` is a word of the argv, with only the words after it as the command (the box's own
- * options go nowhere), killed when the grant expires.
+ * Runs what a box's ssh asked, when the box holds a live grant for that target: of the grants whose
+ * `user@host` is a word of the argv, the live one whose verbs take the command (the words after the
+ * target; the box's own options go nowhere). Killed when the grant expires or is revoked, or when
+ * the box hangs up.
  */
 export function grantRunner(opts: GrantRunnerOptions): (box: string, request: GrantRequest) => Promise<GrantResult> {
   const spawn = opts.spawn ?? spawnSsh;
+  const running = new Map<string, number>();
+  let total = 0;
+  const log = async (box: string, line: Record<string, unknown>) => {
+    await mkdir(opts.logDir, { recursive: true, mode: 0o700 });
+    await appendFile(join(opts.logDir, `${parseBoxName(box)}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  };
+
   return async (box, request) => {
-    const grants = Object.values(opts.grantsOf(box));
-    let grant: RoleGrant | undefined;
-    let at = -1;
-    for (const g of grants) {
-      const index = request.argv.findIndex((word) => word === `${g.user}@${g.host}`);
-      if (index >= 0) {
-        grant = g;
-        at = index;
-        break;
-      }
-    }
-    if (!grant) throw new GrantRefused('no grant of this box reaches that ssh target');
+    const targeted = Object.values(opts.grantsOf(box)).flatMap((grant) => {
+      const at = request.argv.indexOf(`${grant.user}@${grant.host}`);
+      return at < 0 ? [] : [{ grant, command: commandAfter(request.argv.slice(at + 1)) }];
+    });
+    if (targeted.length === 0) throw new GrantRefused('no grant of this box reaches that ssh target');
     const now = opts.now();
-    const expires = await expiryOf(opts.grantsDir, box, grant.name);
-    if (expires === undefined || expires <= now) throw new GrantRefused(`grant ${grant.name} is not granted now: ask for it`);
-    const command = commandAfter(request.argv.slice(at + 1));
-    if (command[0] === undefined || !grant.verbs.includes(command[0])) throw new GrantRefused(`${JSON.stringify(command[0] ?? '')} is not a verb of grant ${grant.name}`);
+    const live: ((typeof targeted)[number] & { expires: Date })[] = [];
+    for (const t of targeted) {
+      const expires = await expiryOf(opts.grantsDir, box, t.grant.name);
+      if (expires !== undefined && expires > now) live.push({ ...t, expires });
+    }
+    const names = (list: { grant: RoleGrant }[]) => list.map((t) => t.grant.name).join(', ');
+    if (live.length === 0) throw new GrantRefused(`grant ${names(targeted)} is not granted now: ask for it`);
+    const fits = live.filter((t) => t.command[0] !== undefined && t.grant.verbs.includes(t.command[0]));
+    if (fits.length === 0) throw new GrantRefused(`${JSON.stringify(live[0]!.command[0] ?? '')} is not a verb of grant ${names(live)}`);
+    if (fits.length > 1) throw new GrantRefused(`grants ${names(fits)} both take this command: the role must tell them apart`);
+    const { grant, command, expires } = fits[0]!;
     const odd = command.find((word) => !WORD.test(word));
     if (odd !== undefined) throw new GrantRefused(`command word ${JSON.stringify(odd)} is not plain`);
+    if ((running.get(box) ?? 0) >= MAX_RUNS_PER_BOX) throw new GrantRefused('a run of this box is still going: wait for it');
+    if (total >= MAX_RUNS) throw new GrantRefused('the host is running as many grants as it takes: try again shortly');
 
-    const args = [
-      '-F', '/dev/null', '-i', grant.key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', `UserKnownHostsFile=${grant.knownHosts}`,
-      '-o', 'StrictHostKeyChecking=yes', '-o', 'ClearAllForwardings=yes', '-p', String(grant.port), '-T', `${grant.user}@${grant.host}`, '--', ...command,
-    ];
-    const child = spawn('ssh', args, { env: { PATH: process.env.PATH } });
-    const timer = setTimeout(() => child.kill(), expires.getTime() - now.getTime());
-    child.write(request.stdin);
-    const result = await child.done.finally(() => clearTimeout(timer));
-
-    await mkdir(opts.logDir, { recursive: true, mode: 0o700 });
+    // Logged before it runs: a run that never finishes, or a proxy that dies under it, is still on record.
     const stdin = request.stdin.subarray(0, MAX_LOGGED_STDIN_BYTES).toString('utf8');
-    const line = { time: now.toISOString(), box, grant: grant.name, command, stdin, stdinTruncated: request.stdin.length > MAX_LOGGED_STDIN_BYTES, code: result.code, stdoutBytes: result.stdout.length };
-    await appendFile(join(opts.logDir, `${parseBoxName(box)}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
-    return result;
+    await log(box, { event: 'start', time: now.toISOString(), box, grant: grant.name, command, stdin, stdinTruncated: request.stdin.length > MAX_LOGGED_STDIN_BYTES });
+
+    running.set(box, (running.get(box) ?? 0) + 1);
+    total++;
+    let stopped: string | undefined;
+    try {
+      const args = [
+        '-F', '/dev/null', '-i', grant.key, '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', `UserKnownHostsFile=${grant.knownHosts}`,
+        '-o', 'StrictHostKeyChecking=yes', '-o', 'ClearAllForwardings=yes', '-p', String(grant.port), '-T', `${grant.user}@${grant.host}`, '--', ...command,
+      ];
+      const child = spawn('ssh', args, { env: { PATH: process.env.PATH } });
+      const stop = (why: string) => {
+        if (stopped !== undefined) return;
+        stopped = why;
+        child.kill();
+      };
+      const timer = setTimeout(() => stop('expired'), expires.getTime() - now.getTime());
+      const check = setInterval(() => {
+        void expiryOf(opts.grantsDir, box, grant.name).then((e) => {
+          if (e === undefined || e <= opts.now()) stop('revoked');
+        });
+      }, opts.checkEveryMs ?? 2000);
+      const hangUp = () => stop('hung up');
+      if (request.signal?.aborted) hangUp();
+      request.signal?.addEventListener('abort', hangUp);
+      child.write(request.stdin);
+      const result = await child.done.finally(() => {
+        clearTimeout(timer);
+        clearInterval(check);
+        request.signal?.removeEventListener('abort', hangUp);
+      });
+      const truncated = result.truncated === true;
+      await log(box, { event: 'done', time: opts.now().toISOString(), box, grant: grant.name, code: result.code, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length, truncated, ...(stopped ? { stopped } : {}) });
+      return { code: result.code, stdout: result.stdout, stderr: result.stderr, truncated };
+    } finally {
+      running.set(box, running.get(box)! - 1);
+      total--;
+    }
   };
 }

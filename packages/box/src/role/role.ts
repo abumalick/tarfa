@@ -104,14 +104,18 @@ interface RoleDirs {
   recordsDir: string;
 }
 
-/** The grants the role of `box` offers: none for a box made with no role. A broken role refuses. */
-export function grantsOfBox(dirs: RoleDirs, box: string): Record<string, RoleGrant> {
+/**
+ * The grants the role of `box` offers: none for a box made with no role. A broken role refuses; the
+ * box is told only its name, `warn` gets the rest (it holds host paths).
+ */
+export function grantsOfBox(dirs: RoleDirs, box: string, warn?: (message: string) => void): Record<string, RoleGrant> {
   const role = boxRole(dirs.recordsDir, box);
   if (role === undefined) return {};
   try {
     return loadRole(role, dirs.rolesDir).grants;
   } catch (error) {
-    throw new GrantRefused(`role ${role} unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    warn?.(`box ${box}: role ${role} unreadable, no grant runs: ${error instanceof Error ? error.message : String(error)}`);
+    throw new GrantRefused(`role ${role} unreadable on the host: no grant runs`);
   }
 }
 

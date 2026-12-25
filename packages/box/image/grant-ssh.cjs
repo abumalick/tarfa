@@ -13,7 +13,8 @@ function fail(message) {
 }
 
 async function readStdin() {
-  if (process.stdin.isTTY) return Buffer.alloc(0);
+  // -n: ssh's own "stdin from /dev/null", for a caller whose stdin never closes.
+  if (process.stdin.isTTY || process.argv.slice(2).some((a) => /^-[46AaCfGgKkMNnqsTtVvXxYy]*n[46AaCfGgKkMNnqsTtVvXxYy]*$/.test(a))) return Buffer.alloc(0);
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   return Buffer.concat(chunks);
@@ -51,7 +52,11 @@ async function main() {
           fail('malformed reply from the host');
         }
         process.stdout.write(Buffer.from(reply.stdout, 'base64'), () => {
-          process.stderr.write(Buffer.from(reply.stderr, 'base64'), () => process.exit(reply.code));
+          process.stderr.write(Buffer.from(reply.stderr, 'base64'), () => {
+            // A cut result must not pass for a whole one.
+            if (reply.truncated) fail('the output was cut at the host\'s limit');
+            process.exit(reply.code);
+          });
         });
       });
     },
