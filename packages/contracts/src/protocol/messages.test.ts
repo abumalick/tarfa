@@ -179,6 +179,15 @@ describe('agentMessageSchema', () => {
     expect(() => parseClientMessage({ type: 'decideGrant', id: 'g1' })).toThrow();
   });
 
+  it('parses grantHistory, a request and a run', () => {
+    const request = { kind: 'request', id: 'g1', workspaceId: 'tarfa-3', role: 'web-dev', grant: 'prod-read', label: 'Read', minutes: 30, reason: 'why', askedAt: '2026-12-25T10:00:00.000Z', outcome: 'approved', decidedAt: '2026-12-25T11:00:00.000Z', until: '2026-12-25T11:30:00.000Z' };
+    const run = { kind: 'run', at: '2026-12-25T11:01:00.000Z', grant: 'prod-read', command: ['sql'], stdin: 'select 1', code: 0 };
+    expect(parseAgentMessage({ type: 'grantHistory', workspaceId: 'tarfa-3', entries: [request, run] })).toEqual({ type: 'grantHistory', workspaceId: 'tarfa-3', entries: [request, run] });
+    expect(parseAgentMessage({ type: 'grantHistory', workspaceId: 'tarfa-3' })).toEqual({ type: 'grantHistory', workspaceId: 'tarfa-3', entries: [] });
+    expect(() => parseAgentMessage({ type: 'grantHistory', workspaceId: 'w', entries: [{ ...request, outcome: 'lapsed' }] })).toThrow();
+    expect(parseClientMessage({ type: 'grantHistory', workspaceId: 'tarfa-3' })).toEqual({ type: 'grantHistory', workspaceId: 'tarfa-3' });
+  });
+
   it('parses deviceEnrolled, the notice a new phone paired', () => {
     const msg = { type: 'deviceEnrolled', id: 'c590-c6a1-9f8d', name: 'Android · Chrome', at: '2026-11-05T10:00:00.000Z' };
     expect(parseAgentMessage(msg)).toEqual(msg);

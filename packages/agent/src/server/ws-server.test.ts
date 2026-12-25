@@ -51,6 +51,7 @@ import {
   type TransportPair,
 } from '@tarfa/secure-channel';
 import { FileDeviceStore } from '../infrastructure/file-device-store';
+import type { GrantRequestRecord } from '../application/box-grant-requests';
 import { RosterDevices } from '../application/device-gate';
 import { FilePairingStore } from '../infrastructure/file-pairing-store';
 import { addPairing } from '../application/pairing';
@@ -3459,6 +3460,7 @@ describe('WsServer box channels (real tmux)', () => {
     await boxedSession(boxed, 'acme-1');
     const delivered: Array<{ id: string; box?: string; text: string }> = [];
     const given: Array<{ box: string; grant: string; minutes: number }> = [];
+    const log: Array<{ box: string; record: GrantRequestRecord }> = [];
     await channelServer(t, {
       messaging: {
         ancestry: { isAncestor: async () => false },
@@ -3471,11 +3473,15 @@ describe('WsServer box channels (real tmux)', () => {
         log: { append: async () => undefined },
       },
       boxGrants: {
-        offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60 } } }),
-        give: async (box, grant, minutes) => {
-          given.push({ box, grant, minutes });
-          return new Date('2026-12-25T11:00:00Z');
+        grants: {
+          offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60 } } }),
+          give: async (box, grant, minutes) => {
+            given.push({ box, grant, minutes });
+            return new Date('2026-12-25T11:00:00Z');
+          },
+          runs: () => [],
         },
+        log: { append: (box, record) => void log.push({ box, record }), read: () => log },
       },
     });
     const socket = new WebSocket(await clientUrl());

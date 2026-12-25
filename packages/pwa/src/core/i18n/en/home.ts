@@ -11,6 +11,7 @@ export const home = {
   copiedId: (id: string) => `Copied ${id}`,
   tapToCopyId: (id: string) => `Tap to copy ${id}`,
   urgent: 'Urgent',
+  grantWaiting: 'Asks for access',
   timeInStatus: 'Time in this status',
   forAge: (age: string) => `for ${age}`,
   testBuild: 'Serving a test build',

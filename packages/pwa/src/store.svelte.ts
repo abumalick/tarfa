@@ -1,5 +1,5 @@
 import type { AgentMessage, BrowserSession, ClientMessage, MachineStats, MediaResult, Workspace, WorkspaceStatus } from '@tarfa/contracts';
-import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink, type GrantRequest } from '@tarfa/contracts';
+import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink, type GrantRequest, type GrantHistoryEntry } from '@tarfa/contracts';
 import { linkedMachine, resolveLinkOpen } from './core/workspace-link-open';
 import { normalizeProjectPath } from './core/resolve-path';
 import { SvelteSet } from 'svelte/reactivity';
@@ -29,7 +29,7 @@ import { describeError } from './core/describe-error';
 import { parsePairingLink } from '@tarfa/secure-channel';
 import { acceptPairingLink, pairingPlan, readPairingLink } from './core/pairing';
 
-/** A boxed workspace's grant request, as the banner shows it: everything but `reason` is the host's. */
+/** A boxed workspace's grant request, as its card shows it: everything but `reason` is the host's. */
 export interface GrantAsk {
   machineId: string;
   machine: string;
@@ -254,6 +254,8 @@ export class TarfaStore {
   grantRequests = $state<Record<string, GrantRequest[]>>({});
   // Requests whose decision is on its way, by `<machine id> <request id>`.
   grantDeciding = $state<ReadonlySet<string>>(new Set());
+  // The grant history panel: the workspace it is for, and its entries once the agent answered.
+  grantHistory = $state<{ machineId: string; workspaceId: string; entries: GrantHistoryEntry[] | null } | null>(null);
   // True while the New-workspace folder picker is open. It shares dirEntries/browseError
   // with the file browser (the two are never open at once) and only needs this flag so an
   // agent `error` is routed to the picker even though the view is still 'create'.
@@ -589,6 +591,7 @@ export class TarfaStore {
       const { [machineId]: _asks, ...asks } = this.grantRequests;
       this.grantRequests = asks;
       this.grantDeciding = new Set([...this.grantDeciding].filter((key) => !key.startsWith(`${machineId} `)));
+      if (this.grantHistory?.machineId === machineId) this.grantHistory = null;
       for (const provider of DICTATION_KEY_PROVIDERS) {
         if (this.dictationKeySaves[machineId]?.[provider]?.state === 'pending') {
           this.settleKeySave(machineId, provider, { state: 'failed', error: msg().settings.keySaveOffline });
@@ -855,6 +858,10 @@ export class TarfaStore {
         return;
       case 'grantRequests':
         this.grantRequests = { ...this.grantRequests, [machineId]: message.requests };
+        if (this.grantHistory?.machineId === machineId) this.send(machineId, { type: 'grantHistory', workspaceId: this.grantHistory.workspaceId });
+        return;
+      case 'grantHistory':
+        if (this.grantHistory?.machineId === machineId && this.grantHistory.workspaceId === message.workspaceId) this.grantHistory = { ...this.grantHistory, entries: message.entries };
         return;
       case 'grantDecided': {
         const next = new Set(this.grantDeciding);
@@ -1113,6 +1120,30 @@ export class TarfaStore {
         deciding: this.grantDeciding.has(`${machineId} ${request.id}`),
       }));
     });
+  }
+
+  /** The open workspace's waiting grant request, if it has one. */
+  get activeGrantAsk(): GrantAsk | null {
+    const active = this.active;
+    if (!active) return null;
+    return this.grantAsks.find((ask) => ask.machineId === active.machineId && ask.request.workspaceId === active.id) ?? null;
+  }
+
+  /** Whether the open workspace's agent can tell its grant history. */
+  get canShowGrantHistory(): boolean {
+    const active = this.active;
+    return !!active?.box && (this.agentFeatures[active.machineId] ?? []).includes(AGENT_FEATURES.boxGrants);
+  }
+
+  openGrantHistory(): void {
+    const active = this.active;
+    if (!active) return;
+    this.grantHistory = { machineId: active.machineId, workspaceId: active.id, entries: null };
+    this.send(active.machineId, { type: 'grantHistory', workspaceId: active.id });
+  }
+
+  closeGrantHistory(): void {
+    this.grantHistory = null;
   }
 
   decideGrant(ask: GrantAsk, approve: boolean): void {
@@ -1431,6 +1462,7 @@ export class TarfaStore {
     this.hangUp();
     // Not answered: the agent shows it again on the next attach.
     this.openRequest = null;
+    this.grantHistory = null;
     if (this.active) this.send(this.active.machineId, { type: 'detach', workspaceId: this.active.id });
     this.active = null;
     this.view = 'list';

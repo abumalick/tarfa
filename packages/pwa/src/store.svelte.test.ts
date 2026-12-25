@@ -1413,6 +1413,34 @@ describe('TarfaStore file browser', () => {
     expect(store.grantAsks).toEqual([]);
   });
 
+  it("shows the open workspace its own request, and fetches its grant history on demand", () => {
+    const { store, sockets } = openWorkspace();
+    sockets['wss://mac']!.deliver({ type: 'workspaces', workspaces: [{ machineId: 'agent-id', id: 'perch-a', name: 'fix invoices', projectPath: '/p', command: 'box', createdAt: 0, lastActivityAt: 0, status: 'working' }, { machineId: 'agent-id', id: 'perch-b', name: 'other', projectPath: '/p', command: 'box', createdAt: 0, lastActivityAt: 0, status: 'working' }] });
+    const request = { id: 'g1', workspaceId: 'perch-b', role: 'web-dev', grant: 'prod-read', label: 'Read prod', minutes: 30, reason: 'one row', askedAt: '2026-12-25T10:00:00.000Z' };
+    store.handleMessage('mac', { type: 'grantRequests', requests: [request] });
+    store.active = store.workspaces.find((w) => w.id === 'perch-a')!;
+    expect(store.activeGrantAsk).toBeNull();
+    store.active = store.workspaces.find((w) => w.id === 'perch-b')!;
+    expect(store.activeGrantAsk?.request).toEqual(request);
+
+    const sent = () => sockets['wss://mac']!.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'grantHistory');
+    store.openGrantHistory();
+    expect(sent()).toEqual([{ type: 'grantHistory', workspaceId: 'perch-b' }]);
+    expect(store.grantHistory).toEqual({ machineId: 'mac', workspaceId: 'perch-b', entries: null });
+    const entry = { kind: 'request' as const, ...request, outcome: 'waiting' as const };
+    store.handleMessage('mac', { type: 'grantHistory', workspaceId: 'perch-a', entries: [] });
+    expect(store.grantHistory?.entries).toBeNull();
+    store.handleMessage('mac', { type: 'grantHistory', workspaceId: 'perch-b', entries: [entry] });
+    expect(store.grantHistory?.entries).toEqual([entry]);
+    store.handleMessage('mac', { type: 'grantRequests', requests: [] });
+    expect(sent()).toHaveLength(2);
+    store.closeGrantHistory();
+    expect(store.grantHistory).toBeNull();
+    store.openGrantHistory();
+    store.back();
+    expect(store.grantHistory).toBeNull();
+  });
+
   it('drops a machine grant requests when its session ends', () => {
     const { store } = openWorkspace();
     store.setStatus('mac', 'online');

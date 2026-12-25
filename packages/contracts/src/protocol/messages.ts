@@ -182,6 +182,8 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // Approve or deny a boxed workspace's pending grant request (`grantRequests`). Sent only to an
   // agent whose authResult lists AGENT_FEATURES.boxGrants.
   z.object({ type: z.literal('decideGrant'), id: z.string(), approve: z.boolean() }),
+  // A boxed workspace's grant history (`grantHistory`); same feature as decideGrant.
+  z.object({ type: z.literal('grantHistory'), workspaceId: z.string() }),
   // Liveness probe: the PWA pings periodically so it can detect a half-open socket that
   // never fires a `close` event (common on mobile) and force a reconnect. The agent answers
   // with `pong`.
@@ -229,6 +231,26 @@ export const grantRequestSchema = z.object({
   askedAt: z.string(),
 });
 export type GrantRequest = z.infer<typeof grantRequestSchema>;
+
+// One line of a boxed workspace's grant history: a request and what became of it, or a command
+// the box ran under a grant. `reason` and `stdin` are the box's own text.
+export const grantHistoryEntrySchema = z.discriminatedUnion('kind', [
+  grantRequestSchema.extend({
+    kind: z.literal('request'),
+    outcome: z.enum(['waiting', 'approved', 'denied', 'failed', 'dropped']),
+    decidedAt: z.string().optional(),
+    until: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('run'),
+    at: z.string(),
+    grant: z.string(),
+    command: z.array(z.string()),
+    stdin: z.string().optional(),
+    code: z.number().nullable().optional(),
+  }),
+]);
+export type GrantHistoryEntry = z.infer<typeof grantHistoryEntrySchema>;
 
 export const agentMessageSchema = z.discriminatedUnion('type', [
   // `credential` is what authenticated the session (`token` only from an agent from before token
@@ -334,6 +356,8 @@ export const agentMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('grantRequests'), requests: z.array(grantRequestSchema).default([]) }),
   // The answer to decideGrant: `error` is the agent's fixed wording of why it did not apply.
   z.object({ type: z.literal('grantDecided'), id: z.string(), approved: z.boolean(), ok: z.boolean(), error: z.string().optional() }),
+  // The answer to grantHistory, oldest first.
+  z.object({ type: z.literal('grantHistory'), workspaceId: z.string(), entries: z.array(grantHistoryEntrySchema).default([]) }),
   ...sessionAgentMessageSchemas,
 ]);
 export type AgentMessage = z.infer<typeof agentMessageSchema>;

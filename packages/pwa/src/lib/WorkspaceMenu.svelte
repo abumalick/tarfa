@@ -27,6 +27,8 @@
     browserSessions,
     browserWorkspaceId,
     canStartBrowser,
+    canGrantHistory = false,
+    onGrantHistory = () => undefined,
     onRefresh,
     onZoomIn,
     onZoomOut,
@@ -62,6 +64,8 @@
     browserSessions: string[];
     browserWorkspaceId: string;
     canStartBrowser: boolean;
+    canGrantHistory?: boolean;
+    onGrantHistory?: () => void;
     onRefresh: () => void;
     onZoomIn: () => void;
     onZoomOut: () => void;
@@ -143,6 +147,12 @@
       <a class="row" href={links.projects} target="_blank" rel="noopener" onclick={() => (open = false)}>
         <span class="icon" aria-hidden="true">📋</span> {msg().app.workspaceMenu.projects}
       </a>
+    {/if}
+
+    {#if canGrantHistory}
+      <button type="button" class="row" onclick={() => navigate(onGrantHistory)}>
+        <span class="icon" aria-hidden="true">🔐</span> {msg().app.workspaceMenu.grantHistory}
+      </button>
     {/if}
 
     {#if !wide}

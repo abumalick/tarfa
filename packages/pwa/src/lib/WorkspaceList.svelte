@@ -281,6 +281,9 @@
         {#if ws.box}
           <span class="boxed" data-testid="boxed" title={msg().home.boxedTitle}>{msg().home.boxed}</span>
         {/if}
+        {#if store.grantAsks.some((a) => a.machineId === ws.machineId && a.request.workspaceId === ws.id)}
+          <span class="grant-waiting" data-testid="grant-waiting">🔐 {msg().home.grantWaiting}</span>
+        {/if}
         {#if store.stagesView && ws.stage && ws.stage.name !== heading}
           <span class="stage">{ws.stage.name}</span>
         {/if}
@@ -749,6 +752,7 @@
   .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Urgent pin marker: a small filled star before the name, in the attention color so it
      reads as "this one's been flagged up". flex: 0 0 auto so it never shrinks. */
+  .grant-waiting { flex: 0 0 auto; color: var(--attention); font-size: 0.75rem; white-space: nowrap; }
   .urgent-star { flex: 0 0 auto; color: var(--attention); font-size: 0.85rem; line-height: 1; }
   .path-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
   /* Muted pill on the path line — quieter than the attention badge so it doesn't compete

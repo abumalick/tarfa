@@ -1,40 +1,76 @@
-import type { GrantRequest } from '@tarfa/contracts';
+import type { GrantHistoryEntry, GrantRequest } from '@tarfa/contracts';
 
-/** The host's side of a box's grants: its role's offer, and giving one (packages/box, "Grants"). */
+/** A command a box ran under one of its grants, from the host's grant log. */
+export interface GrantRun {
+  at: string;
+  grant: string;
+  command: string[];
+  stdin?: string;
+  code?: number | null;
+}
+
+/** The host's side of a box's grants: its role's offer, giving one, and what ran under them (packages/box, "Grants"). */
 export interface BoxGrantsPort {
   /** The role of `box` and the grants it offers; no role, no grants. Throws when the role is unreadable. */
   offers(box: string): { role?: string; grants: Record<string, { label: string; maxMinutes: number }> };
   /** Gives `box` the grant for `minutes`; resolves to when it ends. */
   give(box: string, grant: string, minutes: number): Promise<Date>;
+  /** The commands `box` ran under a grant, oldest first. */
+  runs(box: string): GrantRun[];
+}
+
+export type GrantOutcome = 'approved' | 'denied' | 'failed' | 'dropped';
+
+export type GrantRequestRecord =
+  | ({ event: 'asked' } & GrantRequest)
+  | { event: 'decided'; id: string; at: string; outcome: GrantOutcome; until?: string }
+  // The workspace is gone: a later one with the same id (and box name) starts a history of its own.
+  | { event: 'closed'; workspaceId: string; at: string };
+
+/** Where requests and their outcomes are kept, so a waiting one outlives an agent restart. */
+export interface GrantRequestLogPort {
+  append(box: string, record: GrantRequestRecord): void;
+  /** Every record of every box, each box's in the order appended. */
+  read(): { box: string; record: GrantRequestRecord }[];
 }
 
 export interface BoxGrantRequestsDeps {
   grants: BoxGrantsPort;
+  log: GrantRequestLogPort;
   now(): Date;
   newId(): string;
   /** The set of waiting requests changed: phones are sent it again. */
   onChange(): void;
   /** Tells the box's Claude a decision, as a message into its session; best effort. */
   tell(session: string, box: string, text: string): Promise<void>;
-  lapseMs?: number;
 }
 
-/** A request nobody decides lapses: a grant must be approved for the task at hand, not later. */
-export const GRANT_REQUEST_LAPSE_MS = 15 * 60_000;
+const HISTORY_LIMIT = 200;
 
 interface Pending extends GrantRequest {
   box: string;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 /**
- * Grant requests from boxes, each waiting for a phone to approve or deny it. One at a time per
- * box; every request needs its own approval, and nothing is renewed on its own.
+ * Grant requests from boxes, each waiting for a phone to approve or deny it, for as long as that
+ * takes. One at a time per workspace; every request needs its own approval, and nothing is renewed
+ * on its own.
  */
 export class BoxGrantRequests {
   private readonly pending = new Map<string, Pending>();
+  // Each workspace with a history not closed yet, and the box it is kept under.
+  private readonly open = new Map<string, string>();
 
-  constructor(private readonly deps: BoxGrantRequestsDeps) {}
+  constructor(private readonly deps: BoxGrantRequestsDeps) {
+    for (const { box, record } of deps.log.read()) {
+      if (record.event === 'asked') {
+        const { event: _event, ...request } = record;
+        this.pending.set(record.id, { ...request, box });
+        this.open.set(record.workspaceId, box);
+      } else if (record.event === 'decided') this.pending.delete(record.id);
+      else this.open.delete(record.workspaceId);
+    }
+  }
 
   /** `session` is the boxed workspace, `box` the box whose channel carried the request. */
   ask(session: string, box: string, req: { grant: string; minutes?: number; reason: string }): string {
@@ -54,22 +90,29 @@ export class BoxGrantRequests {
     if (minutes > offer.maxMinutes) return `refused: grant ${req.grant} lasts at most ${offer.maxMinutes} minutes`;
     if ([...this.pending.values()].some((p) => p.workspaceId === session)) return 'refused: a request of this box is already waiting for the phone';
 
-    const id = this.deps.newId();
-    const timer = setTimeout(() => this.lapse(id), this.deps.lapseMs ?? GRANT_REQUEST_LAPSE_MS);
-    timer.unref?.();
-    this.pending.set(id, { id, workspaceId: session, box, role: offers.role, grant: req.grant, label: offer.label, minutes, reason: req.reason, askedAt: this.deps.now().toISOString(), timer });
+    const request: GrantRequest = { id: this.deps.newId(), workspaceId: session, role: offers.role, grant: req.grant, label: offer.label, minutes, reason: req.reason, askedAt: this.deps.now().toISOString() };
+    try {
+      this.deps.log.append(box, { event: 'asked', ...request });
+    } catch {
+      return 'refused: the host could not record the request';
+    }
+    this.pending.set(request.id, { ...request, box });
+    this.open.set(session, box);
     this.deps.onChange();
-    return `asked: the phone was asked for grant ${req.grant} (${minutes} min); the decision comes here as a message. Do not ask again meanwhile.`;
+    return `asked: the phone was asked for grant ${req.grant} (${minutes} min); the decision comes here as a message, however long it takes. Do not ask again meanwhile; you may go on talking with the user.`;
   }
 
   list(): GrantRequest[] {
-    return [...this.pending.values()].map(({ box: _box, timer: _timer, ...request }) => request);
+    return [...this.pending.values()].map(({ box: _box, ...request }) => request);
   }
 
   async decide(id: string, approve: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
-    const request = this.take(id);
+    const request = this.pending.get(id);
     if (!request) return { ok: false, error: 'that request is no longer waiting' };
+    this.pending.delete(id);
+    this.deps.onChange();
     if (!approve) {
+      this.record(request, 'denied');
       await this.tell(request, `Your request for grant ${request.grant} was denied on the phone. Do not ask again for this task unless you are told to.`);
       return { ok: true };
     }
@@ -77,35 +120,77 @@ export class BoxGrantRequests {
     try {
       until = await this.deps.grants.give(request.box, request.grant, request.minutes);
     } catch {
+      this.record(request, 'failed');
       await this.tell(request, `Your request for grant ${request.grant} was approved, but the host could not give it.`);
       return { ok: false, error: 'the host could not give the grant' };
     }
+    this.record(request, 'approved', until.toISOString());
     await this.tell(request, `Your request for grant ${request.grant} was approved until ${until.toISOString()}: run your command again. Ask again once it has ended, only if the task still needs it.`);
     return { ok: true };
   }
 
-  /** Drops the requests of boxed workspaces that are gone. */
+  /**
+   * The workspace's requests and what became of them, with what its box ran under a grant since
+   * the workspace's first request, oldest first.
+   */
+  history(workspaceId: string): GrantHistoryEntry[] {
+    const requests = new Map<string, Extract<GrantHistoryEntry, { kind: 'request' }>>();
+    const since = new Map<string, string>();
+    for (const { box, record } of this.deps.log.read()) {
+      if (record.event === 'closed') {
+        if (record.workspaceId !== workspaceId) continue;
+        for (const [id, entry] of requests) if (entry.workspaceId === workspaceId) requests.delete(id);
+        since.delete(box);
+        continue;
+      }
+      if (record.event === 'asked') {
+        if (record.workspaceId !== workspaceId) continue;
+        const { event: _event, ...request } = record;
+        requests.set(record.id, { kind: 'request', ...request, outcome: 'waiting' });
+        if (!since.has(box)) since.set(box, record.askedAt);
+        continue;
+      }
+      const entry = requests.get(record.id);
+      if (!entry) continue;
+      entry.outcome = record.outcome;
+      entry.decidedAt = record.at;
+      if (record.until) entry.until = record.until;
+    }
+    const runs: GrantHistoryEntry[] = [...since].flatMap(([box, from]) =>
+      this.deps.grants
+        .runs(box)
+        .filter((run) => run.at >= from)
+        .map((run) => ({ kind: 'run' as const, ...run })),
+    );
+    const at = (e: GrantHistoryEntry) => (e.kind === 'run' ? e.at : e.askedAt);
+    return [...requests.values(), ...runs].sort((a, b) => at(a).localeCompare(at(b))).slice(-HISTORY_LIMIT);
+  }
+
+  /** Drops the requests of boxed workspaces that are gone, and closes their history. */
   prune(alive: ReadonlySet<string>): void {
-    for (const p of [...this.pending.values()]) if (!alive.has(p.workspaceId)) this.take(p.id);
+    for (const p of [...this.pending.values()]) {
+      if (alive.has(p.workspaceId)) continue;
+      this.pending.delete(p.id);
+      this.record(p, 'dropped');
+      this.deps.onChange();
+    }
+    for (const [workspaceId, box] of [...this.open]) {
+      if (alive.has(workspaceId)) continue;
+      try {
+        this.deps.log.append(box, { event: 'closed', workspaceId, at: this.deps.now().toISOString() });
+        this.open.delete(workspaceId);
+      } catch {
+        // Tried again next round.
+      }
+    }
   }
 
-  stop(): void {
-    for (const p of this.pending.values()) clearTimeout(p.timer);
-    this.pending.clear();
-  }
-
-  private take(id: string): Pending | undefined {
-    const request = this.pending.get(id);
-    if (!request) return undefined;
-    clearTimeout(request.timer);
-    this.pending.delete(id);
-    this.deps.onChange();
-    return request;
-  }
-
-  private lapse(id: string): void {
-    const request = this.take(id);
-    if (request) void this.tell(request, `Your request for grant ${request.grant} lapsed: nobody decided within ${Math.round((this.deps.lapseMs ?? GRANT_REQUEST_LAPSE_MS) / 60_000)} minutes.`);
+  private record(request: Pending, outcome: GrantOutcome, until?: string): void {
+    try {
+      this.deps.log.append(request.box, { event: 'decided', id: request.id, at: this.deps.now().toISOString(), outcome, ...(until ? { until } : {}) });
+    } catch {
+      // The decision is made; only its line in the history is lost.
+    }
   }
 
   private async tell(request: Pending, text: string): Promise<void> {

@@ -48,7 +48,7 @@ import { sessionOfCodexThread } from '../application/agent-message';
 import { leadNote } from '../application/lead-note';
 import { sendFromBox, sendMessage, speaksAsLead, type SendMessageDeps } from '../application/send-message';
 import type { BoxChannels, BoxChannelsDeps } from '../application/box-channels';
-import { BoxGrantRequests, type BoxGrantsPort } from '../application/box-grant-requests';
+import { BoxGrantRequests, type BoxGrantsPort, type GrantRequestLogPort } from '../application/box-grant-requests';
 import { setStageFromCli } from '../application/set-stage';
 import type { StageConfigPort } from '../ports/stage-config-port';
 import type { ProjectIdentityPort } from '../ports/project-identity-port';
@@ -102,8 +102,8 @@ export interface WsServerDeps {
   // Builds the readers of each boxed workspace's box channel (its hooks and `tarfa send`), handed
   // the server's own hook and send paths. Without it a boxed workspace reports nothing.
   boxChannels?: (handlers: Pick<BoxChannelsDeps, 'onHook' | 'onSend' | 'onGrant'>) => Pick<BoxChannels, 'reconcile' | 'stop'>;
-  /** A box's grants on this host: with box channels, boxes can ask for one and a phone decides. */
-  boxGrants?: BoxGrantsPort;
+  /** A box's grants on this host and where requests for them are kept: with box channels, boxes can ask for one and a phone decides. */
+  boxGrants?: { grants: BoxGrantsPort; log: GrantRequestLogPort };
   workspaceLog: WorkspaceLogPort;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
@@ -303,12 +303,12 @@ export class WsServer {
     this.deps.status.onChange((workspaceId) => {
       void this.broadcastWorkspace(workspaceId);
     });
-    const grants = this.deps.boxGrants;
+    const boxGrants = this.deps.boxGrants;
     const delivery = this.deps.messaging?.delivery;
     this.grantRequests =
-      grants && delivery && this.deps.boxChannels
+      boxGrants && delivery && this.deps.boxChannels
         ? new BoxGrantRequests({
-            grants,
+            ...boxGrants,
             now: () => new Date(),
             newId: () => randomBytes(8).toString('hex'),
             onChange: () => this.broadcastGrantRequests(),
@@ -1003,7 +1003,6 @@ export class WsServer {
   stop(): Promise<void> {
     this.channels?.stop();
     this.channels = undefined;
-    this.grantRequests?.stop();
     if (this.titlePoll) {
       clearInterval(this.titlePoll);
       this.titlePoll = null;

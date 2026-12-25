@@ -140,6 +140,8 @@ export interface FakeAgent {
   askGrant: (request: { id: string; workspaceId: string; role: string; grant: string; label: string; minutes: number; reason: string; askedAt: string }) => void;
   // Each decideGrant received, in order.
   grantDecisions: Array<{ id: string; approve: boolean }>;
+  // Commands the boxes ran under a grant, served in grantHistory after the requests.
+  grantRuns: Array<{ workspaceId: string; at: string; grant: string; command: string[]; stdin?: string; code?: number }>;
   // The scratch directory holding its roster and pairing files, removed by close().
   home: string;
   close: () => Promise<void>;
@@ -276,6 +278,9 @@ export async function startFakeAgent(
     const wire = (ws: FakeWorkspace) => (stages ? { ...ws, stages } : ws);
     const grantRequests: Array<Parameters<FakeAgent['askGrant']>[0]> = [];
     const grantDecisions: FakeAgent['grantDecisions'] = [];
+    const grantRuns: FakeAgent['grantRuns'] = [];
+    // Every request ever asked, with what became of it: the history the real agent keeps on disk.
+    const grantOutcomes = new Map<string, { request: Parameters<FakeAgent['askGrant']>[0]; outcome: 'waiting' | 'approved' | 'denied'; decidedAt?: string; until?: string }>();
     const broadcastGrants = () => {
       for (const client of conns) client.send({ type: 'grantRequests', requests: grantRequests });
     };
@@ -428,8 +433,17 @@ export async function startFakeAgent(
               break;
             }
             grantRequests.splice(at, 1);
+            const known = grantOutcomes.get(id)!;
+            Object.assign(known, approve ? { outcome: 'approved', decidedAt: '2026-12-25T10:01:00.000Z', until: '2026-12-25T10:31:00.000Z' } : { outcome: 'denied', decidedAt: '2026-12-25T10:01:00.000Z' });
             broadcastGrants();
             send({ type: 'grantDecided', id, approved: approve, ok: true });
+            break;
+          }
+          case 'grantHistory': {
+            const workspaceId = String(msg.workspaceId);
+            const requests = [...grantOutcomes.values()].filter((o) => o.request.workspaceId === workspaceId).map(({ request, ...rest }) => ({ kind: 'request', ...request, ...rest }));
+            const runs = grantRuns.filter((r) => r.workspaceId === workspaceId).map(({ workspaceId: _w, ...run }) => ({ kind: 'run', ...run }));
+            send({ type: 'grantHistory', workspaceId, entries: [...requests, ...runs] });
             break;
           }
           case 'setStage': {
@@ -619,7 +633,7 @@ export async function startFakeAgent(
         const features = takesKeys ? (options.features ?? FEATURES) : ['lastReply', 'dictationKeys'];
         const conn = new NoiseClientConnection(socket, staticPrivate, {
           ...options,
-          features: [...features, ...(stages ? [AGENT_FEATURES.stages] : []), ...(boxes ? [AGENT_FEATURES.boxes] : []), ...(voiceCall ? [AGENT_FEATURES.voiceCall] : [])],
+          features: [...features, ...(stages ? [AGENT_FEATURES.stages] : []), ...(boxes ? [AGENT_FEATURES.boxes] : []), ...(voiceCall ? [AGENT_FEATURES.voiceCall] : []), AGENT_FEATURES.boxGrants],
         });
         sessions.add(conn);
         conn.onClose(() => sessions.delete(conn));
@@ -711,9 +725,11 @@ export async function startFakeAgent(
       received,
       askGrant: (request) => {
         grantRequests.push(request);
+        grantOutcomes.set(request.id, { request, outcome: 'waiting' });
         broadcastGrants();
       },
       grantDecisions,
+      grantRuns,
       openUrl: (workspaceId, id, url) => {
         openRequests.set(workspaceId, { id, url });
         holders.get(workspaceId)?.send({ type: 'openUrl', workspaceId, id, url });

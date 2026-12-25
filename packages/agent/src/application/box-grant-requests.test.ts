@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoxGrantRequests, type BoxGrantsPort } from './box-grant-requests';
+import { BoxGrantRequests, type BoxGrantsPort, type GrantRequestRecord, type GrantRun } from './box-grant-requests';
 
 describe('BoxGrantRequests', () => {
   let told: { session: string; box: string; text: string }[];
@@ -8,6 +8,9 @@ describe('BoxGrantRequests', () => {
   let ids: number;
   let offers: ReturnType<BoxGrantsPort['offers']> | 'broken';
   let giveFails: boolean;
+  let log: { box: string; record: GrantRequestRecord }[];
+  let runs: Record<string, GrantRun[]>;
+  let now: Date;
 
   const make = () =>
     new BoxGrantRequests({
@@ -19,16 +22,22 @@ describe('BoxGrantRequests', () => {
         give: async (box, grant, minutes) => {
           if (giveFails) throw new Error('disk full');
           given.push({ box, grant, minutes });
-          return new Date(Date.parse('2026-12-25T10:00:00Z') + minutes * 60_000);
+          return new Date(now.getTime() + minutes * 60_000);
         },
+        runs: (box) => runs[box] ?? [],
       },
-      now: () => new Date('2026-12-25T10:00:00Z'),
+      log: {
+        append: (box, record) => {
+          log.push({ box, record });
+        },
+        read: () => log,
+      },
+      now: () => now,
       newId: () => `g${++ids}`,
       onChange: () => changes++,
       tell: async (session, box, text) => {
         told.push({ session, box, text });
       },
-      lapseMs: 60_000,
     });
 
   beforeEach(() => {
@@ -38,6 +47,9 @@ describe('BoxGrantRequests', () => {
     changes = 0;
     ids = 0;
     giveFails = false;
+    log = [];
+    runs = {};
+    now = new Date('2026-12-25T10:00:00Z');
     offers = { role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60 } } };
   });
   afterEach(() => {
@@ -128,14 +140,82 @@ describe('BoxGrantRequests', () => {
     expect(told[0]!.text).toContain('could not give it');
   });
 
-  it('lets a request nobody decides lapse, and tells the box', async () => {
+  it('waits for a decision however long it takes', async () => {
     const requests = make();
     requests.ask('acme-3', 'acme-3', { grant: 'prod-read', reason: 'x' });
-    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60_000);
+    expect(requests.list()).toHaveLength(1);
+    expect(told).toEqual([]);
+    expect(await requests.decide('g1', true)).toEqual({ ok: true });
+  });
+
+  it('keeps a waiting request across a restart of the agent, and forgets a decided one', async () => {
+    const first = make();
+    first.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'x' });
+    first.ask('acme-4', 'box-b', { grant: 'prod-read', reason: 'y' });
+    await first.decide('g2', false);
+    const second = make();
+    expect(second.list().map((r) => r.id)).toEqual(['g1']);
+    expect(await second.decide('g1', true)).toEqual({ ok: true });
+    expect(given).toEqual([{ box: 'box-a', grant: 'prod-read', minutes: 60 }]);
+    expect(make().list()).toEqual([]);
+  });
+
+  it("gives a workspace's history: each request and its outcome, and the commands run under a grant", async () => {
+    const requests = make();
+    requests.ask('acme-3', 'box-a', { grant: 'prod-read', minutes: 15, reason: 'check a row' });
+    now = new Date('2026-12-25T10:05:00Z');
+    await requests.decide('g1', true);
+    requests.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'again' });
+    requests.ask('acme-4', 'box-b', { grant: 'prod-read', reason: 'other workspace' });
+    runs['box-a'] = [
+      { at: '2026-12-25T09:00:00.000Z', grant: 'prod-read', command: ['sql'], code: 0 },
+      { at: '2026-12-25T10:06:00.000Z', grant: 'prod-read', command: ['sql'], stdin: 'select 1', code: 0 },
+    ];
+    expect(requests.history('acme-3')).toEqual([
+      expect.objectContaining({ kind: 'request', id: 'g1', reason: 'check a row', outcome: 'approved', decidedAt: '2026-12-25T10:05:00.000Z', until: '2026-12-25T10:20:00.000Z' }),
+      expect.objectContaining({ kind: 'request', id: 'g2', reason: 'again', outcome: 'waiting', askedAt: '2026-12-25T10:05:00.000Z' }),
+      { kind: 'run', at: '2026-12-25T10:06:00.000Z', grant: 'prod-read', command: ['sql'], stdin: 'select 1', code: 0 },
+    ]);
+    expect(requests.history('acme-9')).toEqual([]);
+  });
+
+  it('records a denial, a failure and a drop', async () => {
+    const requests = make();
+    requests.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'x' });
+    await requests.decide('g1', false);
+    giveFails = true;
+    requests.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'x' });
+    await requests.decide('g2', true);
+    requests.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'x' });
+    requests.prune(new Set());
+    expect(log.flatMap(({ record }) => (record.event === 'decided' ? [record.outcome] : []))).toEqual(['denied', 'failed', 'dropped']);
     expect(requests.list()).toEqual([]);
-    expect(told[0]!.text).toContain('lapsed');
-    expect(await requests.decide('g1', true)).toEqual({ ok: false, error: 'that request is no longer waiting' });
-    expect(given).toEqual([]);
+  });
+
+  it('starts a new workspace that reuses a closed one\'s name with an empty history, even across a restart', async () => {
+    const first = make();
+    first.ask('acme-3', 'acme-3', { grant: 'prod-read', reason: 'old task' });
+    await first.decide('g1', true);
+    runs['acme-3'] = [{ at: '2026-12-25T10:01:00.000Z', grant: 'prod-read', command: ['sql'], code: 0 }];
+    first.prune(new Set(['acme-3']));
+    expect(first.history('acme-3')).toHaveLength(2);
+    first.prune(new Set());
+    expect(first.history('acme-3')).toEqual([]);
+    expect(make().history('acme-3')).toEqual([]);
+
+    now = new Date('2026-12-26T09:00:00Z');
+    const second = make();
+    second.prune(new Set(['acme-3']));
+    second.ask('acme-3', 'acme-3', { grant: 'prod-read', reason: 'new task' });
+    expect(second.history('acme-3').map((e) => e.kind === 'request' && e.reason)).toEqual(['new task']);
+    expect(log.filter((l) => l.record.event === 'closed')).toHaveLength(1);
+  });
+
+  it('closes, on its first round after a restart, a workspace that went while the agent was down', () => {
+    make().ask('acme-3', 'acme-3', { grant: 'prod-read', reason: 'x' });
+    make().prune(new Set());
+    expect(make().history('acme-3')).toEqual([]);
   });
 
   it('drops the requests of workspaces that are gone', () => {

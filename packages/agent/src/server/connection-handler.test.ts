@@ -2215,7 +2215,7 @@ describe('ConnectionHandler box grants', () => {
   }
 
   it('sends the waiting requests after every workspaces reply', async () => {
-    const t = grantHandler({ list: () => [request], decide: async () => ({ ok: true }) });
+    const t = grantHandler({ list: () => [request], decide: async () => ({ ok: true }), history: () => [] });
     await authenticate(t.handler, t.send);
     await t.send({ type: 'list' });
     const types = t.sent.map((m: { type: string }) => m.type);
@@ -2225,7 +2225,7 @@ describe('ConnectionHandler box grants', () => {
 
   it('passes a decision on and answers with its outcome', async () => {
     const decide = vi.fn(async () => ({ ok: false as const, error: 'that request is no longer waiting' }));
-    const t = grantHandler({ list: () => [], decide });
+    const t = grantHandler({ list: () => [], decide, history: () => [] });
     await authenticate(t.handler, t.send);
     await t.send({ type: 'decideGrant', id: 'g1', approve: true });
     expect(decide).toHaveBeenCalledWith('g1', true);
@@ -2241,8 +2241,22 @@ describe('ConnectionHandler box grants', () => {
     expect(t.sent.at(-1)).toEqual({ type: 'grantDecided', id: 'g1', approved: true, ok: false, error: 'grants are off on this agent' });
   });
 
+  it("answers a workspace's grant history, and an empty one when grants are off", async () => {
+    const entry = { kind: 'request' as const, ...request, outcome: 'denied' as const, decidedAt: '2026-12-25T10:01:00.000Z' };
+    const history = vi.fn(() => [entry]);
+    const t = grantHandler({ list: () => [], decide: async () => ({ ok: true }), history });
+    await authenticate(t.handler, t.send);
+    await t.send({ type: 'grantHistory', workspaceId: 'perch-1' });
+    expect(history).toHaveBeenCalledWith('perch-1');
+    expect(t.sent.at(-1)).toEqual({ type: 'grantHistory', workspaceId: 'perch-1', entries: [entry] });
+    const off = grantHandler();
+    await authenticate(off.handler, off.send);
+    await off.send({ type: 'grantHistory', workspaceId: 'perch-1' });
+    expect(off.sent.at(-1)).toEqual({ type: 'grantHistory', workspaceId: 'perch-1', entries: [] });
+  });
+
   it('pushes requests only to an authenticated phone', async () => {
-    const t = grantHandler({ list: () => [], decide: async () => ({ ok: true }) });
+    const t = grantHandler({ list: () => [], decide: async () => ({ ok: true }), history: () => [] });
     t.handler.pushGrantRequests([request]);
     expect(t.sent.filter((m: { type: string }) => m.type === 'grantRequests')).toHaveLength(0);
     await authenticate(t.handler, t.send);

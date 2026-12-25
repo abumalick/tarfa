@@ -51,6 +51,8 @@ export interface BoxPaths {
   /** Each box's live grants, and the record of every run of one (`grant/grant.ts`). */
   grantsDir: string;
   grantLogDir: string;
+  /** Each box's grant requests and what became of them, kept by the agent (`box-grant-requests.ts`). */
+  grantRequestsDir: string;
   /** Each brokered GitHub request, per box (`egress/github-log.ts`). */
   githubLogDir: string;
 }
@@ -73,6 +75,7 @@ export function boxPaths(stateDir: string = STATE_DIR): BoxPaths {
     trafficDir: join(stateDir, 'traffic'),
     grantsDir: join(stateDir, 'grants'),
     grantLogDir: join(stateDir, 'grant-log'),
+    grantRequestsDir: join(stateDir, 'grant-requests'),
     githubLogDir: join(stateDir, 'github-log'),
   };
 }

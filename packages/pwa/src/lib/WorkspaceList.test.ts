@@ -53,6 +53,7 @@ function fakeStore(
     setFolderHidden: vi.fn(),
     setFolderFilterMode: vi.fn(),
     machineStats: {} as Record<string, unknown>,
+    grantAsks: [] as unknown[],
     oomKillsSince: (_machineId: string) => 0,
     parkedExpanded: false,
     groupByProject: false,
@@ -227,6 +228,15 @@ describe('WorkspaceList', () => {
     render(WorkspaceList, { props: { store: fakeStore([blockedWs]) as never } });
     expect(screen.getByText('Blocked')).toBeInTheDocument();
     expect(screen.queryByText('Needs you')).not.toBeInTheDocument();
+  });
+
+  it('marks a workspace whose box waits for a grant decision, and only that one', () => {
+    const other = { ...ws, id: 'perch-c', name: 'other' };
+    const store = fakeStore([ws, other]);
+    store.grantAsks = [{ machineId: ws.machineId, request: { workspaceId: ws.id } }];
+    render(WorkspaceList, { props: { store: store as never } });
+    expect(screen.getAllByTestId('grant-waiting')).toHaveLength(1);
+    expect(screen.getByTestId('grant-waiting')).toHaveTextContent('Asks for access');
   });
 
   it('triggers create and settings', async () => {

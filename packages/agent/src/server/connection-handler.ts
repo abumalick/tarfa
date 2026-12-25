@@ -106,7 +106,7 @@ export interface ConnectionHandlerDeps {
   // The phone's "Waiting" pick sets the turn-ended mark, any other pick clears it (WsServer).
   holdTurn?: (id: string, held: boolean) => void;
   /** Boxes' grant requests waiting for a phone (AGENT_FEATURES.boxGrants). */
-  grantRequests?: Pick<BoxGrantRequests, 'list' | 'decide'>;
+  grantRequests?: Pick<BoxGrantRequests, 'list' | 'decide' | 'history'>;
   repoRemote?: RepoRemotePort;
   claudeSessions?: ClaudeSessionsPort;
   transcripts?: TranscriptsPort;
@@ -653,6 +653,9 @@ export class ConnectionHandler {
         this.conn.send({ type: 'grantDecided', id: message.id, approved: message.approve, ...(decided.ok ? { ok: true } : { ok: false, error: decided.error }) });
         return;
       }
+      case 'grantHistory':
+        this.conn.send({ type: 'grantHistory', workspaceId: message.workspaceId, entries: this.deps.grantRequests?.history(message.workspaceId) ?? [] });
+        return;
       case 'clientLog': {
         // Answered either way: the PWA keeps its events buffered until it sees `ok`.
         let ok = JSON.stringify(message.batch).length <= CLIENT_LOG_MAX_BYTES;

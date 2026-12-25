@@ -249,12 +249,16 @@ expiry inside); it stops counting when it expires, and is removed on `pnpm box r
 - **Who may give a grant:** whoever runs `pnpm box grant` on the host, or a phone paired with the
   agent, when the box asks. Inside a box, `tarfa grant <grant> [--minutes N] -- <why>` sends the
   request over the box channel; the agent checks it against the box role (a grant it offers, within
-  its `maxMinutes`, one waiting request per workspace) and answers at once that the phone was asked. Every
-  paired phone shows it with the workspace, role, grant label and minutes, all from the host, and
-  the box's reason marked as its own words. Approve gives the grant for the minutes asked, as
-  `pnpm box grant` does; deny gives nothing; a request nobody decides lapses after 15 minutes, and
-  closing the workspace drops it. The box's Claude is told the outcome as a message into its
-  session. Each request needs its own approval: nothing renews itself.
+  its `maxMinutes`, one waiting request per workspace) and answers at once that the phone was asked,
+  so the session stays free to talk with the user meanwhile. The phone marks the workspace in its
+  list and shows the request inside it, over the terminal, with the role, grant label and minutes,
+  all from the host, and the box's reason marked as its own words. Approve gives the grant for the
+  minutes asked, as `pnpm box grant` does; deny gives nothing. A request waits however long the
+  decision takes, across agent restarts (`grant-requests/<box>.jsonl` in the state dir keeps each
+  request and its outcome); closing the workspace drops it. The box's Claude is told the outcome as
+  a message into its session. Each request needs its own approval: nothing renews itself. The
+  workspace's grant history (its menu, or the request's History button) lists each request with its
+  reason and outcome, and each command its box ran under a grant, from the grant log.
 
 What roles do not do yet:
 - **No secret in a box.** A role's credentials stay on the host, in the role dir; no password

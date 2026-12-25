@@ -15,6 +15,7 @@ export const home: Messages['home'] = {
   copiedId: (id: string) => `${id} copié`,
   tapToCopyId: (id: string) => `Touchez pour copier ${id}`,
   urgent: 'Urgent',
+  grantWaiting: 'Demande un accès',
   timeInStatus: 'Temps passé dans ce statut',
   forAge: (age) => `depuis ${age}`,
   testBuild: 'Version de test servie',

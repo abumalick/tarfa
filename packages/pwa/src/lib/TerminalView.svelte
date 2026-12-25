@@ -15,6 +15,8 @@
   import StatusPicker from './StatusPicker.svelte';
   import { readsWaiting, statusLabel } from './workspace-status-display';
   import BrowserPicker from './BrowserPicker.svelte';
+  import GrantAskCard from './GrantAskCard.svelte';
+  import GrantHistory from './GrantHistory.svelte';
   import WorkspaceMenu from './WorkspaceMenu.svelte';
   import SharedFileConfirm from './SharedFileConfirm.svelte';
   import CopyOffer from './CopyOffer.svelte';
@@ -502,9 +504,13 @@
   <div class="term" class:android={androidDevice} class:selecting={selectMode} bind:this={container}>
     <!-- Over the terminal's top, never in the header or in the flow: the header keeps its buttons
          and the terminal keeps its size. A wide screen shows it in the sidebar instead. -->
-    {#if (!wide && store.updateReady) || store.openRequest}
+    {#if (!wide && store.updateReady) || store.openRequest || store.activeGrantAsk}
       <div class="overlays">
         {#if !wide && store.updateReady}<UpdateBar {store} />{/if}
+        {#if store.activeGrantAsk}
+          {@const ask = store.activeGrantAsk}
+          <GrantAskCard {ask} onDecide={(approve) => store.decideGrant(ask, approve)} onHistory={() => store.openGrantHistory()} />
+        {/if}
         {#if store.openRequest}
           {@const request = store.openRequest}
           <OpenUrlCard url={request.url} onOpen={() => openRequested(request)} onDismiss={() => store.answerOpenRequest(request.id)} />
@@ -558,6 +564,9 @@
       onClose={() => (dictationSetupOpen = false)}
     />
   {/if}
+  {#if store.grantHistory && store.active && store.grantHistory.machineId === store.active.machineId && store.grantHistory.workspaceId === store.active.id}
+    <GrantHistory entries={store.grantHistory.entries} onClose={() => store.closeGrantHistory()} />
+  {/if}
   {#if voiceHelpOpen}
     <VoiceHelp platform={voicePlatform(navigator.userAgent, navigator.maxTouchPoints)} trouble={store.readAloudVoiceHelp ?? 'silent'} onClose={() => (voiceHelpOpen = false)} />
   {/if}
@@ -584,6 +593,8 @@
     browserSessions={browserSessions}
     browserWorkspaceId={store.active?.id ?? ''}
     canStartBrowser={canStartBrowser}
+    canGrantHistory={store.canShowGrantHistory}
+    onGrantHistory={() => store.openGrantHistory()}
     onRefresh={refresh}
     onZoomIn={() => zoom(1)}
     onZoomOut={() => zoom(-1)}

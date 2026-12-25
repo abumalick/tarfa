@@ -27,7 +27,7 @@ import { FileMessageLog } from './infrastructure/file-message-log';
 import { ProcAncestry } from './infrastructure/proc-ancestry';
 import { CompositeDelivery } from './infrastructure/composite-delivery';
 import { BoxInboxDelivery } from './infrastructure/box-inbox-delivery';
-import { HostBoxGrants } from './infrastructure/box-grants';
+import { FileGrantRequestLog, HostBoxGrants } from './infrastructure/box-grants';
 import { FileBoxChannelOffsets } from './infrastructure/file-box-channel-offsets';
 import { BoxChannels } from './application/box-channels';
 import { ClaudeInboxDelivery } from './infrastructure/claude-inbox-delivery';
@@ -166,7 +166,7 @@ export async function main(): Promise<void> {
     ...(boxes
       ? {
           boxes,
-          boxGrants: new HostBoxGrants((line) => process.stderr.write(`tarfa agent: ${line}\n`)),
+          boxGrants: { grants: new HostBoxGrants((line) => process.stderr.write(`tarfa agent: ${line}\n`)), log: new FileGrantRequestLog() },
           boxChannels: (handlers) =>
             new BoxChannels({
               boxes,
