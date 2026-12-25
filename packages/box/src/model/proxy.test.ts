@@ -25,6 +25,10 @@ const CAP_BODY = '{"type":"error","error":{"type":"rate_limit_error","message":"
 
 class MemoryTraffic implements TrafficLog {
   records: TrafficRecord[] = [];
+  full = new Set<string | undefined>();
+  async admits(box: string | undefined) {
+    return !this.full.has(box);
+  }
   async append(record: TrafficRecord) {
     this.records.push(record);
   }
@@ -263,7 +267,7 @@ describe('model proxy', () => {
         req.end('{"model":"m","max_tokens":5,"stream":true}');
       });
       await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
-      expect(traffic.records[0]).toMatchObject({ complete: false, response: STREAM[0], responseTruncated: false });
+      expect(traffic.records[0]).toMatchObject({ status: 200, complete: false, response: STREAM[0], responseTruncated: false });
     });
 
     it('keeps at most its cap of a response, marked truncated, while the box still gets all of it', async () => {
@@ -273,6 +277,56 @@ describe('model proxy', () => {
       expect((await send(sock, { path: '/v1/models' })).body).toBe(big);
       await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
       expect(traffic.records[0]).toMatchObject({ response: 'y'.repeat(1024), responseTruncated: true, complete: true });
+    });
+
+    it('stops keeping at the cap across chunks, and calls a response of exactly the cap whole', async () => {
+      handle = (req, res) => {
+        res.write('a'.repeat(600));
+        setTimeout(() => res.end(req.url === '/v1/models' ? 'b'.repeat(600) : 'b'.repeat(424)), 20);
+      };
+      const sock = await start({ maxLoggedResponseBytes: 1024 });
+      await send(sock, { path: '/v1/models' });
+      await send(sock, { path: '/v1/models/m' });
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(2));
+      expect(traffic.records[0]).toMatchObject({ response: 'a'.repeat(600) + 'b'.repeat(424), responseTruncated: true });
+      expect(traffic.records[1]).toMatchObject({ response: 'a'.repeat(600) + 'b'.repeat(424), responseTruncated: false });
+    });
+
+    it('keeps the body as the policy rewrote it, not as the box sent it', async () => {
+      const sock = await start();
+      const sent = '{"model":"m",   "max_tokens":5,\n "messages":[]}';
+      await send(sock, { method: 'POST', path: '/v1/messages', body: sent });
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]!.request).toBe(seen[0]!.body);
+      expect(traffic.records[0]!.request).not.toBe(sent);
+    });
+
+    it('keeps a request upstream dropped after receiving it, with status 0, while the box gets 502', async () => {
+      handle = (req) => req.socket.destroy();
+      const sock = await start();
+      expect((await send(sock, { method: 'POST', path: '/v1/messages', body: '{"model":"m","max_tokens":5}' })).status).toBe(502);
+      await vi.waitFor(() => expect(traffic.records).toHaveLength(1));
+      expect(traffic.records[0]).toMatchObject({ status: 0, response: '', complete: false });
+    });
+
+    it("refuses a box whose log is full for the day, before anything reaches upstream, and only that box", async () => {
+      traffic.full.add('feat-1');
+      const sock = await start();
+      const refused = await send(sock, { method: 'POST', path: '/v1/messages', body: '{"model":"m","max_tokens":5}' });
+      expect(refused.status).toBe(429);
+      expect(refused.body).toContain('traffic log is full');
+      expect(arrived).toBe(0);
+      expect((await send(sock, { path: '/v1/models', headers: { 'x-api-key': 'box-proxy' } })).status).toBe(200);
+    });
+
+    it('holds new requests while as many records as requests in flight wait to be written', async () => {
+      let written!: () => void;
+      const slow: TrafficLog = { admits: async () => true, append: () => new Promise<void>((done) => (written = done)) };
+      const sock = await start({ traffic: slow, maxConcurrent: 1 });
+      expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
+      expect((await send(sock, { path: '/v1/models' })).status).toBe(503);
+      written();
+      await vi.waitFor(async () => expect((await send(sock, { path: '/v1/models' })).status).toBe(200));
     });
 
     it('keeps nothing for a request it refused', async () => {
@@ -285,7 +339,7 @@ describe('model proxy', () => {
     });
 
     it('refuses every later request once keeping one has failed', async () => {
-      const sock = await start({ traffic: { append: async () => Promise.reject(new Error('disk full')) } });
+      const sock = await start({ traffic: { admits: async () => true, append: async () => Promise.reject(new Error('disk full')) } });
       expect((await send(sock, { path: '/v1/models' })).status).toBe(200);
       await vi.waitFor(async () => expect((await send(sock, { path: '/v1/models' })).status).toBe(500));
       expect(arrived).toBe(1);

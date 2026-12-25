@@ -169,16 +169,26 @@ tamper-proof record, and a hostile box can make it say anything. Nothing prunes 
 ## Model traffic log
 
 The model proxy keeps every request it sends upstream and what came back, on the host, where no
-box can reach or edit it: `~/.local/share/tarfa-box/traffic/<box>/<UTC day>.jsonl.gz` (0600, in
-0700 dirs), with anonymous requests (the legacy placeholder) under `_anonymous`. Each record is
-one gzip member holding one JSON line: `time`, `box`, `method`, `path`, `status`, `request`
-(the body as sent upstream, after the policy), `response` (up to 32 MiB of the body, with
-`responseTruncated`) and `complete` (false when either side stopped first). Read it with
-`zcat <file> | jq`. Requests the proxy refused, which never left the host, are not kept. A failed
-write closes the proxy to new requests until it restarts, as a failed usage write does. Unlike
-the saved sessions, which the box wrote, this is the record of what it really sent; set the two
-side by side to find what a box hid. It holds whatever the boxes sent the model (code, files,
-anything they read), keeps no credential, and nothing prunes it.
+box can reach or edit it: `~/.local/share/tarfa-box/traffic/<box>/<UTC day>.<run>.jsonl.gz` (0600,
+in 0700 dirs), one file per start of the proxies, with anonymous requests (the legacy placeholder)
+under `_anonymous`. Each record is one gzip member holding one JSON line: `time`, `box`,
+`method`, `path`, `status` (0 when upstream failed before answering; the box got 502),
+`request` (the body as sent upstream, after the policy), `response` (up to 32 MiB of the body as
+upstream sent it, with `responseTruncated`) and `complete` (false when either side stopped
+first). Read a day with `zcat <day>.* | jq`. A failed write is cut back off, and a crash leaves
+its half-written member at the end of its own run's file, so no record hides those after it.
+
+Requests the proxy refused, which never left the host, are not kept. A failed write closes the
+proxy to new requests until it restarts, as a failed usage write does. Each box may add 2 GiB
+(compressed) a UTC day, and nothing is admitted with less than 2 GiB free on that filesystem;
+past either, the box's requests get 429 rather than go unrecorded. Records waiting to be written
+count against the request limit, so a slow disk holds new requests (503) instead of filling memory.
+
+Unlike the saved sessions, which the box wrote, this is the record of what it really sent; set
+the two side by side to find what a box hid. A name reused by a later box shares its directory:
+`time` tells them apart. The log holds whatever the boxes sent the model (code, files, anything
+they read) and keeps no credential. Nothing prunes it: a long conversation resends its whole
+history every turn, so expect it to grow fast and remove old days yourself.
 
 ## Live tests
 

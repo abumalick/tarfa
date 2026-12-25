@@ -56,6 +56,11 @@ const CONCURRENCY_REACHED = JSON.stringify({
   error: { type: 'rate_limit_error', message: 'tarfa-box concurrent request limit reached' },
 });
 
+const LOG_FULL = JSON.stringify({
+  type: 'error',
+  error: { type: 'rate_limit_error', message: 'tarfa-box traffic log is full for this box today' },
+});
+
 const BETA_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const MAX_LOGGED_BETAS = 32;
 
@@ -192,6 +197,8 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
   const maxLogged = opts.maxLoggedResponseBytes ?? 32 * 1024 * 1024;
   let inFlight = 0;
   let reserved = 0;
+  // Records handed to the traffic log and not written yet: each holds its bodies in memory.
+  let unwritten = 0;
 
   function record(day: string, tokens: number): void {
     if (tokens <= 0) return;
@@ -217,7 +224,10 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
     const who = await caller(req);
     if (who === 'refused') return reply(res, 401);
     if (accountingBroken || trafficBroken) return reply(res, 500);
+    if (unwritten >= maxConcurrent) return reply(res, 503);
     const arrivedAt = opts.now().toISOString();
+    // A box that could fill the host's disk could also cut short the record of what it did next.
+    if (!(await opts.traffic.admits(who.box, arrivedAt.slice(0, 10)))) return reply(res, 429, LOG_FULL);
     // Every POST buffers and parses a body of up to 10 MB, so every POST takes a slot; only
     // /v1/messages also reserves tokens.
     const slotted = req.method === 'POST';
@@ -317,6 +327,7 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
         if (!requestClosed || (response && !responseClosed)) return;
         if (!release()) return;
         if (requestSent || response) {
+          unwritten++;
           opts.traffic
             .append({
               time: arrivedAt,
@@ -333,7 +344,8 @@ export async function startModelProxy(opts: ModelProxyOptions): Promise<ModelPro
               if (trafficBroken) return;
               trafficBroken = true;
               process.stderr.write('tarfa-box model proxy: traffic log write failed; refusing requests until restart\n');
-            });
+            })
+            .finally(() => unwritten--);
         }
         const seen = counter?.result() ?? { total: 0, input: 0, final: false };
         const status = response?.statusCode ?? 0;
