@@ -20,6 +20,7 @@ import { FileTrafficLog } from './model/traffic';
 import { FileUsageStore } from './model/usage';
 import { CONFIG_DIR } from './paths';
 import { ensureBoxCa, type BoxCa } from './egress/box-ca';
+import { githubLog } from './egress/github-log';
 import { GITHUB_TOKEN_FILE, giveGrant, githubAuthorization, grantsOfBox, loadRole, requireBoxRole, roleAllowOf, roleSecretOf, ROLES_DIR } from './role/role';
 import { grantRunner, liveGrants, revokeGrant } from './grant/grant';
 import { buildRecipeImage, loadRecipes, recipeFor, recipeImage, runSeed, type Recipe } from './recipe/recipe';
@@ -62,6 +63,7 @@ async function runProxies(): Promise<void> {
         return token === undefined ? undefined : githubAuthorization(host, token);
       },
       leaf: (host) => ca.leaf(host),
+      record: githubLog(paths.githubLogDir, () => new Date(), warn),
     },
     grant: grantRunner({
       grantsOf: (box) => grantsOfBox({ rolesDir: ROLES_DIR, recordsDir: paths.boxRolesDir }, box, warn),

@@ -6,6 +6,7 @@ import type { Duplex } from 'node:stream';
 import { carriesBody, withoutHopByHop } from '../http/headers';
 import { listenOnUnixSocket } from '../infrastructure/unix-socket';
 import { isAllowed, isPublicAddress } from './allowlist';
+import { githubDenial, policyNeedsBody } from './github-policy';
 import { GrantRefused, type GrantRequest, type GrantResult } from '../grant/grant';
 
 export interface EgressEvent {
@@ -31,7 +32,22 @@ export interface EgressBroker {
   leaf(host: string): { key: string; cert: string };
   /** Trusted for the upstream connection on top of the system roots (tests). */
   upstreamCa?: string;
+  /** Each brokered request, once answered: what it asked for and what it got. */
+  record?: (e: BrokeredRequest) => void;
 }
+
+export interface BrokeredRequest {
+  box: string;
+  host: string;
+  method: string;
+  path: string;
+  status: number;
+  /** Why the broker refused it (github-policy.ts); it never reached GitHub. */
+  denied?: string;
+}
+
+/** A body the policy must read whole: a review or a GraphQL document, never this large. */
+const MAX_POLICY_BODY_BYTES = 1024 * 1024;
 
 export interface EgressProxyOptions {
   socketPath: string;
@@ -155,15 +171,13 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
   // A brokered tunnel's requests, decrypted with the host's leaf: each is sent on, over TLS
   // verified against the real host, with the role's credential in place of whatever the box sent.
   const answer = createServer((req, res) => {
-    try {
-      answerOne(req, res);
-    } catch {
+    answerOne(req, res).catch(() => {
       if (res.headersSent) res.destroy();
       else res.writeHead(500, { connection: 'close' }).end();
-    }
+    });
   });
 
-  function answerOne(req: IncomingMessage, res: ServerResponse): void {
+  async function answerOne(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const ctx = brokered.get(req.socket);
     const authorization = ctx && broker?.authorization(ctx.box, ctx.host);
     if (!ctx || !authorization) {
@@ -181,11 +195,30 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
       res.writeHead(req.method === 'GET' || req.method === 'HEAD' ? 400 : 405, { connection: 'close' }).end();
       return;
     }
+    const method = req.method!;
+    const path = req.url;
+    let denial: string | undefined;
+    res.on('finish', () => broker?.record?.({ box: ctx.box, host: ctx.host, method, path, status: res.statusCode, ...(denial ? { denied: denial } : {}) }));
+    let body: Buffer | undefined;
+    if (policyNeedsBody(ctx.host, method, path)) {
+      body = Number(req.headers['content-length'] ?? 0) > MAX_POLICY_BODY_BYTES ? undefined : await readBody(req, MAX_POLICY_BODY_BYTES);
+      if (body === undefined) {
+        res.writeHead(413, { connection: 'close' }).end();
+        return;
+      }
+    }
+    denial = githubDenial(ctx.host, method, path, body);
+    if (denial !== undefined) {
+      res.writeHead(403, { 'content-type': 'application/json', connection: 'close' }).end(JSON.stringify({ message: `refused by the box's GitHub broker: ${denial}` }));
+      return;
+    }
     const headers = withoutHopByHop(req.headers);
     delete headers.authorization;
     // Transfer-Encoding is hop by hop and dropped above. A chunked body sent on unframed would let
-    // the box write raw bytes, a second request, on a connection the credential opened.
-    if (req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
+    // the box write raw bytes, a second request, on a connection the credential opened. A body
+    // read for the policy goes on whole, with its length.
+    if (body !== undefined) headers['content-length'] = String(body.length);
+    else if (req.headers['transfer-encoding'] !== undefined) headers['transfer-encoding'] = 'chunked';
     // Over a TLS socket made here. createConnection is used only with no agent: `agent: false`
     // makes a default agent, which would send the request, credential and all, in clear text to
     // its own host. host and port name the vetted address, so no fallback reaches localhost.
@@ -217,7 +250,8 @@ export async function startEgressProxy(opts: EgressProxyOptions): Promise<Egress
     res.on('close', () => {
       if (!res.writableFinished) upstream.destroy();
     });
-    req.pipe(upstream);
+    if (body !== undefined) upstream.end(body);
+    else req.pipe(upstream);
   }
 
   // The name is checked against the list before any lookup, and every address it resolves to

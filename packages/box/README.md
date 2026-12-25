@@ -188,8 +188,19 @@ request and every other host are tunnelled untouched, so they need the list as b
   run without one) the broker replaces. git needs nothing: its first request comes without
   credentials and the broker adds them. Downloads GitHub redirects to (`codeload.github.com`,
   `objects.githubusercontent.com`) are plain tunnels: list them in the role if the box needs them.
-- **The token's permissions are the boundary.** The broker does not yet refuse routes (approving a
-  review, merging, deployments); a role must hold a token that cannot do what the role must not.
+- **What the broker refuses, whatever the token may do** (`egress/github-policy.ts`), with a 403
+  that says why and before anything reaches GitHub: merging (`PUT …/pulls/<n>/merge`, `POST
+  …/merges`), approving a deployment (`pending_deployments`, `deployment_protection_rule`),
+  dispatching a workflow (`…/workflows/<id>/dispatches`, `…/dispatches`), a review whose event is
+  `APPROVE`, and over GraphQL `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`,
+  `mergeBranch`, `approveDeployments` and a review mutation carrying `APPROVE`. A review or GraphQL
+  body is read whole (1 MiB at most, 413 past it) and refused when it does not parse. Paths are
+  matched decoded, in lower case, without the query.
+- **Every brokered request is recorded** in `~/.local/share/tarfa-box/github-log/<box>.jsonl`
+  (0600): time, host, method, path with its query, status and, for a refused one, why.
+- **The token's permissions are the boundary.** The list above is a backstop, not an allowlist:
+  pushing to a branch, closing an issue or anything else the token can do goes through. A role must
+  hold a token that cannot do what the role must not, and the repository's rules must hold too.
   Anything it can write somewhere public is also a way out for the box's data.
 - **What GitHub hands back reaches the box.** Short-lived credentials made from the token (signed
   download and Actions log URLs, Git LFS batch headers) are in the responses the box reads.

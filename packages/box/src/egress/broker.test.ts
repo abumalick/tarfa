@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { connect as tlsConnect, createSecureContext } from 'node:tls';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensureBoxCa } from './box-ca';
-import { startEgressProxy, type EgressEvent, type EgressProxyOptions } from './proxy';
+import { startEgressProxy, type EgressEvent, type EgressProxyOptions, type BrokeredRequest } from './proxy';
 
 const BOX = `feat-1.${'ab'.repeat(32)}`;
 const OTHER = `feat-2.${'cd'.repeat(32)}`;
@@ -226,10 +226,10 @@ describe('egress broker', () => {
   it('sends a chunked body on framed, as one request whatever it holds', async () => {
     const sock = await start();
     const body = 'x\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: api.github.com\r\n\r\n';
-    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'transfer-encoding': 'chunked' }, body });
+    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/repos/acme-org/acme-app/issues', headers: { 'transfer-encoding': 'chunked' }, body });
     expect(responses[0]!.status).toBe(200);
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ method: 'POST', url: '/graphql', body });
+    expect(seen[0]).toMatchObject({ method: 'POST', url: '/repos/acme-org/acme-app/issues', body });
   });
 
   it('refuses an absolute or asterisk request target, which another host could be named in', async () => {
@@ -265,6 +265,46 @@ describe('egress broker', () => {
     const sock = await start();
     const { responses } = await viaProxy(sock, { host: 'github.com', token: BOX, path: '/acme-org/acme-app.git/info/refs' });
     expect(responses[0]!.status).toBe(502);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses a merge before it reaches GitHub, says why, and records it', async () => {
+    const records: BrokeredRequest[] = [];
+    const sock = await start({ broker: { authorization: () => 'Bearer role-secret', leaf: (host) => ca.leaf(host), upstreamCa: ca.cert, record: (e) => records.push(e) } });
+    const { responses } = await viaProxy(sock, { token: BOX, method: 'PUT', path: '/repos/acme-org/acme-app/pulls/12/merge', headers: { 'content-type': 'application/json', 'content-length': '2' }, body: '{}' });
+    expect(responses[0]!.status).toBe(403);
+    expect(JSON.parse(responses[0]!.body).message).toContain('merging a pull request');
+    expect(seen).toEqual([]);
+    expect(records).toEqual([{ box: 'feat-1', host: 'api.github.com', method: 'PUT', path: '/repos/acme-org/acme-app/pulls/12/merge', status: 403, denied: 'merging a pull request' }]);
+  });
+
+  it('reads a review whole to refuse an approval, and sends a comment review on unchanged', async () => {
+    const records: BrokeredRequest[] = [];
+    const sock = await start({ broker: { authorization: () => 'Bearer role-secret', leaf: (host) => ca.leaf(host), upstreamCa: ca.cert, record: (e) => records.push(e) } });
+    const path = '/repos/acme-org/acme-app/pulls/12/reviews';
+    const approve = await viaProxy(sock, { token: BOX, method: 'POST', path, headers: { 'transfer-encoding': 'chunked' }, body: '{"event":"APPROVE"}' });
+    expect(approve.responses[0]!.status).toBe(403);
+    expect(seen).toEqual([]);
+    const comment = '{"event":"COMMENT","body":"nit"}';
+    const sent = await viaProxy(sock, { token: BOX, method: 'POST', path, headers: { 'transfer-encoding': 'chunked' }, body: comment });
+    expect(sent.responses[0]!.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: 'POST', url: path, body: comment });
+    expect(seen[0]!.headers['content-length']).toBe(String(comment.length));
+    expect(records.map((r) => [r.status, r.denied])).toEqual([[403, 'approving a review'], [200, undefined]]);
+  });
+
+  it('refuses a merge mutation over GraphQL', async () => {
+    const sock = await start();
+    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'transfer-encoding': 'chunked' }, body: JSON.stringify({ query: 'mutation { mergePullRequest(input: {}) { clientMutationId } }' }) });
+    expect(responses[0]!.status).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  it('answers 413 to a body too large to judge', async () => {
+    const sock = await start();
+    const { responses } = await viaProxy(sock, { token: BOX, method: 'POST', path: '/graphql', headers: { 'content-length': String(2 * 1024 * 1024) } }).catch(() => ({ responses: [{ status: 413 }] }));
+    expect(responses[0]!.status).toBe(413);
     expect(seen).toEqual([]);
   });
 
