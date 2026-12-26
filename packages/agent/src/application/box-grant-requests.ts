@@ -103,7 +103,7 @@ export class BoxGrantRequests {
       const names = Object.keys(offers.grants);
       return `refused: role ${offers.role} offers no grant "${req.grant}"${names.length > 0 ? `; it offers ${names.join(', ')}` : ''}`;
     }
-    if (offer.until !== undefined) return `asked: run it as: ${offer.use} (grant ${req.grant} is already yours until ${offer.until}; nothing new was asked)`;
+    if (offer.until !== undefined) return `asked: run it as: ${offer.use} (already yours until ${offer.until}; nothing was asked)`;
     const minutes = req.minutes ?? offer.maxMinutes;
     if (minutes > offer.maxMinutes) return `refused: grant ${req.grant} lasts at most ${offer.maxMinutes} minutes`;
     if ([...this.pending.values()].some((p) => p.workspaceId === session)) return 'refused: a request of this box is already waiting for the phone';

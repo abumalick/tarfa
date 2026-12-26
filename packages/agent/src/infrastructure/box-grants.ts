@@ -51,7 +51,7 @@ export class HostBoxGrants implements BoxGrantsPort {
         Object.entries(grants).map(([name, g]) => {
           const expires = grantExpiry(this.paths.grantsDir, box, name);
           // The host adds the key, the port and the options; the box names only the target and the command.
-          const use = `ssh ${g.user}@${g.host} ${g.verbs.join('|')} …`;
+          const use = g.verbs.length === 1 ? `ssh ${g.user}@${g.host} ${g.verbs[0]} <args>` : `ssh ${g.user}@${g.host} <verb> <args>, <verb> one of ${g.verbs.join(', ')}`;
           return [name, { label: g.label, maxMinutes: g.maxMinutes, use, ...(expires && expires > now ? { until: expires.toISOString() } : {}) }];
         }),
       ),

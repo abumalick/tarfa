@@ -23,7 +23,7 @@ describe('HostBoxGrants', () => {
 
   it("offers the box role's grants, with only what the phone shows", async () => {
     await saveBoxRole(paths().boxRolesDir, 'feat-1', 'web-dev');
-    expect(grants.offers('feat-1')).toEqual({ role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60, use: 'ssh reader@db.example.com sql …' } } });
+    expect(grants.offers('feat-1')).toEqual({ role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60, use: 'ssh reader@db.example.com sql <args>' } } });
     expect(grants.offers('feat-2')).toEqual({ grants: {} });
   });
 
@@ -33,6 +33,13 @@ describe('HostBoxGrants', () => {
     expect(grants.offers('feat-1').grants['prod-read']!.until).toBe(expires.toISOString());
     await writeFile(join(paths().grantsDir, 'feat-1', 'prod-read'), new Date(Date.now() - 1000).toISOString());
     expect(grants.offers('feat-1').grants['prod-read']!.until).toBeUndefined();
+  });
+
+  it('names each verb of a grant that takes several, with nothing a shell would read as a pipe', async () => {
+    const grant = { label: 'Read', ssh: 'reader@db.example.com', key: 'reader-key', knownHosts: 'known_hosts', verbs: ['sql', 'tables'], maxMinutes: 60 };
+    await writeFile(join(root, 'roles', 'web-dev', 'role.json'), JSON.stringify({ grants: { 'prod-read': grant } }));
+    await saveBoxRole(paths().boxRolesDir, 'feat-1', 'web-dev');
+    expect(grants.offers('feat-1').grants['prod-read']!.use).toBe('ssh reader@db.example.com <verb> <args>, <verb> one of sql, tables');
   });
 
   it('gives the box the grant, on file where the proxy reads it', async () => {

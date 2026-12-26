@@ -3474,7 +3474,7 @@ describe('WsServer box channels (real tmux)', () => {
       },
       boxGrants: {
         grants: {
-          offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60, use: 'ssh reader@db.example.com sql …' } } }),
+          offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60, use: 'ssh reader@db.example.com sql <args>' } } }),
           give: async (box, grant, minutes) => {
             given.push({ box, grant, minutes });
             return new Date('2026-12-25T11:00:00Z');
@@ -3503,7 +3503,7 @@ describe('WsServer box channels (real tmux)', () => {
     expect((await cleared).requests).toEqual([]);
     expect(given).toEqual([{ box: 'acme-1', grant: 'prod-read', minutes: 20 }]);
     expect(delivered).toMatchObject([{ id: boxed, box: 'acme-1' }]);
-    expect(delivered[0]!.text).toContain('approved until 2026-12-25T11:00:00.000Z');
+    expect(delivered[0]!.text).toContain('approved until 2026-12-25T11:00:00.000Z; run it as: ssh reader@db.example.com sql <args>');
     expect(delivered[0]!.text.split('\n')[0]).not.toMatch(/^\[Tarfa message/);
 
     emit({ k: 'grant', id: '0123456789abcdee', grant: 'prod-read', reason: 'again' });
