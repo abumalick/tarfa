@@ -19,7 +19,7 @@
 // the Android keyboard opens, so a height-based query would collapse the layout mid-type;
 // width is unaffected by the keyboard. Calls onChange immediately with the current match,
 // then on every change; returns a teardown. Falls back to `false` where matchMedia is
-// absent (jsdom under unit tests).
+// absent.
 const WIDE_QUERY = '(min-width: 980px)';
 // Wide enough for the status picker beside the title in the terminal header: a portrait
 // tablet (~600px) gets it, a portrait phone (≤ ~430px) keeps it in the drawer.

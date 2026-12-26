@@ -1,18 +1,19 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import App from '../App.svelte';
 import { setLanguage } from '../i18n.svelte';
 
-// Force the wide (≥980px) layout by faking a matching media query. Absent this stub
-// trackWide falls back to false (jsdom has no matchMedia), so tests render narrow.
-function stubWide() {
+// Picks the layout by faking the media query's answer: jsdom's window is always 1024px, so wide.
+// Tests render narrow unless they ask for wide (≥980px).
+function stubWide(matches = true) {
   vi.stubGlobal('matchMedia', () => ({
-    matches: true,
+    matches,
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
 }
 
+beforeEach(() => stubWide(false));
 afterEach(() => vi.unstubAllGlobals());
 
 function fakeStore(view: string) {

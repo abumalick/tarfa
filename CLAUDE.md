@@ -49,11 +49,12 @@ the phone's device key, and streams its terminals. No agent listens off loopback
   (`lib/machine-status.ts`).
 
 ## Commands (per package via `pnpm --filter @tarfa/<pkg> …`)
-- Test: `test` (vitest). In the PWA, `*.test.ts` runs in jsdom and `*.browser.test.ts` in a headless
-  WebKit (`vitest.browser.ts`): use the latter only for what jsdom fakes (layout, a real pointer and
-  its capture, canvas, image loading), with the mouse in `src/lib/real-mouse.test-support.ts`. One
-  of the two alone: `--project jsdom` or `--project browser`. Types: `typecheck`. Build (pwa): `build`. E2E (pwa):
+- Test: `test` (vitest). Types: `typecheck`. Build (pwa): `build`. E2E (pwa):
   `exec playwright test` (uses a faithful fake agent in `e2e/fake-agent.ts`).
+- **A PWA component test that would fake the browser goes in `*.browser.test.ts`**, which runs in a
+  headless WebKit: layout and sizes, a real pointer and its capture, canvas, image loading. Anything
+  else stays in `*.test.ts` (jsdom). Before writing or changing a component test, read
+  `docs/PWA-TESTS.md`.
 - Run the whole suite: `pnpm -s test`. Keep it green; add tests with every change.
 
 ## Worktrees & on-device testing
@@ -137,6 +138,8 @@ automatically: open the matching one before changing that area.
   the terminal are in `docs/WORKSPACES.md`.
 - `docs/BROWSER.md` — the browser view and agent-browser sessions (its stream's backpressure is in
   `docs/DEVICE-KEYS.md`).
+- `docs/PWA-TESTS.md` — jsdom, browser or e2e: which layer a PWA test belongs in, and how to write a
+  browser test.
 - `docs/MACHINE-LOAD.md` — the stats collector and the home screen's load strip.
 - Runbooks: `docs/DEPLOY.md`, `docs/WORKTREES.md`, `docs/SANDBOX.md`, `docs/SETUP-MACHINE.md`,
   `docs/TMUX-OSC7501.md`.

@@ -30,7 +30,7 @@ describe('GrantHistory', () => {
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent('Asked: Read prod, 30 min');
     expect(within(items[0]!).getByTestId('history-reason').textContent).toBe('check <one> row');
-    expect(items[0]).toHaveTextContent(/Approved, until .+ \(decided .+\)/);
+    expect(items[0]?.textContent).toMatch(/Approved, until .+ \(decided .+\)/);
     expect(items[1]).toHaveTextContent('Ran prod-read sql');
     expect(items[1]).toHaveTextContent('exit 0');
     expect(items[1]).toHaveTextContent('select 1');

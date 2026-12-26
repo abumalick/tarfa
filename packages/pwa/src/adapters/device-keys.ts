@@ -28,7 +28,7 @@ export interface IdentityRecordStore {
 const isBytes = (value: unknown, length?: number) => value instanceof Uint8Array && (length === undefined || value.length === length);
 
 // A record as it must read back. A browser may take a CryptoKey into IndexedDB without an error
-// and give back something else (Playwright's Linux WebKit returns the record with its keys gone).
+// and give back something else (Playwright's Linux WebKit before 27 returned the record with its keys gone).
 function isIntact(record: unknown): record is StoredIdentity {
   const key = (k: unknown) => {
     const { kind, privateKey, publicKey } = (k ?? {}) as Record<string, unknown>;

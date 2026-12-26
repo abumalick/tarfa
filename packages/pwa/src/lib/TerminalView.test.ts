@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 
 const writes: string[] = [];
@@ -131,11 +131,12 @@ function fakeStore(
 }
 
 describe('TerminalView', () => {
-  // On a phone (jsdom has no matchMedia → trackWide reports not-wide) the overflow
+  // On a phone (beforeEach: jsdom's own window is 1024px, so wide) the overflow
   // controls live in the drawer, so open it before interacting with them.
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
 
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     focusCount = 0;
     blurCount = 0;
     resetCount = 0;
@@ -149,6 +150,8 @@ describe('TerminalView', () => {
     vi.mocked(isIOSWebKit).mockClear();
     vi.mocked(isAndroid).mockReturnValue(false);
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('focuses the terminal on mount only when autoFocus is set', () => {
     render(TerminalView, { props: { store: fakeStore(false) as never } });
@@ -309,7 +312,7 @@ describe('TerminalView', () => {
 
   it('shows the workspace id, after the machine pill when there is one', () => {
     const { unmount } = render(TerminalView, { props: { store: fakeStore() as never } });
-    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^perch-a$/);
+    expect(screen.getByTestId('workspace-id').textContent).toMatch(/^perch-a$/);
     unmount();
     render(TerminalView, {
       props: { store: fakeStore(false, 13, [{ id: 'mac', name: 'Mac' }, { id: 'dev', name: 'Dev' }]) as never },

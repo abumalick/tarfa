@@ -29,9 +29,9 @@ The agent is the gate: Noise IK, device keys, the roster, pairing codes and refu
   - **Each PWA keeps an X25519 + Ed25519 identity in IndexedDB** (non-extractable WebCrypto
     keys, noble per curve where the browser lacks it). **If IndexedDB will not store the
     `CryptoKey`s (or returns them broken), both keys fall back to noble raw bytes.** That falls
-    under storage, not generation. Playwright's WebKit takes `CryptoKey`s without an error but
-    reads them back broken, so every e2e exercises the read-back fallback; only
-    `e2e/device-key.spec.ts`'s patched IndexedDB covers the `DataCloneError` path. A store that
+    under storage, not generation. Before WebKit 27, Playwright's build took `CryptoKey`s without
+    an error but read them back broken; now the e2e runs on WebCrypto keys, and only
+    `e2e/device-key.spec.ts`'s patched IndexedDB covers the read-back and `DataCloneError` fallbacks. A store that
     cannot be *read* fails the load: never make a key for the launch alone (each one would enrol
     as a new device), and never replace a stored identity. The failure reaches Settings →
     Diagnostics and the connection error with its DOMException name. **A new device key is read

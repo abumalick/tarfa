@@ -16,11 +16,8 @@ const base = {
   presetKeys: { elevenlabs: true, openrouter: true, claude: 'unavailable' as const },
 };
 
-// jsdom does not implement PointerEvent, so fireEvent's pointer helpers drop clientX/Y.
-// A MouseEvent dispatched under the pointer event's type name carries the coordinates
-// and still triggers the component's pointerdown/pointermove listeners.
 function pointer(node: Element, type: string, clientX: number, clientY: number) {
-  node.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY }));
+  node.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, clientY }));
 }
 
 describe('KeyboardBar', () => {
@@ -179,7 +176,7 @@ describe('KeyboardBar', () => {
   it('keeps the terminal focused when Stop or Cancel is pressed', async () => {
     render(KeyboardBar, { props: { ...base, dictation: 'recording', onCancelDictation: vi.fn() } });
     for (const name of [/cancel dictation/i, /stop and transcribe/i]) {
-      const down = new MouseEvent('pointerdown', { bubbles: true, cancelable: true });
+      const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
       screen.getByRole('button', { name }).dispatchEvent(down);
       expect(down.defaultPrevented).toBe(true);
     }
@@ -586,7 +583,7 @@ describe('KeyboardBar read-aloud voices', () => {
     pointer(speaker(), 'pointerdown', 100, 100);
     await vi.advanceTimersByTimeAsync(HOLD_MS);
     expect(menu()).toBeNull();
-    expect(speaker()).toHaveTextContent(/^🔊$/);
+    expect(speaker().textContent).toMatch(/^🔊$/);
   });
 });
 

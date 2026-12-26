@@ -24,7 +24,7 @@ describe('prefersReducedMotion', () => {
     expect(prefersReducedMotion()).toBe(false);
   });
 
-  it('falls back to false when matchMedia is unavailable (jsdom)', () => {
+  it('falls back to false when matchMedia is unavailable', () => {
     vi.stubGlobal('matchMedia', undefined);
     expect(prefersReducedMotion()).toBe(false);
   });

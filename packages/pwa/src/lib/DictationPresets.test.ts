@@ -104,7 +104,7 @@ describe('DictationPresets', () => {
     expect(screen.getByRole('button', { name: 'Edit Multi' })).toHaveTextContent('Scribe v3 · fr, en');
     cleanup();
     render(DictationPresets, { props: { store: fakeStore() as never } });
-    expect(screen.getByRole('button', { name: 'Edit Scribe v2' }).querySelector('.provider')).toHaveTextContent(/^Scribe v2$/);
+    expect(screen.getByRole('button', { name: 'Edit Scribe v2' }).querySelector('.provider')?.textContent).toMatch(/^Scribe v2$/);
     cleanup();
     render(DictationPresets, { props: { store: store as never } });
     await fireEvent.click(screen.getByRole('button', { name: 'Edit Multi' }));

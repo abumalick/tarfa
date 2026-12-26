@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from '@testing-library/svelte';
-import { userEvent } from '@vitest/browser/context';
+import { userEvent } from 'vitest/browser';
 import ImageViewer from './ImageViewer.svelte';
-import { centre, drag, mouseMove, mouseWheel } from './real-mouse.test-support';
+import { centre, drag } from './real-mouse.test-support';
 
 // The gestures need a loaded image and a frame with a size. Everything else about the viewer is in
 // ImageViewer.test.ts.
@@ -33,10 +33,8 @@ describe('ImageViewer gestures', () => {
   }
 
   async function zoomIn(frame: HTMLElement) {
-    const { x, y } = centre(frame);
-    await mouseMove(x, y);
     await userEvent.keyboard('{Control>}');
-    await mouseWheel(-200);
+    await userEvent.wheel(frame, { delta: { y: -200 } });
     await userEvent.keyboard('{/Control}');
   }
 

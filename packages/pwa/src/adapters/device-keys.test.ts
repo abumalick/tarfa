@@ -30,7 +30,7 @@ class MemoryStore implements IdentityRecordStore {
 }
 
 // A store that takes a CryptoKey without complaint and gives back something else: the record
-// reads back with its keys missing, as Playwright's Linux WebKit does.
+// reads back with its keys missing, as Playwright's Linux WebKit did before 27.
 class CorruptingStore extends MemoryStore {
   override async get() {
     const record = this.record;

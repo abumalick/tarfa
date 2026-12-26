@@ -6,15 +6,6 @@ function b64(bytes: number[]): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
-// jsdom's Blob has no arrayBuffer().
-function bytesOf(blob: Blob): Promise<Uint8Array> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.readAsArrayBuffer(blob);
-  });
-}
-
 function setup() {
   const sent: ClientMessage[] = [];
   const timers: Array<{ fn: () => void; live: boolean }> = [];
@@ -43,7 +34,7 @@ describe('SessionMedia', () => {
     const read = await result;
     if (read.result !== 'ok') throw new Error(`read failed: ${read.result}`);
     expect(read.blob.type).toBe('image/png');
-    expect([...(await bytesOf(read.blob))]).toEqual([1, 2, 3, 4, 5]);
+    expect([...new Uint8Array(await read.blob.arrayBuffer())]).toEqual([1, 2, 3, 4, 5]);
     expect(sent.slice(1)).toEqual([
       { type: 'mediaAck', id: 'm1', seq: 0 },
       { type: 'mediaAck', id: 'm1', seq: 1 },

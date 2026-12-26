@@ -160,9 +160,11 @@ describe('BrowserView', () => {
   it('keeps scrolling when the drag leaves the canvas', async () => {
     const h = setup();
     await goOnline(h);
-    const below = canvasOf(h).getBoundingClientRect().height / 2 + 20;
+    const { width, height } = canvasOf(h).getBoundingClientRect();
+    const below = height / 2 + 20;
     await drag(centre(canvasOf(h)), [0, 30], [0, below]);
-    expect(h.sent.filter((m) => m.type === 'input_mouse' && m.eventType === 'mouseWheel')).toHaveLength(2);
+    const scrolled = h.sent.reduce((sum, m) => sum + (m.type === 'input_mouse' ? (m.deltaY ?? 0) : 0), 0);
+    expect(scrolled).toBeCloseTo(-below / (Math.min(width, height) / 8), 1);
   });
 
   it('sends key events for a keyboard-bar tap', async () => {

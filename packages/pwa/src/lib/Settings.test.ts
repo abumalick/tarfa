@@ -79,8 +79,8 @@ describe('Settings — machines list', () => {
     });
     render(Settings, { props: { store: store as never } });
     const [cloudHost, homeHost] = screen.getAllByTestId('machine-host');
-    expect(cloudHost?.parentElement).toHaveTextContent(/^Cloud box\s*cloud\.example\.com$/);
-    expect(homeHost).toHaveTextContent(/^box\.example\.ts\.net:10000 \+1$/);
+    expect(cloudHost?.parentElement?.textContent).toMatch(/^Cloud box\s*cloud\.example\.com$/);
+    expect(homeHost?.textContent).toMatch(/^box\.example\.ts\.net:10000 \+1$/);
   });
 
   it('opens the machine detail on tap, and comes back', async () => {
@@ -264,7 +264,7 @@ describe('Settings — device key and diagnostics', () => {
 
   it('shows a live viewport readout under diagnostics', () => {
     render(Settings, { props: { store: fakeStore() as never } });
-    expect(screen.getByTestId('viewport')).toHaveTextContent(/Viewport:\s*\d+\s*×\s*\d+\s*·\s*DPR/);
+    expect(screen.getByTestId('viewport')?.textContent).toMatch(/Viewport:\s*\d+\s*×\s*\d+\s*·\s*DPR/);
   });
 
   it('shows the terminal input log and reflects it on Refresh', async () => {

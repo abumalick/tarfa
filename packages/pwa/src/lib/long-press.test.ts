@@ -1,14 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { longPress, LONG_PRESS_MS, LONG_PRESS_SLOP_PX } from './long-press';
 
 function pointer(node: Element, type: string, x = 100, y = 100) {
-  node.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+  node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }));
 }
 
 describe('longPress', () => {
   let node: HTMLButtonElement;
-  let onHold: ReturnType<typeof vi.fn>;
-  let onClick: ReturnType<typeof vi.fn>;
+  let onHold: Mock<() => void>;
+  let onClick: Mock<() => void>;
   let action: { destroy: () => void };
 
   beforeEach(() => {

@@ -166,7 +166,7 @@ describe('WorkspaceList', () => {
 
   it('says using the app accepts its terms and privacy notice, with links to both', () => {
     render(WorkspaceList, { props: { store: fakeStore([], [], null, 'add-machine') as never } });
-    expect(screen.getByTestId('legal-accept')).toHaveTextContent(/by using tarfa you accept/i);
+    expect(screen.getByTestId('legal-accept').textContent).toMatch(/by using tarfa you accept/i);
     expect(screen.getByRole('link', { name: 'Terms of use' })).toHaveAttribute('href', '/terms');
     expect(screen.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute('href', '/privacy');
   });
@@ -452,7 +452,6 @@ describe('WorkspaceList', () => {
   });
 
   it('announces a shared file generically, with a thumbnail for an image', () => {
-    // jsdom implements neither half of the object-URL API.
     const createObjectURL = vi.fn((_blob: Blob) => 'blob:preview');
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
     const store = {
@@ -488,13 +487,13 @@ describe('WorkspaceList workspace id', () => {
     render(WorkspaceList, {
       store: fakeStore([{ ...ws, id: 'api-1', agentAddress: 'Rapid disk space consumption' }]) as never,
     });
-    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^api-1$/);
+    expect(screen.getByTestId('workspace-id').textContent).toMatch(/^api-1$/);
     expect(screen.queryByText('Rapid disk space consumption')).not.toBeInTheDocument();
   });
 
   it('shows the id of a workspace that runs no Claude session', () => {
     render(WorkspaceList, { store: fakeStore([{ ...ws, id: 'api-2' }]) as never });
-    expect(screen.getByTestId('workspace-id')).toHaveTextContent(/^api-2$/);
+    expect(screen.getByTestId('workspace-id').textContent).toMatch(/^api-2$/);
   });
 
   // An id is only unique on its machine, so it sits right after the machine pill.
@@ -918,9 +917,9 @@ describe('WorkspaceList long press', () => {
 
   const row = () => screen.getByRole('button', { name: /api/ });
   const hold = async (el: Element) => {
-    el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await vi.advanceTimersByTimeAsync(LONG_PRESS_MS);
-    el.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     await fireEvent.click(el);
   };
 

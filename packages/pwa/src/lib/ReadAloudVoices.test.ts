@@ -16,7 +16,7 @@ function fakeStore(over: Partial<{ machine: string | null; list: () => Promise<L
     readAloudFocus: false,
     elevenLabsCatalogMachine: over.machine === undefined ? 'Box' : over.machine,
     listElevenLabsVoices: vi.fn(over.list ?? (async () => voices)),
-    previewElevenLabsVoice: vi.fn(async () => new Blob()),
+    previewElevenLabsVoice: vi.fn(async (_url: string, _signal?: AbortSignal) => new Blob()),
     setReadAloudSource: vi.fn(),
     setElevenLabsVoice: vi.fn(),
   };

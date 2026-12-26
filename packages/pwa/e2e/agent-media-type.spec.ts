@@ -45,7 +45,8 @@ test('the page policy keeps an HTML blob from running script', async ({ page }) 
     const frame = document.createElement('iframe');
     frame.src = url;
     document.body.append(frame);
-  }, PAYLOAD.toString('utf8'));
-  await page.waitForTimeout(500);
+  }, `${PAYLOAD.toString('utf8')}<p>framed</p>`);
+  // The frame did load: a refused one would run no script either.
+  await expect(page.frameLocator('iframe').getByText('framed')).toBeVisible();
   expect(await page.evaluate(() => document.body.dataset.pwned)).toBeUndefined();
 });

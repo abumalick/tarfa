@@ -83,7 +83,7 @@
     try {
       canvas?.setPointerCapture?.(e.pointerId);
     } catch {
-      // jsdom / stale pointer id — capture is best-effort
+      // stale pointer id — capture is best-effort
     }
     const p = rel(e);
     pointer = { id: e.pointerId, startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, dragging: false };

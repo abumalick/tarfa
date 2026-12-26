@@ -83,7 +83,7 @@ describe('MachineDetail', () => {
     await fireEvent.click(screen.getByRole('button', { name: /save/i }));
     expect(store.updateMachine).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/agent key/i);
+    expect(screen.getByRole('alert').textContent).toMatch(/agent key/i);
   });
 
   it.each([
@@ -96,7 +96,7 @@ describe('MachineDetail', () => {
     await fireEvent.click(screen.getByRole('button', { name: /save/i }));
     expect(store.updateMachine).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/one to four addresses/);
+    expect(screen.getByRole('alert').textContent).toMatch(/one to four addresses/);
   });
 
   it('shows the connection error and reconnects a machine that is not online', async () => {
@@ -163,7 +163,7 @@ describe('MachineDetail agent notice', () => {
   it('words it in French and keeps the command untranslated', () => {
     setLanguage('fr');
     setup({}, { agentTooOld: { mac: true } });
-    expect(screen.getByTestId('agent-too-old')).toHaveTextContent(/trop ancien.*tarfa update$/);
+    expect(screen.getByTestId('agent-too-old').textContent).toMatch(/trop ancien.*tarfa update$/);
   });
 
   it('shows nothing otherwise', () => {

@@ -45,6 +45,33 @@ test('a browser that cannot store a CryptoKey still connects, on a stored key, a
   );
 });
 
+test('a browser that gives a CryptoKey back broken connects on a stored key, kept across a reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const holdsCryptoKey = (value: unknown): boolean =>
+      value instanceof CryptoKey ||
+      (typeof value === 'object' && value !== null && Object.values(value).some(holdsCryptoKey));
+    const result = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'result')!;
+    Object.defineProperty(IDBRequest.prototype, 'result', {
+      ...result,
+      get(this: IDBRequest) {
+        const value: unknown = result.get!.call(this);
+        return !(value instanceof IDBDatabase) && holdsCryptoKey(value) ? {} : value;
+      },
+    });
+  });
+  await seed(page);
+  await page.goto('/');
+  await expect(page.getByText('demo', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const deviceKey = page.getByTestId('device-key');
+  await expect(deviceKey).toContainText('X25519 stored key (WebCrypto key did not read back from IndexedDB)');
+  const first = await deviceKey.textContent();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(deviceKey).toHaveText(first!);
+});
+
 test('without IndexedDB, a machine refuses to connect and names the cause', async ({ page }) => {
   await page.addInitScript(() => {
     IDBFactory.prototype.open = () => {
@@ -93,7 +120,7 @@ test('an unreadable stored device key can be replaced from Settings, and the mac
   agent.received.length = 0;
 
   await page.getByRole('button', { name: 'Make a new device key' }).first().click();
-  await expect(page.getByTestId('device-key')).toContainText('X25519 stored key');
+  await expect(page.getByTestId('device-key')).toContainText('X25519 in WebCrypto');
   await expect(page.getByRole('button', { name: 'Make a new device key' })).toHaveCount(0);
   // A new key is a new phone to the agent: nothing enrols it but a fresh pairing code (the seeded
   // entry's code, put back by the init script at each load, was spent by the old key).

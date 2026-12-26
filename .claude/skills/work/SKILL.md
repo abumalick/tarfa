@@ -49,6 +49,7 @@ Invoke `superpowers:test-driven-development`. While implementing, honor Tarfa's
 hexagonal layering: pure domain + application (`application/`, `ports/`), all I/O behind
 infrastructure adapters (`infrastructure/`), wiring in `server/`. Unit-test the core with
 fakes. Keep `pnpm -s test` green; add tests with every change.
+For a PWA component, `docs/PWA-TESTS.md` says whether its test runs in jsdom or in a real browser.
 
 Do not advance to Phase 4 until tests pass and you have verified the change does what it
 should.

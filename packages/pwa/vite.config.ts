@@ -173,7 +173,7 @@ export default defineConfig({
     headers: previewHeaders(),
   },
   test: {
-    globals: true,
+    setupFiles: ['./vitest-setup.ts'],
     // Bound the worker count. Uncapped, vitest runs one fork per core and each jsdom+Svelte+
     // xterm worker holds over a gigabyte, so the suite alone can claim most of a machine's
     // memory. The gate runs on every commit and is not the only thing running, so a
@@ -186,7 +186,6 @@ export default defineConfig({
         test: {
           name: 'jsdom',
           environment: 'jsdom',
-          setupFiles: ['./vitest-setup.ts'],
           include: ['src/**/*.test.ts'],
           exclude: ['src/**/*.browser.test.ts'],
         },

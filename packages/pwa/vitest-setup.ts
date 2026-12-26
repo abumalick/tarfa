@@ -1,4 +1,7 @@
 import '@testing-library/jest-dom/vitest';
+// Unmounts what each test rendered, in both projects: by itself, Testing Library does it only with
+// vitest's globals and where `process` exists.
+import '@testing-library/svelte/vitest';
 
 // jsdom has no Web Animations API. Svelte's animate:flip directive unconditionally calls
 // element.getAnimations() (regardless of transition duration) before repositioning a row,
