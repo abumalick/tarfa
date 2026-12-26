@@ -10,8 +10,11 @@ import { CONTENT_SECURITY_POLICY } from './csp';
 const ALLOWED = ['microphone', 'camera', 'clipboard-read', 'clipboard-write', 'screen-wake-lock', 'web-share'];
 const DENIED = ['geolocation', 'payment', 'usb', 'serial', 'bluetooth', 'hid', 'midi', 'display-capture', 'accelerometer', 'gyroscope', 'magnetometer'];
 
+// frame-ancestors is 'self', not 'none': a blob document inherits it, and WebKit 27 applies it there,
+// refusing the PDF preview's own iframe. No page of ours can be framed all the same: other origins
+// are refused, and `frame-src blob:` keeps this one from framing anything but a blob.
 export const SECURITY_HEADERS: Record<string, string> = {
-  'Content-Security-Policy': `${CONTENT_SECURITY_POLICY}; frame-ancestors 'none'`,
+  'Content-Security-Policy': `${CONTENT_SECURITY_POLICY}; frame-ancestors 'self'`,
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',

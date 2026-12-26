@@ -21,7 +21,9 @@ describe('the _headers file', () => {
   it('sends the same CSP as the meta tag, plus frame-ancestors, which only a header can carry', () => {
     const csp = parse(buildHeadersFile()).headers['Content-Security-Policy']!;
     expect(csp.startsWith(`${CONTENT_SECURITY_POLICY}; `)).toBe(true);
-    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp.split('; ')).toContain("frame-ancestors 'self'");
+    // What makes 'self' as strict as 'none' for the app's own pages.
+    expect(csp.split('; ')).toContain('frame-src blob:');
   });
 
   it('refuses framing, sniffing, referrers and cross-origin openers', () => {

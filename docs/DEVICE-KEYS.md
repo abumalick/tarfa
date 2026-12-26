@@ -124,7 +124,9 @@ The agent is the gate: Noise IK, device keys, the roster, pairing codes and refu
     has the PWA's origin, so an agent answering a `.pdf` as `text/html` once ran script beside
     every machine entry and the device keys. The build adds a Content-Security-Policy meta
     (`core/csp.ts`, `script-src 'self'`; a blob document inherits it), and specs that touch
-    previews, the browser view or the terminal fail on any violation (`e2e/csp.ts`). A new
+    previews, the browser view or the terminal fail on any violation (`e2e/csp.ts`). The header
+    adds `frame-ancestors 'self'`: `'none'` makes WebKit 27 refuse the PDF preview's blob iframe.
+    It is as strict as `'none'` only while `frame-src` stays `blob:` alone. A new
     external host the PWA must reach goes in `connect-src` there. The PDF iframe has no
     `sandbox`: WebKit draws PDFs with a plugin, which any sandbox disables.
   - **Secret files must be private, or the agent does not start.** At startup it makes
