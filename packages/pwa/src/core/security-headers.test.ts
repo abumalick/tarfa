@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_SECURITY_POLICY } from './csp';
-import { buildHeadersFile, SECURITY_HEADERS } from './security-headers';
+import { buildHeadersFile, headersRevision, SECURITY_HEADERS } from './security-headers';
 
 function parse(file: string): { path: string; headers: Record<string, string> } {
   const [path, ...lines] = file.trimEnd().split('\n');
@@ -45,5 +45,12 @@ describe('the _headers file', () => {
 
   it('keeps each header on one line', () => {
     for (const value of Object.values(SECURITY_HEADERS)) expect(value).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe('the headers revision', () => {
+  it('changes with any header, and only then', () => {
+    expect(headersRevision({ ...SECURITY_HEADERS })).toBe(headersRevision());
+    expect(headersRevision({ ...SECURITY_HEADERS, 'X-Frame-Options': 'SAMEORIGIN' })).not.toBe(headersRevision());
   });
 });

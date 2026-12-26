@@ -2,6 +2,7 @@
 // static-assets Worker applies to every response (the file itself is not served). The CSP is the
 // <meta> one plus what only a header can carry: frame-ancestors, and a policy for sw.js, which a
 // worker takes from its response headers alone.
+import { createHash } from 'node:crypto';
 import { CONTENT_SECURITY_POLICY } from './csp';
 
 // Only what the app uses, for its own origin: dictation's microphone, the QR scanner's camera,
@@ -28,4 +29,13 @@ export const HEADERS_FILE = '_headers';
 
 export function buildHeadersFile(headers: Record<string, string> = SECURITY_HEADERS): string {
   return ['/*', ...Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`), ''].join('\n');
+}
+
+// Built into index.html, so that a change to the headers alone still changes the page. The service
+// worker keeps the page with the headers it came with and fetches it again only when its content
+// differs: without this an installed app would stay on the old headers, offered no update.
+export const HEADERS_REVISION_META = 'tarfa-headers-revision';
+
+export function headersRevision(headers: Record<string, string> = SECURITY_HEADERS): string {
+  return createHash('sha256').update(buildHeadersFile(headers)).digest('hex').slice(0, 12);
 }

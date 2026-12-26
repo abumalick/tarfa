@@ -7,7 +7,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 import { buildVersionJson, VERSION_FILE } from './src/core/version-file';
 import { CONTENT_SECURITY_POLICY } from './src/core/csp';
-import { buildHeadersFile, HEADERS_FILE, SECURITY_HEADERS } from './src/core/security-headers';
+import { buildHeadersFile, HEADERS_FILE, HEADERS_REVISION_META, headersRevision, SECURITY_HEADERS } from './src/core/security-headers';
 import { appIdentity, parseAppFlavor, type AppIdentity } from './src/core/app-flavor';
 import { LEGAL_FILES, readOperator, renderLegalPage, type LegalPage } from './src/core/legal-pages';
 import { ABOUT_FILES } from './src/core/about-paths';
@@ -56,6 +56,9 @@ function emitLegalPages(): Plugin {
 function emitHeadersFile(): Plugin {
   return {
     name: 'tarfa-headers-file',
+    transformIndexHtml: () => [
+      { tag: 'meta', attrs: { name: HEADERS_REVISION_META, content: headersRevision() }, injectTo: 'head' },
+    ],
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: HEADERS_FILE, source: buildHeadersFile() });
     },

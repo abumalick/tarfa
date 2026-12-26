@@ -412,7 +412,9 @@ Workers Scripts:Edit (kept in a password manager, e.g. `bw get password <item>`)
 into each wrangler call's environment; without it the script deploys nothing (a `--dry-run` needs
 none). The build writes `dist/_headers` from `src/core/security-headers.ts` (the meta CSP plus
 `frame-ancestors`, nosniff, no-referrer, COOP, HSTS and a Permissions-Policy), which the Worker
-applies to every response. Redirecting `http://` to `https://` is the zone's "Always Use HTTPS"
+applies to every response. `index.html` carries a hash of them, so a change to the headers alone
+is still an update for installed apps, whose service worker keeps the page with its old headers.
+Redirecting `http://` to `https://` is the zone's "Always Use HTTPS"
 setting: static assets cannot match on the scheme.
 
 The build also writes `terms.html` and `privacy.html` (served at `/terms` and `/privacy`,
