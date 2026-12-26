@@ -51,6 +51,8 @@ describe('the _headers file', () => {
 describe('the headers revision', () => {
   it('changes with any header, and only then', () => {
     expect(headersRevision({ ...SECURITY_HEADERS })).toBe(headersRevision());
-    expect(headersRevision({ ...SECURITY_HEADERS, 'X-Frame-Options': 'SAMEORIGIN' })).not.toBe(headersRevision());
+    for (const name of Object.keys(SECURITY_HEADERS)) {
+      expect(headersRevision({ ...SECURITY_HEADERS, [name]: 'changed' }), name).not.toBe(headersRevision());
+    }
   });
 });
