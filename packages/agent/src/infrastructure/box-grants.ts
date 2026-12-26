@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { giveGrant, boxRole, grantsOfBox, ROLES_DIR } from '@tarfa/box/role';
+import { giveGrant, boxRole, grantExpiry, grantsOfBox, ROLES_DIR } from '@tarfa/box/role';
 import { boxPaths } from '@tarfa/box/vm';
 import { grantRequestSchema } from '@tarfa/contracts';
 import type { BoxGrantsPort, GrantRequestLogPort, GrantRequestRecord, GrantRun } from '../application/box-grant-requests';
@@ -44,7 +44,18 @@ export class HostBoxGrants implements BoxGrantsPort {
     const role = boxRole(dirs.recordsDir, box);
     if (role === undefined) return { grants: {} };
     const grants = grantsOfBox(dirs, box, this.warn);
-    return { role, grants: Object.fromEntries(Object.entries(grants).map(([name, g]) => [name, { label: g.label, maxMinutes: g.maxMinutes }])) };
+    const now = new Date();
+    return {
+      role,
+      grants: Object.fromEntries(
+        Object.entries(grants).map(([name, g]) => {
+          const expires = grantExpiry(this.paths.grantsDir, box, name);
+          // The host adds the key, the port and the options; the box names only the target and the command.
+          const use = `ssh ${g.user}@${g.host} ${g.verbs.join('|')} …`;
+          return [name, { label: g.label, maxMinutes: g.maxMinutes, use, ...(expires && expires > now ? { until: expires.toISOString() } : {}) }];
+        }),
+      ),
+    };
   }
 
   async give(box: string, grant: string, minutes: number): Promise<Date> {

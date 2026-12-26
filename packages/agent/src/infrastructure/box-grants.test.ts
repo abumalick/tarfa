@@ -23,8 +23,16 @@ describe('HostBoxGrants', () => {
 
   it("offers the box role's grants, with only what the phone shows", async () => {
     await saveBoxRole(paths().boxRolesDir, 'feat-1', 'web-dev');
-    expect(grants.offers('feat-1')).toEqual({ role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60 } } });
+    expect(grants.offers('feat-1')).toEqual({ role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60, use: 'ssh reader@db.example.com sql …' } } });
     expect(grants.offers('feat-2')).toEqual({ grants: {} });
+  });
+
+  it('says until when a grant it offers is live, and not once it has expired', async () => {
+    await saveBoxRole(paths().boxRolesDir, 'feat-1', 'web-dev');
+    const expires = await grants.give('feat-1', 'prod-read', 15);
+    expect(grants.offers('feat-1').grants['prod-read']!.until).toBe(expires.toISOString());
+    await writeFile(join(paths().grantsDir, 'feat-1', 'prod-read'), new Date(Date.now() - 1000).toISOString());
+    expect(grants.offers('feat-1').grants['prod-read']!.until).toBeUndefined();
   });
 
   it('gives the box the grant, on file where the proxy reads it', async () => {

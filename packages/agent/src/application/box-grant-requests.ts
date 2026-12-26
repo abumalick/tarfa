@@ -9,10 +9,19 @@ export interface GrantRun {
   code?: number | null;
 }
 
+export interface GrantOffer {
+  label: string;
+  maxMinutes: number;
+  /** How the box runs it, e.g. `ssh reader@db.example.com sql …`. */
+  use: string;
+  /** When the box holds it now, when that ends. */
+  until?: string;
+}
+
 /** The host's side of a box's grants: its role's offer, giving one, and what ran under them (packages/box, "Grants"). */
 export interface BoxGrantsPort {
   /** The role of `box` and the grants it offers; no role, no grants. Throws when the role is unreadable. */
-  offers(box: string): { role?: string; grants: Record<string, { label: string; maxMinutes: number }> };
+  offers(box: string): { role?: string; grants: Record<string, GrantOffer> };
   /** Gives `box` the grant for `minutes`; resolves to when it ends. */
   give(box: string, grant: string, minutes: number): Promise<Date>;
   /** The commands `box` ran under a grant, oldest first. */
@@ -51,6 +60,14 @@ interface Pending extends GrantRequest {
   box: string;
 }
 
+function useOf(grants: BoxGrantsPort, request: Pending): string | undefined {
+  try {
+    return grants.offers(request.box).grants[request.grant]?.use;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Grant requests from boxes, each waiting for a phone to approve or deny it, for as long as that
  * takes. One at a time per workspace; every request needs its own approval, and nothing is renewed
@@ -86,6 +103,7 @@ export class BoxGrantRequests {
       const names = Object.keys(offers.grants);
       return `refused: role ${offers.role} offers no grant "${req.grant}"${names.length > 0 ? `; it offers ${names.join(', ')}` : ''}`;
     }
+    if (offer.until !== undefined) return `asked: run it as: ${offer.use} (grant ${req.grant} is already yours until ${offer.until}; nothing new was asked)`;
     const minutes = req.minutes ?? offer.maxMinutes;
     if (minutes > offer.maxMinutes) return `refused: grant ${req.grant} lasts at most ${offer.maxMinutes} minutes`;
     if ([...this.pending.values()].some((p) => p.workspaceId === session)) return 'refused: a request of this box is already waiting for the phone';
@@ -125,7 +143,8 @@ export class BoxGrantRequests {
       return { ok: false, error: 'the host could not give the grant' };
     }
     this.record(request, 'approved', until.toISOString());
-    await this.tell(request, `Your request for grant ${request.grant} was approved until ${until.toISOString()}: run your command again. Ask again once it has ended, only if the task still needs it.`);
+    const use = useOf(this.deps.grants, request);
+    await this.tell(request, `Your request for grant ${request.grant} was approved until ${until.toISOString()}${use ? `; run it as: ${use}` : ''}. Once it has ended, ask for it only if the task still needs it.`);
     return { ok: true };
   }
 

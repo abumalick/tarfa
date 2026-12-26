@@ -3474,7 +3474,7 @@ describe('WsServer box channels (real tmux)', () => {
       },
       boxGrants: {
         grants: {
-          offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60 } } }),
+          offers: () => ({ role: 'web-dev', grants: { 'prod-read': { label: 'Read prod', maxMinutes: 60, use: 'ssh reader@db.example.com sql …' } } }),
           give: async (box, grant, minutes) => {
             given.push({ box, grant, minutes });
             return new Date('2026-12-25T11:00:00Z');

@@ -256,7 +256,9 @@ expiry inside); it stops counting when it expires, and is removed on `pnpm box r
   minutes asked, as `pnpm box grant` does; deny gives nothing. A request waits however long the
   decision takes, across agent restarts (`grant-requests/<box>.jsonl` in the state dir keeps each
   request and its outcome); closing the workspace drops it. The box's Claude is told the outcome as
-  a message into its session. Each request needs its own approval: nothing renews itself. The
+  a message into its session; an approval names how to run the grant (`ssh <user@host> <verb> …`,
+  the only thing a box knows of it). Asking for a grant the box holds already asks nothing and
+  answers with that line. Each request needs its own approval: nothing renews itself. The
   workspace's grant history (its menu, or the request's History button) lists each request with its
   reason and outcome, and each command its box ran under a grant, from the grant log.
 

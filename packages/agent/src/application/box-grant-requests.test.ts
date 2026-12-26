@@ -50,7 +50,7 @@ describe('BoxGrantRequests', () => {
     log = [];
     runs = {};
     now = new Date('2026-12-25T10:00:00Z');
-    offers = { role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60 } } };
+    offers = { role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60, use: 'ssh reader@db.example.com sql …' } } };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -95,9 +95,21 @@ describe('BoxGrantRequests', () => {
     expect(await requests.decide('g1', true)).toEqual({ ok: true });
     expect(given).toEqual([{ box: 'box-a', grant: 'prod-read', minutes: 15 }]);
     expect(told).toEqual([{ session: 'acme-3', box: 'box-a', text: expect.stringContaining('approved until 2026-12-25T10:15:00.000Z') }]);
+    expect(told[0]!.text).toContain('run it as: ssh reader@db.example.com sql …');
+    expect(told[0]!.text).not.toContain('again');
     expect(requests.list()).toEqual([]);
     expect(await requests.decide('g1', true)).toEqual({ ok: false, error: 'that request is no longer waiting' });
     expect(given).toHaveLength(1);
+  });
+
+  it('answers a request for a grant the box already holds with how to run it, and asks nothing', () => {
+    offers = { role: 'web-dev', grants: { 'prod-read': { label: 'Read the production database', maxMinutes: 60, use: 'ssh reader@db.example.com sql …', until: '2026-12-25T10:30:00.000Z' } } };
+    const requests = make();
+    const answer = requests.ask('acme-3', 'box-a', { grant: 'prod-read', reason: 'x' });
+    expect(answer).toBe('asked: run it as: ssh reader@db.example.com sql … (grant prod-read is already yours until 2026-12-25T10:30:00.000Z; nothing new was asked)');
+    expect(requests.list()).toEqual([]);
+    expect(log).toEqual([]);
+    expect(changes).toBe(0);
   });
 
   it('acts on one of two decisions that arrive together', async () => {

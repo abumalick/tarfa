@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { BOX_NAME_RE, parseBoxName } from '../box/name';
 import { NUMERIC_LAST_LABEL } from '../egress/allowlist';
 import { GrantRefused, parseGrants, saveGrant, type RoleGrant } from '../grant/grant';
+
+export { grantExpiry } from '../grant/grant';
 import { CONFIG_DIR } from '../paths';
 import { isRecord, parseJson } from '../shared';
 

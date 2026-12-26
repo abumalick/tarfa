@@ -1,5 +1,6 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import { BOX_NAME_RE, parseBoxName } from '../box/name';
@@ -92,6 +93,11 @@ export async function forgetGrants(dir: string, box: string): Promise<void> {
   await rm(join(dir, parseBoxName(box)), { recursive: true, force: true });
 }
 
+function parseExpiry(text: string): Date | undefined {
+  const expires = new Date(text.trim());
+  return Number.isNaN(expires.getTime()) ? undefined : expires;
+}
+
 async function expiryOf(dir: string, box: string, grant: string): Promise<Date | undefined> {
   let text: string;
   try {
@@ -99,8 +105,18 @@ async function expiryOf(dir: string, box: string, grant: string): Promise<Date |
   } catch {
     return undefined;
   }
-  const expires = new Date(text.trim());
-  return Number.isNaN(expires.getTime()) ? undefined : expires;
+  return parseExpiry(text);
+}
+
+/** When the grant of `box` ends, live or not; undefined when it was never given or was revoked. */
+export function grantExpiry(dir: string, box: string, grant: string): Date | undefined {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, parseBoxName(box), parseBoxName(grant)), 'utf8');
+  } catch {
+    return undefined;
+  }
+  return parseExpiry(text);
 }
 
 /** The grants of `box` live at `now`. */
