@@ -37,7 +37,7 @@ echo "${1:-test-gate}: running typecheck + unit tests…"
 
 # Playwright e2e: serve the built PWA on a free port (the default 4173 is the
 # standing deploy on the host running run-pwa.sh) so the gate never clashes with a
-# live preview. Requires WebKit once per machine:
+# live preview. It and the PWA's browser tests above require WebKit once per machine:
 # `pnpm --filter @tarfa/pwa exec playwright install webkit`.
 echo "${1:-test-gate}: building PWA + running e2e…"
 # Dev flavor: in the main checkout this dist is what the staging PWA serves.

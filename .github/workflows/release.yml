@@ -33,6 +33,8 @@ jobs:
 
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: pnpm install --frozen-lockfile
+      # The PWA's component tests that need a real browser (packages/pwa/vitest.browser.ts).
+      - run: pnpm --filter @tarfa/pwa exec playwright install --with-deps webkit
       - run: pnpm -r typecheck
       - run: pnpm -r test
 

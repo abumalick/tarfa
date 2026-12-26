@@ -13,6 +13,7 @@ import { LEGAL_FILES, readOperator, renderLegalPage, type LegalPage } from './sr
 import { ABOUT_FILES } from './src/core/about-paths';
 import { renderAboutPage } from './src/core/about-page';
 import { LANGUAGES } from './src/core/i18n/language';
+import { browserProject } from './vitest.browser';
 
 const buildLabel = process.env.TARFA_BUILD_LABEL ?? 'main';
 // A per-build id (timestamp) that changes on every build, even a rebuild of the same
@@ -172,9 +173,6 @@ export default defineConfig({
     headers: previewHeaders(),
   },
   test: {
-    environment: 'jsdom',
-    setupFiles: ['./vitest-setup.ts'],
-    include: ['src/**/*.test.ts'],
     globals: true,
     // Bound the worker count. Uncapped, vitest runs one fork per core and each jsdom+Svelte+
     // xterm worker holds over a gigabyte, so the suite alone can claim most of a machine's
@@ -182,5 +180,18 @@ export default defineConfig({
     // predictable ceiling is worth more than the last few seconds of wall-clock.
     // Guarded by deploy/parallelism-caps.test.sh.
     maxWorkers: 4,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'jsdom',
+          environment: 'jsdom',
+          setupFiles: ['./vitest-setup.ts'],
+          include: ['src/**/*.test.ts'],
+          exclude: ['src/**/*.browser.test.ts'],
+        },
+      },
+      browserProject,
+    ],
   },
 });

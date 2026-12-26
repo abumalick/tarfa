@@ -49,7 +49,10 @@ the phone's device key, and streams its terminals. No agent listens off loopback
   (`lib/machine-status.ts`).
 
 ## Commands (per package via `pnpm --filter @tarfa/<pkg> …`)
-- Test: `test` (vitest). Types: `typecheck`. Build (pwa): `build`. E2E (pwa):
+- Test: `test` (vitest). In the PWA, `*.test.ts` runs in jsdom and `*.browser.test.ts` in a headless
+  WebKit (`vitest.browser.ts`): use the latter only for what jsdom fakes (layout, a real pointer and
+  its capture, canvas, image loading), with the mouse in `src/lib/real-mouse.test-support.ts`. One
+  of the two alone: `--project jsdom` or `--project browser`. Types: `typecheck`. Build (pwa): `build`. E2E (pwa):
   `exec playwright test` (uses a faithful fake agent in `e2e/fake-agent.ts`).
 - Run the whole suite: `pnpm -s test`. Keep it green; add tests with every change.
 

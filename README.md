@@ -80,9 +80,9 @@ manager is pnpm.
 ```bash
 mise install
 pnpm install
+pnpm --filter @tarfa/pwa exec playwright install webkit   # once per machine
 pnpm -s test                       # unit tests, all packages
 pnpm --filter @tarfa/pwa build
-pnpm --filter @tarfa/pwa exec playwright install webkit
 E2E_PORT=4175 pnpm --filter @tarfa/pwa e2e
 ```
 

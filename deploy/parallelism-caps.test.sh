@@ -41,6 +41,13 @@ echo "parallelism caps:"
 # jsdom + Svelte + xterm workers, over a gigabyte each -- the heaviest runner in the gate.
 check_cap "pwa vitest" "$root/packages/pwa/vite.config.ts" maxWorkers 4
 
+# The component tests that need a real browser: one WebKit page, beside the jsdom workers.
+if grep -qE '^[[:space:]]*fileParallelism:[[:space:]]*false' "$root/packages/pwa/vitest.browser.ts"; then
+  pass "pwa browser tests: fileParallelism=false"
+else
+  fail "pwa browser tests: lost fileParallelism=false -- unbounded parallelism"
+fi
+
 # Light (zod/pure domain) but defaults to one fork per core just the same.
 check_cap "contracts vitest" "$root/packages/contracts/vitest.config.ts" maxWorkers 4
 check_cap "secure-channel vitest" "$root/packages/secure-channel/vitest.config.ts" maxWorkers 4

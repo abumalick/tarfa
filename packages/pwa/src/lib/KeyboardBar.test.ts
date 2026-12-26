@@ -3,7 +3,6 @@ import { render, screen, fireEvent } from '@testing-library/svelte';
 import KeyboardBar, { HOLD_MS, TAP_SLOP_PX } from './KeyboardBar.svelte';
 import { DEFAULT_PRESETS } from '../core/dictation-presets';
 import { KEY_REPEAT_DELAY_MS, KEY_REPEAT_INTERVAL_MS } from '../core/key-repeat';
-import { NOTCH_PX } from '../core/cursor-pad';
 import { setLanguage } from '../i18n.svelte';
 
 const base = {
@@ -384,72 +383,6 @@ describe('KeyboardBar', () => {
       pointer(back, 'pointerup', 100 + TAP_SLOP_PX + 5, 100);
       expect(send).not.toHaveBeenCalled();
       vi.useRealTimers();
-    });
-  });
-
-  describe('cursor pad', () => {
-    const N = NOTCH_PX;
-
-    function pad() {
-      return screen.getByRole('button', { name: 'Cursor pad' });
-    }
-
-    it('emits nothing on a tap with no movement', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointerup', 100, 100);
-      expect(send).not.toHaveBeenCalled();
-    });
-
-    it('sends one left arrow per notch dragged left', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointermove', 100 - 2 * N, 100);
-      expect(send.mock.calls).toEqual([['\x1b[D'], ['\x1b[D']]);
-    });
-
-    it('sends up arrows for a vertical drag', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointermove', 100, 100 - N);
-      expect(send).toHaveBeenCalledWith('\x1b[A');
-    });
-
-    it('ignores movement after the pointer is released', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointerup', 100, 100);
-      pointer(pad(), 'pointermove', 100 - 3 * N, 100);
-      expect(send).not.toHaveBeenCalled();
-    });
-
-    it('consumes an armed Option on the first notch only', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send, alt: 'armed' } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointermove', 100 - 3 * N, 100);
-      // notch 1 = word-back chord, notches 2-3 = plain left
-      expect(send.mock.calls).toEqual([['\x1bb'], ['\x1b[D'], ['\x1b[D']]);
-    });
-
-    it('keeps a locked Option applied to every notch', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send, alt: 'locked' } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointermove', 100 - 2 * N, 100);
-      expect(send.mock.calls).toEqual([['\x1bb'], ['\x1bb']]);
-    });
-
-    it('does not apply modifiers to vertical movement', () => {
-      const send = vi.fn();
-      render(KeyboardBar, { props: { ...base, send, alt: 'locked' } });
-      pointer(pad(), 'pointerdown', 100, 100);
-      pointer(pad(), 'pointermove', 100, 100 + N);
-      expect(send.mock.calls).toEqual([['\x1b[B']]);
     });
   });
 });

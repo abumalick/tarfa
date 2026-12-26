@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { setLanguage } from '../i18n.svelte';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import type { BrowserClientMessage, BrowserEndedReason } from '@tarfa/contracts';
 import BrowserView from './BrowserView.svelte';
+import { centre, drag, mouseDown, mouseUp } from './real-mouse.test-support';
 
 type Handlers = {
   onFrame: (data: string, meta: { deviceWidth: number; deviceHeight: number }) => void;
@@ -12,29 +13,14 @@ type Handlers = {
   endedReason?: (reason: BrowserEndedReason) => void;
 };
 
-const ctx2d = { clearRect: vi.fn(), drawImage: vi.fn() };
-const bitmap = { width: 8, height: 8, close: vi.fn() };
-const originalGetContext = HTMLCanvasElement.prototype.getContext;
-const originalGetRect = HTMLCanvasElement.prototype.getBoundingClientRect;
-
-beforeEach(() => {
-  ctx2d.clearRect.mockClear();
-  ctx2d.drawImage.mockClear();
-  // jsdom has no canvas 2d context or layout; give the component a 100×100 CSS box and
-  // a recording context so letterboxed draws are observable.
-  HTMLCanvasElement.prototype.getContext = vi.fn(() => ctx2d) as never;
-  HTMLCanvasElement.prototype.getBoundingClientRect = vi.fn(
-    () =>
-      ({ x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}) }) as DOMRect,
-  );
-  vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
-});
-
-afterEach(() => {
-  HTMLCanvasElement.prototype.getContext = originalGetContext;
-  HTMLCanvasElement.prototype.getBoundingClientRect = originalGetRect;
-  vi.unstubAllGlobals();
-});
+// One real JPEG, in a colour the canvas never has by itself.
+function jpegFrame(width: number, height: number): string {
+  const source = Object.assign(document.createElement('canvas'), { width, height });
+  const ctx = source.getContext('2d')!;
+  ctx.fillStyle = 'rgb(255, 0, 0)';
+  ctx.fillRect(0, 0, width, height);
+  return source.toDataURL('image/jpeg').split(',')[1]!;
+}
 
 function setup(session = 'perch-a') {
   const sent: BrowserClientMessage[] = [];
@@ -57,16 +43,21 @@ function setup(session = 'perch-a') {
   return { ...utils, store, stream, sent, handlers: () => handlers! };
 }
 
-function pointerEvent(type: string, x: number, y: number): Event {
-  return Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }), {
-    pointerId: 1,
-  });
+// Mouse positions land on whole CSS pixels, a small fraction of a device pixel here.
+const near = (n: number) => expect.closeTo(n, 1);
+
+const canvasOf = (h: ReturnType<typeof setup>) => h.container.querySelector('canvas')!;
+
+function redAt(canvas: HTMLCanvasElement, x: number, y: number): boolean {
+  const [r, g, , a] = canvas.getContext('2d')!.getImageData(x, y, 1, 1).data;
+  return a === 255 && r! > 200 && g! < 50;
 }
 
 async function goOnline(h: ReturnType<typeof setup>, deviceW = 8, deviceH = 8) {
   h.handlers().onState('online');
-  h.handlers().onFrame(btoa('jpeg-bytes'), { deviceWidth: deviceW, deviceHeight: deviceH });
-  await vi.waitFor(() => expect(ctx2d.drawImage).toHaveBeenCalled());
+  h.handlers().onFrame(jpegFrame(deviceW, deviceH), { deviceWidth: deviceW, deviceHeight: deviceH });
+  const canvas = canvasOf(h);
+  await vi.waitFor(() => expect(redAt(canvas, canvas.width >> 1, canvas.height >> 1)).toBe(true));
 }
 
 describe('BrowserView', () => {
@@ -85,12 +76,18 @@ describe('BrowserView', () => {
 
   it('draws a received frame letterboxed on the canvas', async () => {
     const h = setup();
-    await goOnline(h);
-    const canvas = h.container.querySelector('canvas') as HTMLCanvasElement;
-    // Backing store matches the CSS box; 8×8 frame in a 100×100 box scales 12.5× with no bars.
-    expect(canvas.width).toBe(100);
-    expect(canvas.height).toBe(100);
-    expect(ctx2d.drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 100, 100);
+    const canvas = canvasOf(h);
+    const box = canvas.getBoundingClientRect();
+    await goOnline(h, 80, 20);
+    expect([canvas.width, canvas.height]).toEqual([Math.round(box.width), Math.round(box.height)]);
+    // As wide as the canvas, a quarter as high, centred between two empty bars.
+    const midY = canvas.height >> 1;
+    const half = canvas.width / 8;
+    expect(redAt(canvas, 2, midY)).toBe(true);
+    expect(redAt(canvas, canvas.width - 3, midY)).toBe(true);
+    expect(redAt(canvas, canvas.width >> 1, Math.ceil(midY - half) + 2)).toBe(true);
+    expect(redAt(canvas, canvas.width >> 1, Math.floor(midY - half) - 2)).toBe(false);
+    expect(redAt(canvas, canvas.width >> 1, Math.ceil(midY + half) + 2)).toBe(false);
   });
 
   it('shows the streamed url and submits an edited one as navigate', async () => {
@@ -118,47 +115,54 @@ describe('BrowserView', () => {
   it('sends a mousePressed/mouseReleased pair for a tap, scaled to device pixels', async () => {
     const h = setup();
     await goOnline(h);
-    const canvas = h.container.querySelector('canvas')!;
-    await fireEvent(canvas, pointerEvent('pointerdown', 50, 50));
-    await fireEvent(canvas, pointerEvent('pointerup', 50, 50));
-    expect(h.sent).toContainEqual({ type: 'input_mouse', eventType: 'mousePressed', x: 4, y: 4, button: 'left', clickCount: 1 });
-    expect(h.sent).toContainEqual({ type: 'input_mouse', eventType: 'mouseReleased', x: 4, y: 4, button: 'left', clickCount: 1 });
+    await drag(centre(canvasOf(h)));
+    expect(h.sent).toContainEqual({ type: 'input_mouse', eventType: 'mousePressed', x: near(4), y: near(4), button: 'left', clickCount: 1 });
+    expect(h.sent).toContainEqual({ type: 'input_mouse', eventType: 'mouseReleased', x: near(4), y: near(4), button: 'left', clickCount: 1 });
   });
 
   it('clicks at the pointer-DOWN position when the finger rolls within the threshold', async () => {
     const h = setup();
     await goOnline(h);
-    const canvas = h.container.querySelector('canvas')!;
-    await fireEvent(canvas, pointerEvent('pointerdown', 50, 50));
-    await fireEvent(canvas, pointerEvent('pointermove', 54, 53));
-    await fireEvent(canvas, pointerEvent('pointerup', 54, 53));
+    await drag(centre(canvasOf(h)), [6, 6]);
     // The press position is the user's intent; a release shifted by finger roll is not.
     expect(h.sent).toContainEqual(
-      expect.objectContaining({ type: 'input_mouse', eventType: 'mousePressed', x: 4, y: 4 }),
+      expect.objectContaining({ type: 'input_mouse', eventType: 'mousePressed', x: near(4), y: near(4) }),
     );
   });
 
+  // No mouse makes a browser cancel a gesture, so the event itself is synthetic.
   it('sends no click when the pointer is cancelled (iOS gesture interception)', async () => {
     const h = setup();
     await goOnline(h);
-    const canvas = h.container.querySelector('canvas')!;
-    await fireEvent(canvas, pointerEvent('pointerdown', 50, 50));
-    await fireEvent(canvas, pointerEvent('pointercancel', 50, 50));
+    const canvas = canvasOf(h);
+    let pointerId = -1;
+    canvas.addEventListener('pointerdown', (e) => (pointerId = e.pointerId));
+    const at = centre(canvas);
+    await mouseDown(at.x, at.y);
+    canvas.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId }));
+    await mouseUp();
     expect(h.sent.some((m) => m.type === 'input_mouse' && m.eventType === 'mousePressed')).toBe(false);
   });
 
   it('sends wheel scrolls for a drag past the tap threshold, and no click', async () => {
     const h = setup();
     await goOnline(h);
-    const canvas = h.container.querySelector('canvas')!;
-    await fireEvent(canvas, pointerEvent('pointerdown', 50, 50));
-    await fireEvent(canvas, pointerEvent('pointermove', 50, 80));
-    await fireEvent(canvas, pointerEvent('pointerup', 50, 80));
-    // 30 CSS px at 12.5× scale, inverted to touch-natural wheel direction.
+    const { width, height } = canvasOf(h).getBoundingClientRect();
+    const scale = Math.min(width, height) / 8;
+    await drag(centre(canvasOf(h)), [0, 30]);
+    // Inverted to touch-natural wheel direction.
     expect(h.sent).toContainEqual(
-      expect.objectContaining({ type: 'input_mouse', eventType: 'mouseWheel', x: 4, y: 6.4, deltaY: -2.4 }),
+      expect.objectContaining({ type: 'input_mouse', eventType: 'mouseWheel', x: near(4), y: near(4 + 30 / scale), deltaY: near(-30 / scale) }),
     );
     expect(h.sent.some((m) => m.type === 'input_mouse' && m.eventType === 'mousePressed')).toBe(false);
+  });
+
+  it('keeps scrolling when the drag leaves the canvas', async () => {
+    const h = setup();
+    await goOnline(h);
+    const below = canvasOf(h).getBoundingClientRect().height / 2 + 20;
+    await drag(centre(canvasOf(h)), [0, 30], [0, below]);
+    expect(h.sent.filter((m) => m.type === 'input_mouse' && m.eventType === 'mouseWheel')).toHaveLength(2);
   });
 
   it('sends key events for a keyboard-bar tap', async () => {
@@ -205,9 +209,7 @@ describe('BrowserView', () => {
     const field = h.container.querySelector('.type-input') as HTMLInputElement;
     field.value = 'abc';
     await fireEvent.input(field);
-    const canvas = h.container.querySelector('canvas')!;
-    canvas.dispatchEvent(pointerEvent('pointerdown', 50, 50));
-    canvas.dispatchEvent(pointerEvent('pointerup', 50, 50));
+    await drag(centre(canvasOf(h)));
     expect(field.value).toBe('');
   });
 
@@ -255,8 +257,10 @@ describe('BrowserView', () => {
   it('sends setViewport with the canvas CSS size when the stream comes online', async () => {
     const h = setup();
     h.handlers().onState('online');
-    // The stubbed canvas rect is 100×100 CSS pixels.
-    expect(h.sent).toContainEqual({ type: 'setViewport', width: 100, height: 100 });
+    const { width, height } = canvasOf(h).getBoundingClientRect();
+    expect(width).toBeGreaterThan(300);
+    expect(height).toBeGreaterThan(300);
+    expect(h.sent).toContainEqual({ type: 'setViewport', width: Math.round(width), height: Math.round(height) });
   });
 
   it('labels an opened-elsewhere end as opened on another device, with a Retry', async () => {
