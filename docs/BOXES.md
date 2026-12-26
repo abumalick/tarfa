@@ -7,6 +7,42 @@ recipe format are in `packages/box/README.md`; the close wordings, unpark refusa
 lifecycle codes are in `docs/WORKSPACES.md` (its boxed-workspace entry). This file holds what
 ties the two together and the decisions not to undo.
 
+**Setting boxes up on a machine** is the README's "Setup": a source checkout, the VM, the image,
+then an agent restart. Without it, a machine shows nothing about boxes.
+
+## Where the code is
+
+- `packages/box` (`@tarfa/box`, private, run as `pnpm box`): the VM and its units (`src/vm`), the
+  two proxies (`src/egress`, the model proxy, the GitHub broker), boxes (`src/box`), the git
+  transfer and control dir (`src/git/transfer.ts`), recipes (`src/recipe`), roles (`src/role`),
+  grants (`src/grant`), saved sessions, and the image (`image/`: Dockerfile, entrypoint, the `ssh`
+  shim).
+- The agent's side: `infrastructure/tarfa-box-backend.ts` (the agent's door into `@tarfa/box`:
+  create, push, remove, the channel's install), `infrastructure/box-channel-script.ts` (the
+  in-box `channel.cjs`: hooks, `tarfa send`, `tarfa grant`), `infrastructure/box-grants.ts` and
+  `infrastructure/box-inbox-delivery.ts`, `application/box-channels.ts` (the readers),
+  `application/box-grant-requests.ts` (requests waiting for the phone), the spawn and close paths
+  (`application/spawn-workspace.ts`, `application/retire-workspace.ts`), all wired in `src/serve.ts`.
+- The PWA's side: the box switch in the create form (feature `boxes`), and the grant card,
+  marker and history (feature `boxGrants`, `lib/GrantAskCard.svelte`, `lib/GrantHistory.svelte`).
+  `boxGrants` is offered even without the VM; its UI shows only on a boxed workspace.
+
+## Testing a change to boxes
+
+- Unit tests run in the normal suite (`@tarfa/box` and the agent's `box-*` tests), with fakes for
+  the VM and the box.
+- The box package's live tests need the VM (README, "Live tests").
+- **A sandbox** (`pnpm sandbox up`) has a `HOME` of its own, so its agent finds no box VM. Link
+  the sandbox home's `.local/share/tarfa-box` and `.config/tarfa-box` to the machine's (the
+  sandbox's `HOME` is in the env file `pnpm -s sandbox env` names), then `pnpm sandbox rebuild --agent`. Its boxes
+  then run in the machine's VM, beside the real agent's: name them apart, and remove them after.
+- **The phone:** run the worktree's agent as the machine's agent (`pnpm serve:agent
+  .worktrees/<feature>`, then `pnpm serve:agent-restore`) and its PWA on staging (`pnpm serve:build`).
+- **Box code in the proxies** (the egress or model proxy, the GitHub broker, the grant runner)
+  runs from whichever checkout last ran `pnpm box vm up`: restart them from the one under test
+  (`systemctl --user stop tarfa-box-proxies`, then `pnpm box vm up` there), and from main after.
+- The PWA's grant UI has a fake-agent e2e (`e2e/grant-ask.spec.ts`).
+
 ## How a boxed workspace is built
 
 `tarfa spawn --box [--title] [--model] [--extra host:box]… <projectPath>` (brief on stdin), or
@@ -79,8 +115,10 @@ A boxed workspace reports its status and sends its messages over one channel per
 agent pulls from the host. `BoxChannels` (`application/box-channels.ts`) keeps one reader per
 listed boxed session, reconciled on every poll tick, outside the tick's deadline.
 
-- **Transport.** Each reader first installs `channel.cjs` (`infrastructure/box-channel-script.ts`)
-  from the host into `~/.tarfa-box/`: the helper ships with the agent, never in the image, which
+- **Transport.** The box's start, before the push, and then each reader install `channel.cjs`
+  (`infrastructure/box-channel-script.ts`) from the host into `~/.tarfa-box/`, so Claude's first
+  hooks find it. The push shares that dir (the control dir) and replaces only its launch files,
+  never the channel, its `events.jsonl` or its `replies/`: the helper ships with the agent, never in the image, which
   is built from the repo while the agent comes from npm. Its install registers Claude's hooks in
   the box's `~/.claude/settings.json`, writes a `tarfa` shim to `~/.local/bin` and sets
   `crossSessionInbound` (below). In the box, a hook appends a `hook` line to

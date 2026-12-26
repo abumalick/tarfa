@@ -10,7 +10,7 @@ export { grantExpiry } from '../grant/grant';
 import { CONFIG_DIR } from '../paths';
 import { isRecord, parseJson } from '../shared';
 
-/** What a box may do beyond the base: today, the extra hosts its egress may reach. */
+/** What a box may do beyond the base: the extra hosts its egress may reach, and its grants. */
 export interface Role {
   name: string;
   allow: string[];

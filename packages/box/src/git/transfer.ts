@@ -281,11 +281,15 @@ git config user.email agent@box.invalid`,
   if (opts.launch) await writeLaunch(box, opts.launch);
 }
 
-/** Replaces the control dir's files, writing `ready` last: the entrypoint starts claude on it. */
+/**
+ * Replaces the launch files of the control dir, writing `ready` last: the entrypoint starts claude
+ * on it. The box channel lives in the same dir and is installed before the push: it stays.
+ */
 async function writeLaunch(box: BoxExec, launch: Launch): Promise<void> {
   const control = shq(BOX_CONTROL);
-  await mustBox(box, 'clearing the control dir', `rm -rf ${control} && mkdir -m 700 ${control}`);
   const files = { 'brief.md': launch.brief, model: launch.model, name: launch.name, 'notes.md': launch.notes };
+  const old = [...Object.keys(files), 'ready', 'started'].map((f) => shq(`${BOX_CONTROL}/${f}`)).join(' ');
+  await mustBox(box, 'clearing the launch files', `mkdir -p ${control} && chmod 700 ${control} && rm -f ${old}`);
   for (const [file, text] of Object.entries(files)) {
     if (!text) continue;
     await mustBox(box, `writing ${file}`, `cat > ${shq(`${BOX_CONTROL}/${file}`)}`, Buffer.from(text, 'utf8'));

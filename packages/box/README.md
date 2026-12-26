@@ -54,26 +54,80 @@ without running anything from the box.
 
 ## Setup
 
-1. **KVM.** The host needs `/dev/kvm`, `qemu-system-x86_64`, `genisoimage` and OpenBSD netcat
-   at `/usr/bin/nc` (Debian/Ubuntu package `netcat-openbsd`; it needs `-N` and `-U`). The VM
-   runs as the systemd user unit `tarfa-box-vm`, the proxies as `tarfa-box-proxies`. Both are
-   transient `systemd-run` units with no restart policy: after a host reboot, or if the proxies
-   crash, nothing comes back until the next `pnpm box vm up`. A proxies crash fails closed: the
-   VM keeps running but reaches neither the network nor the model.
-2. **The credentials**, each mode 0600, written without printing them (for example by piping
+Boxes are optional, and off by default. A machine without them shows nothing about boxes: the
+agent offers boxed workspaces (feature `boxes`, the create form's box switch) only when
+`~/.local/share/tarfa-box` exists and the `tarfa-box-vm` unit is active when the agent starts
+(`TarfaBoxBackend.available`), and the grant card and history appear only on a boxed workspace.
+
+### What a machine needs
+
+- **Linux, x86-64, with KVM:** `/dev/kvm` readable and writable by the user (the `kvm` group:
+  `sudo usermod -aG kvm $USER`, then log in again). The VM runs as that user, never as root.
+- **Packages** (Debian/Ubuntu names): `qemu-system-x86`, `qemu-utils` (`qemu-img`),
+  `genisoimage`, `git`, `netcat-openbsd` (at `/usr/bin/nc`; it needs `-N` and `-U`), `openssh-client`
+  (`ssh`, `ssh-keygen`), `curl`, `openssl` (without it the GitHub broker is off) and coreutils'
+  `sha256sum`.
+- **A systemd user session with lingering** (`loginctl enable-linger <user>`): the VM and the
+  proxies are transient `systemd-run --user` units, which die at logout without it.
+- **tmux 3.5 or later** for the agent's tmux: a boxed workspace locks its pane title, and an older
+  tmux is refused.
+- **Room:** the VM takes 15 GiB of RAM and 8 CPUs (`DEFAULT_VM_RESOURCES`, `vm/qemu-args.ts`; its
+  unit is capped at that plus 1 GiB), and an 80 GB qcow2 disk that grows as it is used, plus the
+  images. This is not configurable today.
+- **A source checkout of Tarfa** at the agent's release: `git clone`, `git checkout v<version>`,
+  then `mise trust && mise install` (the checkout pins node and pnpm in `mise.toml`) and
+  `pnpm install`. The npm package carries the agent's box code but not the `pnpm box` commands,
+  the image's build context (`packages/box/image`) or the proxies' entry point: the proxies unit
+  runs the checkout's `packages/box/src/cli.ts` with the node that started it. Keep both where
+  they are: moving or deleting the checkout (or a worktree that ran `vm up`), or removing that
+  node version, breaks the next proxies start. The agent itself may be the npm release or the
+  checkout.
+
+### Steps
+
+1. **The credentials**, each mode 0600, written without printing them (for example by piping
    from a password manager into `install -m 600 /dev/stdin <path>`). Only the model proxy reads
    them, per request, so a new one applies without a restart.
    - `~/.config/tarfa-box/claude-oauth-token`: a Claude subscription token from
      `claude setup-token`, for Claude Code.
    - `~/.config/tarfa-box/anthropic-key`: an Anthropic API key, for API-key clients (Pi,
      OpenCode, …). Optional while no such client runs in a box.
-3. **The VM:** `pnpm box vm up`. The first boot installs Docker and Sysbox in the VM (several
-   minutes); later boots take seconds.
+2. **Optional settings** in `~/.config/tarfa-box/config.json`: `dailyTokenCap` (default 2,000,000
+   tokens per UTC day, all boxes together) and `sshPort` (the VM's SSH forward on 127.0.0.1, default
+   47122). Extra egress hosts for every box go in `~/.config/tarfa-box/allowlist.txt`, one host per
+   line in the role syntax (below); a line starting with `#` is a comment (not a `#` after a
+   host). The proxy reads it on every connection, so an edit needs no restart.
+3. **The VM:** `pnpm box vm up`, from the checkout. The first boot installs Docker and Sysbox in the
+   VM (several minutes); later boots take seconds. It starts both units: `tarfa-box-vm` and
+   `tarfa-box-proxies`. Neither has a restart policy: after a host reboot, or if the proxies crash,
+   nothing comes back until the next `pnpm box vm up`. A proxies crash fails closed: the VM keeps
+   running but reaches neither the network nor the model.
 4. **The image:** `pnpm box image build` builds `tarfa-box-agent` in the VM (Ubuntu 24.04,
-   Docker, docker compose, Node, uv, Playwright Chromium, Claude Code).
+   Docker, docker compose, Node, uv, Playwright Chromium, Claude Code). Claude Code does not update
+   itself in a box: rebuild the image (and every recipe image, below) to update it.
+5. **Restart the agent** (`systemctl --user restart tarfa-agent`): it looks for the VM once, at
+   start. The create form then shows the box switch for that machine.
+6. **A first box:** from the phone, the create form with the switch on, or from a shell
+   `tarfa spawn --box <absolute project path> --title try-box --model sonnet`, with a brief on stdin.
+   The project must be a git repository; a recipe (below) is needed only for a project image, a
+   seed or a role.
 
-Optional settings live in `~/.config/tarfa-box/config.json`: `dailyTokenCap` (default
-2,000,000) and `sshPort` (the VM's SSH forward on 127.0.0.1, default 47122).
+### Checking and undoing it
+
+- `pnpm box vm status` (the VM and its memory), `pnpm box ls` (the boxes),
+  `journalctl --user -u tarfa-box-proxies` (refusals, token counts) and
+  `~/.local/share/tarfa-box/traffic/` (the model traffic log, below).
+- **After a host reboot** the agent comes back but the VM does not: `pnpm box vm up`, then restart
+  the agent for the phone's box switch to come back.
+- "boxed workspaces need the box VM" from `tarfa spawn --box`: the VM is down (`pnpm box vm up`)
+  or `~/.local/share/tarfa-box` is missing. `tarfa spawn` looks every time; only the phone's box
+  switch is decided once, at the agent's start, so a missing switch needs an agent restart.
+- A box that cannot reach a host: the egress proxy logs the refusal; add the host to
+  `allowlist.txt` or to the box's role.
+- To remove boxes from a machine: `pnpm box rm` each box (`pnpm box ls`), `pnpm box vm down`, then
+  delete `~/.local/share/tarfa-box` (which holds the saved Claude sessions and the logs too) and
+  `~/.config/tarfa-box`, and restart the agent. Each project keeps its `box/<name>` branches and
+  `refs/box-base/*` refs: delete those by hand.
 
 ## Commands
 
@@ -145,7 +199,8 @@ A push whose recipe names another role than the box was made with is refused.
 ## Roles
 
 A role is what a box may do beyond the base, kept in `~/.config/tarfa-box/roles/<role>/role.json`
-(the name follows the box-name rule). Today that is only extra egress hosts:
+(the name follows the box-name rule): extra egress hosts (`allow`), per-task grants (`grants`,
+below) and a GitHub bot token (`github-token`, below). The hosts:
 
 ```json
 { "allow": ["demo.example.com", "*.example.org"] }
@@ -225,6 +280,9 @@ in `role.json` by the operator:
   "key": "reader-key", "knownHosts": "known_hosts", "verbs": ["sql", "tables"], "maxMinutes": 60 } } }
 ```
 
+The grant's name follows the box-name rule. `label` (1 to 80 printable characters) is what the
+phone shows; `ssh` is `user@host` or `user@host:port` (22 by default); `verbs` is a non-empty
+list of plain words, the first word a run may send; `maxMinutes` is a whole number from 1 to 1440.
 `key` and `knownHosts` are files in the role dir; the key never enters a box. `pnpm box grant
 <box> prod-read` gives it, recorded in `~/.local/share/tarfa-box/grants/<box>/<grant>` (0600, its
 expiry inside); it stops counting when it expires, and is removed on `pnpm box revoke` or with the box.
@@ -347,7 +405,7 @@ The unit tests run in the normal suite. The live tests need the VM (`pnpm box vm
 - `TARFA_BOX_BUDGET=1 heavy pnpm --filter @tarfa/box exec vitest run budget.live` — the memory
   measurement below (about 15 minutes; it removes its boxes afterwards).
 
-`heavy` bounds a job's memory on a shared host; drop it where that is not needed.
+`heavy` is a local wrapper that bounds a job's memory on a shared host; drop it where there is none.
 
 ## Memory budget
 

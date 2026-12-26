@@ -126,7 +126,7 @@ describe('pushIn', () => {
     expect(readFileSync(join(control, 'name'), 'utf8')).toBe('fix-bug');
     expect(readFileSync(join(control, 'notes.md'), 'utf8')).toBe('Run npm test.');
 
-    const writes = box.cmds.flatMap((cmd) => [...cmd.matchAll(/\/home\/agent\/\.tarfa-box\/([a-z.]+)/g)].map((m) => m[1]));
+    const writes = box.cmds.filter((cmd) => !cmd.includes('rm -f')).flatMap((cmd) => [...cmd.matchAll(/\/home\/agent\/\.tarfa-box\/([a-z.]+)/g)].map((m) => m[1]));
     expect(writes.at(-1)).toBe('ready');
     expect(new Set(writes.slice(0, -1))).toEqual(new Set(['brief.md', 'model', 'name', 'notes.md']));
     // The content goes on stdin, never into a command.
@@ -143,6 +143,19 @@ describe('pushIn', () => {
     renameSync(join(root, 'control', 'ready'), join(root, 'control', 'started'));
     await pushIn(hostShell, box, host, 'feat-1', 'HEAD', [], { force: true, launch: { brief: '', name: 'n' } });
     expect(readdirSync(join(root, 'control')).sort()).toEqual(['name', 'ready']);
+  });
+
+  it('keeps the box channel that lives in the control dir: only the launch files are replaced', async () => {
+    const control = join(root, 'control');
+    mkdirSync(join(control, 'replies'), { recursive: true });
+    writeFileSync(join(control, 'channel.cjs'), '// channel');
+    writeFileSync(join(control, 'events.jsonl'), '{}\n');
+    writeFileSync(join(control, 'replies', 'a1.json'), '{}');
+    await pushIn(hostShell, localBox(work), host, 'feat-1', 'HEAD', [], { launch: { brief: 'Fix it.', model: 'sonnet' } });
+    expect(readdirSync(control).sort()).toEqual(['brief.md', 'channel.cjs', 'events.jsonl', 'model', 'ready', 'replies']);
+    expect(readFileSync(join(control, 'channel.cjs'), 'utf8')).toBe('// channel');
+    expect(readdirSync(join(control, 'replies'))).toEqual(['a1.json']);
+    expect(statSync(control).mode & 0o777).toBe(0o700);
   });
 
   it('refuses a box whose /work is already a repository, unless forced', async () => {
