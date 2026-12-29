@@ -25,6 +25,7 @@
   let confinedRoot = $derived(roots.length === 1 ? (roots[0] ?? null) : selected);
 
   let entries = $derived(store.dirEntries);
+  let visibleSubdirs = $derived(entries?.subdirs.filter((d) => !basename(d).startsWith('.')) ?? []);
   let atRoot = $derived(!!entries && entries.path === confinedRoot);
 
   function selectRoot(root: string): void {
@@ -101,7 +102,7 @@
             </button>
           </li>
         {/if}
-        {#each entries.subdirs as dir (dir)}
+        {#each visibleSubdirs as dir (dir)}
           <li>
             <button type="button" onclick={() => store.pickerBrowse(machineId, dir)}>
               <span class="glyph" aria-hidden="true">📁</span><span class="name">{basename(dir)}</span>
