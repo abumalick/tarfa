@@ -43,7 +43,7 @@ E2E_PORT=4175 pnpm --filter @tarfa/pwa e2e
 ## Recipe
 
 ```sh
-# from the primary checkout (e.g. ~/workspace/tarfa)
+# from the primary checkout (e.g. ~/workspace/live/tarfa)
 git worktree add .worktrees/<feature> -b <feature>
 cd .worktrees/<feature>
 mise trust                         # new path, so mise.toml isn't trusted yet — see note below
