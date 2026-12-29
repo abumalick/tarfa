@@ -10,6 +10,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   immediately with no agent restart. Missing or malformed file → empty list (opt-in;
   filtering only activates once the file exists). Manage it directly on each machine (there's
   no CLI/PWA UI to edit it), and set it up separately per machine — nothing syncs it.
+- **The create form's folder picker also hides dot-folders**, in the PWA (`FolderPicker`), not
+  the agent: the file browser shares `browseDir` and keeps showing them. The picker's
+  "already exists" check still counts the hidden ones.
 - **The Create Workspace command list is per machine: detected CLIs plus remembered ones.**
   The PWA sends `listLaunchers` each time the form opens (`askCreateData`) and the agent answers
   `launchers {detected, custom}`. `detected` is `claude`/`codex` resolved **through the login

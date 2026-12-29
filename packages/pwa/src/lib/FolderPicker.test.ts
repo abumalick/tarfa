@@ -42,6 +42,26 @@ describe('FolderPicker (single root)', () => {
     expect(screen.queryByText('README.md')).toBeNull();
   });
 
+  it('hides folders whose name starts with a dot', () => {
+    const store = fakeStore({
+      dirEntries: { path: '/home/u/workspace', subdirs: ['/home/u/workspace/.git', '/home/u/workspace/tarfa', '/home/u/workspace/v1.2'], files: [] },
+    });
+    render(FolderPicker, { props: props(store) });
+    expect(screen.queryByRole('button', { name: '.git' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'tarfa' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'v1.2' })).toBeInTheDocument();
+  });
+
+  it('still refuses a new folder named like a hidden one', async () => {
+    const store = fakeStore({
+      dirEntries: { path: '/home/u/workspace', subdirs: ['/home/u/workspace/.git'], files: [] },
+    });
+    render(FolderPicker, { props: props(store) });
+    await fireEvent.click(screen.getByRole('button', { name: /new folder/i }));
+    await fireEvent.input(screen.getByRole('textbox', { name: /folder name/i }), { target: { value: '.git' } });
+    expect(screen.getByRole('button', { name: /^create$/i })).toBeDisabled();
+  });
+
   it('hides the Up row at the single confinement root', () => {
     render(FolderPicker, { props: props(fakeStore()) });
     expect(screen.queryByRole('button', { name: /up one level/i })).not.toBeInTheDocument();
