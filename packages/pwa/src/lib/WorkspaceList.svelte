@@ -490,7 +490,7 @@
     total={store.workspaces.length}
     colorOf={(key) => store.folderColor(key)}
   />
-  <ProjectChips chips={store.projectChips} picked={store.pickedProjects} ontoggle={(label) => store.togglePickedProject(label)} onclear={() => store.clearPickedProjects()} />
+  <ProjectChips chips={store.projectChips} picked={store.pickedProjects} ontoggle={(label) => store.togglePickedProject(label)} onfolder={(folder) => store.togglePickedFolder(folder)} onclear={() => store.clearPickedProjects()} />
   {#if store.hiddenNeedingYou > 0}
     <button type="button" class="hidden-need-you" onclick={() => store.clearPickedProjects()}>
       {msg().home.hiddenNeedYou(store.hiddenNeedingYou)}

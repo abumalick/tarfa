@@ -4,6 +4,7 @@ const plural = (n: number, one: string, many: string) => (n <= 1 ? one : many);
 
 export const home: Messages['home'] = {
   showProject: (project) => `Afficher ${project}`,
+  showFolder: (folder) => `Afficher tout ${folder}`,
   projectChipsGroup: 'Afficher des projets',
   allProjects: 'Tous',
   allProjectsLabel: 'Afficher tous les projets',

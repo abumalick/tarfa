@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Workspace } from '@tarfa/contracts';
-import { deriveProjectChips, chipLabels } from './project-chips';
+import { deriveProjectChips, chipLabels, groupProjectChips } from './project-chips';
 import { projectColor } from './project-colors';
 import type { MachineConfig } from './settings-store';
 
@@ -52,5 +52,39 @@ describe('chipLabels', () => {
   it('has no project for a workspace whose agent sends none', () => {
     const plain = at('a', null);
     expect(chipLabels([plain], machines)(plain)).toBeNull();
+  });
+});
+
+describe('groupProjectChips', () => {
+  const groups = (...labels: string[]) =>
+    groupProjectChips(labels.map((label) => ({ label, color: '#fff' }))).map((g) => [g.folder, g.chips.map((c) => `${c.name}=${c.label}`)]);
+
+  it('blocks the projects of a top folder under it, named without it', () => {
+    expect(groups('acme/ops', 'acme/tools/backend', 'live/app', 'live/web')).toEqual([
+      ['acme', ['ops=acme/ops', 'tools/backend=acme/tools/backend']],
+      ['live', ['app=live/app', 'web=live/web']],
+    ]);
+  });
+
+  it('keeps a top folder that is a project itself as a chip in its own block', () => {
+    expect(groups('acme', 'acme/web')).toEqual([['acme', ['acme=acme', 'web=acme/web']]]);
+  });
+
+  it('puts the folders with a single project last, together, under their full names', () => {
+    expect(groups('dotfiles', 'live/app', 'live/web', 'oss/tool', 'tool')).toEqual([
+      ['live', ['app=live/app', 'web=live/web']],
+      [null, ['dotfiles=dotfiles', 'oss/tool=oss/tool', 'tool=tool']],
+    ]);
+  });
+
+  it('does not take a folder for another whose name it starts with', () => {
+    expect(groups('acme', 'acme-old', 'acme/web')).toEqual([
+      ['acme', ['acme=acme', 'web=acme/web']],
+      [null, ['acme-old=acme-old']],
+    ]);
+  });
+
+  it('blocks paths outside the workspace folder by their root', () => {
+    expect(groups('/srv/a', '/srv/b')).toEqual([['/srv', ['a=/srv/a', 'b=/srv/b']]]);
   });
 });

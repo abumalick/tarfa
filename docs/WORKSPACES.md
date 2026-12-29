@@ -304,15 +304,19 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   math lives in one place and the label matches the filter's.
 - **Project chips are a second filter** (Settings → Project chips, off by default;
   `core/project-chips.ts`, `ProjectChips.svelte`). One chip per project (`project.root`'s label, so
-  worktrees share one) among the top-level rows the folder filter leaves, named by that path
-  relative to the workspace folder and alphabetical, so chips stay put as urgency reorders the
-  list. Chips come from the folder-filtered list, not the chip-filtered one, so an unpicked
-  project keeps its chip. Each tap adds or removes a project; the list, its count and Next then
-  hold only rows filed under a picked one (a child rides with its orchestrator's; a row from an
-  agent that sends no project is hidden). An All chip leads the row, pressed while nothing is
-  picked, and clears the pick. A hidden workspace that needs you is never silent: a line under
-  the chips counts them and clears the pick on a tap. A picked project that leaves the list stops
-  counting. Not persisted, so a reload always opens on every project.
+  worktrees share one) among the top-level rows the folder filter leaves, alphabetical by that path
+  relative to the workspace folder, so chips stay put as urgency reorders the list. They sit in one
+  block per top folder (`groupProjectChips`): the folder's name once, then chips named without it.
+  The folder's name is a button that picks all its projects, or drops them when all are picked. A
+  project that is the top folder itself is a chip in its own block; projects alone in their top
+  folder share a last block under their full names, since a heading each costs a line. Chips come
+  from the folder-filtered list, not the chip-filtered one, so an unpicked project keeps its chip.
+  Each tap adds or removes a project; the list, its count and Next then hold only rows filed under a
+  picked one (a child rides with its orchestrator's; a row from an agent that sends no project is
+  hidden). An All chip leads, on its own line, pressed while nothing is picked, and clears the pick.
+  A hidden workspace that needs you is never silent: a line under the chips counts them and clears
+  the pick on a tap. A picked project that leaves the list stops counting. Not persisted, so a
+  reload always opens on every project.
 - **Workspace links open the app on one workspace** (`tarfa link [<id>] [--pwa <origin>]`, for a
   session to hand the owner in its terminal or a chat message). The link is
   `<TARFA_PWA_ORIGIN>/#open?k=<agent key>&w=<workspace id>` (`workspaceLink` in contracts): the

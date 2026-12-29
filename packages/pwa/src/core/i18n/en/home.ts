@@ -1,5 +1,6 @@
 export const home = {
   showProject: (project: string) => `Show ${project}`,
+  showFolder: (folder: string) => `Show all of ${folder}`,
   projectChipsGroup: 'Show projects',
   allProjects: 'All',
   allProjectsLabel: 'Show all projects',

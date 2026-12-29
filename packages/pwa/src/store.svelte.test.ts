@@ -3709,6 +3709,28 @@ describe('TarfaStore project chips', () => {
     expect([store.isHiddenByChips(byId('a')), store.isHiddenByChips(byId('b'))]).toEqual([true, false]);
   });
 
+  it('picks every project of a folder at once, completing a partial pick, then drops them and only them', () => {
+    const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'bar/c')]);
+    store.setShowProjectChips(true);
+    store.togglePickedProject('bar/c');
+    store.togglePickedProject('foo/b');
+    store.togglePickedFolder('foo');
+    expect([...store.pickedProjects].sort()).toEqual(['bar/c', 'foo/a', 'foo/b']);
+    store.togglePickedFolder('foo');
+    expect(store.pickedProjects).toEqual(['bar/c']);
+  });
+
+  it('forgets a picked project that left the list when its folder is dropped', () => {
+    const rows = [row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')];
+    const { store, byId, deliver } = listed(rows);
+    store.setShowProjectChips(true);
+    store.togglePickedFolder('foo');
+    deliver(rows.slice(0, 2));
+    store.togglePickedFolder('foo');
+    deliver(rows);
+    expect(store.isHiddenByChips(byId('a'))).toBe(false);
+  });
+
   it('shows only the pinned projects, keeping a chip for every project', () => {
     const { store } = listed([row('a', 'foo/a'), row('b', 'foo/b'), row('c', 'foo/c')]);
     store.setShowProjectChips(true);

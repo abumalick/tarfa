@@ -1769,6 +1769,15 @@ export class TarfaStore {
     this.pickedProjects = this.pickedProjects.includes(label) ? this.pickedProjects.filter((l) => l !== label) : [...this.pickedProjects, label];
   }
 
+  // A top folder's tap: picks all its projects, or drops them once every one with a chip is picked.
+  // Dropping also forgets a pick whose project left the list, or it would narrow the list on its return.
+  togglePickedFolder(folder: string): void {
+    const inside = (label: string) => label === folder || label.startsWith(`${folder}/`);
+    const shown = this.projectChips.map((c) => c.label).filter(inside);
+    const others = this.pickedProjects.filter((l) => !inside(l));
+    this.pickedProjects = shown.every((l) => this.pickedProjects.includes(l)) ? others : [...others, ...shown];
+  }
+
   clearPickedProjects(): void {
     this.pickedProjects = [];
   }

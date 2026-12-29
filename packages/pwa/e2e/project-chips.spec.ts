@@ -39,6 +39,24 @@ test('chips show only the picked projects, and All shows every one again', async
   await expect(otherRow).toBeVisible();
 });
 
+test('a top folder picks all its projects at once', async ({ page }) => {
+  // The parent of `workspace` as the base puts both projects in one top folder.
+  await seedMachine(page, agent, { defaultPath: '/home/u' });
+  await page.addInitScript(() => localStorage.setItem('tarfa.projectSpotlight', '1'));
+  await page.goto('/');
+
+  const demo = page.getByRole('button', { name: 'Show workspace/demo' });
+  const other = page.getByRole('button', { name: 'Show workspace/other' });
+  await expect(demo).toHaveText('demo');
+  await page.getByRole('button', { name: 'Show all of workspace' }).click();
+  await expect(demo).toHaveAttribute('aria-pressed', 'true');
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+
+  await other.click();
+  await expect(page.locator('li', { hasText: 'other' })).toHaveCount(0);
+  await expect(page.locator('li', { hasText: 'demo' }).first()).toBeVisible();
+});
+
 test('no chips without the switch', async ({ page }) => {
   await seedMachine(page, agent, { defaultPath: '/home/u/workspace' });
   await page.goto('/');

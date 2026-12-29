@@ -42,6 +42,7 @@ function fakeStore(view: string) {
     projectChips: [],
     pickedProjects: [],
     togglePickedProject: vi.fn(),
+    togglePickedFolder: vi.fn(),
     clearPickedProjects: vi.fn(),
     isHiddenByChips: () => false,
     hiddenNeedingYou: 0,

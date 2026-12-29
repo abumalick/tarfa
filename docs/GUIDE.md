@@ -57,8 +57,8 @@ waiting on you says nothing.
 **What you do.** Start a workspace for each task: a bug in one project, a feature in another, a
 research question in a third. Answer whichever is on top of the list. When you want to focus on
 one project, filter the list by its folder, or turn on **Project chips** in Settings to pick
-several projects at once. A workspace that needs you in a hidden project is never silent: a line
-under the chips counts them.
+several projects at once (tap a folder's name to pick all of its projects). A workspace that
+needs you in a hidden project is never silent: a line under the chips counts them.
 
 Some work cannot finish today: it waits on someone's feedback, or you do not have time for it.
 **Park** it (Claude Code workspaces). Parking stops the session and frees the machine, but keeps the conversation: the

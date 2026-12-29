@@ -68,6 +68,7 @@ function fakeStore(
     projectChips: [] as { label: string; color: string }[],
     pickedProjects: [] as string[],
     togglePickedProject: vi.fn(),
+    togglePickedFolder: vi.fn(),
     clearPickedProjects: vi.fn(),
     isHiddenByChips: (_ws: unknown) => false,
     hiddenNeedingYou: 0,
@@ -779,15 +780,28 @@ describe('WorkspaceList project chips', () => {
     { label: 'foo/web', color: '#d6aaea' },
   ];
 
-  it('shows a chip per project by its relative path, pressed when picked, and toggles it on a tap', async () => {
+  it('shows a chip per project by its path in its top folder, pressed when picked, and toggles it on a tap', async () => {
     const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: chips, pickedProjects: ['foo/web'] };
     render(WorkspaceList, { props: { store: store as never } });
     const api = screen.getByRole('button', { name: 'Show foo/api' });
-    expect(api.textContent?.trim()).toBe('foo/api');
+    expect(api.textContent?.trim()).toBe('api');
     expect(api.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Show foo/web' }).getAttribute('aria-pressed')).toBe('true');
     await fireEvent.click(api);
     expect(store.togglePickedProject).toHaveBeenCalledWith('foo/api');
+  });
+
+  it('names the top folder once, pressed when all its projects are picked, and toggles them on a tap', async () => {
+    const store = { ...fakeStore([at('a1', 'foo/api'), at('w1', 'foo/web')]), projectChips: [...chips, { label: 'tool', color: '#fff' }], pickedProjects: ['foo/api'] };
+    const { rerender } = render(WorkspaceList, { props: { store: store as never } });
+    const folder = screen.getByRole('button', { name: 'Show all of foo' });
+    expect(folder.textContent?.trim()).toBe('foo/');
+    expect(folder.getAttribute('aria-pressed')).toBe('false');
+    await fireEvent.click(folder);
+    expect(store.togglePickedFolder).toHaveBeenCalledWith('foo');
+    await rerender({ store: { ...store, pickedProjects: ['foo/api', 'foo/web'] } as never });
+    expect(screen.getByRole('button', { name: 'Show all of foo' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Show all of tool' })).toBeNull();
   });
 
   it('leads with an All chip, pressed while nothing is picked', () => {

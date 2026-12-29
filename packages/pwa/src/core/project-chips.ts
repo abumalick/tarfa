@@ -34,3 +34,33 @@ export function deriveProjectChips(workspaces: readonly Workspace[], machines: r
     .map(([label, ws]) => ({ label, color: projectColor({ label, color: ws.project?.color, source: ws.project?.source }) }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }) || a.label.localeCompare(b.label));
 }
+
+// The chips of one top folder, each named without it. `folder` is null for the last block, which
+// gathers the projects alone in their top folder: a heading each would cost a line per chip.
+export interface ProjectChipGroup {
+  folder: string | null;
+  chips: (ProjectChip & { name: string })[];
+}
+
+// The search starts past the first character, so an absolute path's top folder reads `/srv`.
+function topFolder(label: string): string {
+  const slash = label.indexOf('/', 1);
+  return slash === -1 ? label : label.slice(0, slash);
+}
+
+// Blocks and chips keep the order of `chips`. A project that is a top folder itself keeps its name
+// in its own block.
+export function groupProjectChips(chips: readonly ProjectChip[]): ProjectChipGroup[] {
+  const byFolder = new Map<string, ProjectChip[]>();
+  for (const chip of chips) {
+    const folder = topFolder(chip.label);
+    byFolder.set(folder, [...(byFolder.get(folder) ?? []), chip]);
+  }
+  const groups: ProjectChipGroup[] = [];
+  const alone: ProjectChipGroup = { folder: null, chips: [] };
+  for (const [folder, members] of byFolder) {
+    if (members.length === 1) alone.chips.push({ ...members[0]!, name: members[0]!.label });
+    else groups.push({ folder, chips: members.map((c) => ({ ...c, name: c.label === folder ? c.label : c.label.slice(folder.length + 1) })) });
+  }
+  return alone.chips.length > 0 ? [...groups, alone] : groups;
+}
