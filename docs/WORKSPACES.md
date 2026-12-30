@@ -45,22 +45,36 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   reintroduce it; it lives at the build site rather than in `value`, which doubles as the
   radio's identity. `resumeCommand`'s whitespace split preserves it, so park/unpark is safe
   (guarded by a test). Verified against zsh through `tmux new-session`, not just in jsdom.
-- **Workspace lifecycle log — a durable record of every closed workspace, agent-side only.**
-  `WsServer` tracks each live workspace's last-known snapshot (`lastWorkspaces`, the same map
-  that already drives rename/disappearance detection); whenever one stops existing it appends
-  one JSON line — id, name, project path, machine id, created/closed timestamps, a reason
-  (`closed-by-user` for an explicit close from the PWA or `tarfa close`, `exited` for a shell exit/crash/manual
-  `tmux kill-session`), and the last known attention status — to a gitignored
-  `~/.tarfa/workspace-log.jsonl` (`FileWorkspaceLogStore`). An explicit close snapshots via
-  `WsServer.forgetWorkspace(id)` *before* killing the tmux session (tmux can't answer
-  afterward) and falls back to a fresh tmux lookup if the workspace was closed within its
-  first title-poll tick. The log write is best-effort (a failure must never fail the close
-  or crash the poll's fire-and-forget interval). No PWA/UI, no protocol change; read the file
-  by hand on the box. Log writes failing silently is accepted by design. A poll landing between the close's
-  forget and its async tmux kill no longer logs a duplicate `exited`: `WsServer.closing` keeps it
-  from taking the workspace back until tmux stops listing it (at most 10 s). Only an explicit close
-  sets it: a park forgets the workspace too, but its parked record keeps it listed and an unpark
-  revives the same id, so marking it would hide that workspace from the poll for good.
+- **Workspace lifecycle log — a durable record of every closed workspace.**
+  One JSON line per workspace that stops existing — id, name, project path, machine id,
+  created/closed timestamps, a reason, the last known attention status, the Claude session id and
+  the command — in a gitignored `~/.tarfa/workspace-log.jsonl` (`FileWorkspaceLogStore`). Reasons:
+  `closed-by-user` (an explicit close from the PWA or `tarfa close`), `exited` (the process ended
+  on its own: the out-of-memory killer, a crash, `/exit`, a manual `tmux kill-session`) and
+  `server-lost` (below). An explicit close snapshots via `WsServer.forgetWorkspace(id)` *before*
+  killing the tmux session (tmux can't answer afterward) and falls back to a fresh tmux lookup if
+  the workspace was closed within its first title-poll tick. **`exited` is written by
+  `trackLiveWorkspaces`, not the title poll:** it runs every tick with or without a phone, and at
+  startup, from `live.json`, so an exit while the phone is in the background or the agent is
+  restarting is still on record (the title poll returns at once with no phone, and only knew
+  workspaces held in memory). A workspace missing under the same tmux server is logged `exited`
+  once (the snapshot is rewritten without it). A close removes the snapshot entry, and
+  `WsServer.closed` keeps a tick that read the snapshot just before from logging it `exited`
+  for CLOSING_MS; a park needs no mark, since its record is written before the kill. A poll
+  landing between the close's forget and its async tmux kill does not take the workspace back:
+  `WsServer.closing` holds it until tmux stops listing it (at most 10 s). Only an explicit close
+  sets it: an unpark revives the same id, which the poll must go on following. Log writes are
+  best-effort and fail silently by design.
+- **Recently ended workspaces (`AGENT_FEATURES.endedWorkspaces`).** The PWA folds them in a
+  "Recently ended" group after Parked, with a link to `docs/SETUP-MACHINE.md` step 2 (memory
+  caps). `listEndedWorkspaces` reads the log back: the latest line per id, kept when it is
+  `exited`, at most 7 days old, the id neither live nor parked, the folder not hidden; newest
+  first, at most 20. **Resumable** only with a Claude session id whose transcript is still under
+  `~/.claude/projects` (Claude Code deletes old ones; resuming a missing one would start blank),
+  not boxed (its Claude ran in the box) and not Codex. `resumeEnded` writes a parked record from
+  the line (`command` kept, plain `claude` for older lines) and sets `parked`; the phone then
+  opens it and the attach-time `unparkWorkspace` resumes it — no second resume path. No dismiss:
+  entries age out. The PWA asks `listEnded` on connect and after each `closed`.
 - **Parking a workspace — stop the session, keep the conversation.** Setting a workspace's
   status to `parked` (renamed from `postponed`) kills its tmux session to free the `claude`
   process, and snapshots what's needed to revive it — id, name, path, command, and the
@@ -70,7 +84,10 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   and no PWA logic — and the disappearance poll never sees it vanish, so it logs no
   spurious `exited`. Opening it recreates the session with `--resume` injected into the
   **original** command (`claude --model 'opus[1m]' --resume <id>`, preserving flags), then
-  clears the record. **The name is put back and held:** a workspace's name is its pane title,
+  clears the record. Its fallback, `|| { [ $? -ge 128 ] || exec <cmd>; }`, starts a fresh
+  session only when `--resume` failed with an error (a stale id): a session killed by a signal
+  (SIGKILL from the out-of-memory killer is 137) ends instead, so it is logged `exited` and can be
+  resumed again rather than replaced by a blank conversation. **The name is put back and held:** a workspace's name is its pane title,
   and the resumed Claude writes a new one at once (the bare id for a `--name perch-…` spawn, a
   fresh summary otherwise), so unpark sets `✳ <parked name>` (the glyph is what makes
   `deriveWorkspaceName` trust it) and locks it with `allow-set-title off` on tmux 3.5+. The lock
@@ -110,7 +127,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   `display-message`, which an empty but running server still answers). It runs at startup
   **before** `reconcileParked` and the prune, and on every poll tick **before** `pollTitles`,
   connected client or not. **The server identity is the discriminator:** a workspace missing
-  while the same server runs is an ordinary exit and is just dropped; one missing after the
+  while the same server runs is an ordinary exit, logged `exited` (above); one missing after the
   identity changed (or with no server) is logged `server-lost` and, when its Claude session id
   is known, written to `parked.json`, so the PWA lists it as parked and opening it resumes the
   conversation. A session present on the new server without `@tarfa_command` counts as lost too
