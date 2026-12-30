@@ -68,7 +68,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
 - **Recently ended workspaces (`AGENT_FEATURES.endedWorkspaces`).** The PWA folds them in a
   "Recently ended" group after Parked, with a link to `docs/SETUP-MACHINE.md` step 2 (memory
   caps). `listEndedWorkspaces` reads the log back: the latest line per id, kept when it is
-  `exited`, at most 7 days old, the id neither live nor parked, the folder not hidden; newest
+  `exited` or `server-lost` (one lost with its server that could not be parked), at most 7 days
+  old, the id neither live nor parked, the folder not hidden; newest
   first, at most 20. **Resumable** only with a Claude session id whose transcript is still under
   `~/.claude/projects` (Claude Code deletes old ones; resuming a missing one would start blank),
   not boxed (its Claude ran in the box) and not Codex. `resumeEnded` writes a parked record from
@@ -84,7 +85,8 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   and no PWA logic — and the disappearance poll never sees it vanish, so it logs no
   spurious `exited`. Opening it recreates the session with `--resume` injected into the
   **original** command (`claude --model 'opus[1m]' --resume <id>`, preserving flags), then
-  clears the record. Its fallback, `|| { [ $? -ge 128 ] || exec <cmd>; }`, starts a fresh
+  clears the record, run under `/bin/sh -c` whatever the default-shell (fish has neither `$?`
+  nor `{ }`). Its fallback, `|| { [ $? -ge 128 ] || exec <cmd>; }`, starts a fresh
   session only when `--resume` failed with an error (a stale id): a session killed by a signal
   (SIGKILL from the out-of-memory killer is 137) ends instead, so it is logged `exited` and can be
   resumed again rather than replaced by a blank conversation. **The name is put back and held:** a workspace's name is its pane title,

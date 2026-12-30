@@ -72,4 +72,13 @@ describe('FileWorkspaceLogStore.read', () => {
     await appendFile(file, '{"id":"perch-cc","na', 'utf8');
     expect((await store.read()).map((e) => e.id)).toEqual(['perch-aa', 'perch-bb']);
   });
+
+  // The next append must not join onto the cut line, or both records are lost.
+  it('keeps a record appended after a cut line', async () => {
+    const store = new FileWorkspaceLogStore(file);
+    await store.append(entry);
+    await appendFile(file, '{"id":"perch-cc","na', 'utf8');
+    await store.append({ ...entry, id: 'perch-dd' });
+    expect((await store.read()).map((e) => e.id)).toEqual(['perch-aa', 'perch-dd']);
+  });
 });

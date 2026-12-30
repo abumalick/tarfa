@@ -1190,7 +1190,7 @@ describe('ConnectionHandler park/unpark', () => {
     expect(tmux.createSession).toHaveBeenCalledWith({
       name: 'perch-1',
       cwd: '/projects/app',
-      command: 'claude --resume sess-1 || { [ $? -ge 128 ] || exec claude; }',
+      command: "exec /bin/sh -c 'claude --resume sess-1 || { [ $? -ge 128 ] || exec claude; }'",
       storedCommand: 'claude',
     });
     expect(await parkedStore.get('perch-1')).toBeUndefined();
@@ -2313,7 +2313,7 @@ describe('ConnectionHandler recently ended workspaces', () => {
     expect(h.tmux.createSession).toHaveBeenCalledWith({
       name: 'perch-9',
       cwd: '/projects/app',
-      command: 'claude --model sonnet --resume sess-9 || { [ $? -ge 128 ] || exec claude --model sonnet; }',
+      command: "exec /bin/sh -c 'claude --model sonnet --resume sess-9 || { [ $? -ge 128 ] || exec claude --model sonnet; }'",
       storedCommand: 'claude --model sonnet',
     });
   });

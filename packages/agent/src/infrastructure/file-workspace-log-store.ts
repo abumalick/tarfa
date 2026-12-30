@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { WorkspaceLogEntry, WorkspaceLogPort, WorkspaceLogReader } from '../ports/workspace-log-port';
 
@@ -9,7 +9,10 @@ export class FileWorkspaceLogStore implements WorkspaceLogPort, WorkspaceLogRead
 
   async append(entry: WorkspaceLogEntry): Promise<void> {
     await mkdir(dirname(this.filePath), { recursive: true });
-    await appendFile(this.filePath, JSON.stringify(entry) + '\n', 'utf8');
+    // An agent killed mid-append leaves a line with no newline: start on a fresh one, or this
+    // record would join it and both would be unreadable.
+    const cut = await endsMidLine(this.filePath);
+    await appendFile(this.filePath, (cut ? '\n' : '') + JSON.stringify(entry) + '\n', 'utf8');
   }
 
   async read(): Promise<WorkspaceLogEntry[]> {
@@ -18,6 +21,20 @@ export class FileWorkspaceLogStore implements WorkspaceLogPort, WorkspaceLogRead
       const entry = parseEntry(line);
       return entry ? [entry] : [];
     });
+  }
+}
+
+async function endsMidLine(path: string): Promise<boolean> {
+  const handle = await open(path, 'r').catch(() => undefined);
+  if (!handle) return false;
+  try {
+    const { size } = await handle.stat();
+    if (size === 0) return false;
+    const last = Buffer.alloc(1);
+    await handle.read(last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } finally {
+    await handle.close();
   }
 }
 

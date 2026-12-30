@@ -15,7 +15,8 @@ export interface TrackLiveWorkspacesDeps {
   clock: Clock;
   machineId: string;
   sessionPrefix: string;
-  // A workspace closed a moment ago: its snapshot entry may still be on disk.
+  // A workspace closed a moment ago: a tick may have listed it before the kill, or read its
+  // snapshot entry before the close removed it. It is neither logged nor written back.
   justClosed?: (id: string) => boolean;
 }
 
@@ -74,7 +75,7 @@ export async function trackLiveWorkspaces(deps: TrackLiveWorkspacesDeps): Promis
   await deps.snapshot.write({
     serverId,
     workspaces: sessions
-      .filter((s) => !parkedIds.has(s.name))
+      .filter((s) => !parkedIds.has(s.name) && !deps.justClosed?.(s.name))
       .map((s): LiveWorkspace => {
         const claudeSessionId = deps.status.getClaudeSessionId(s.name);
         return {
@@ -113,6 +114,7 @@ async function logGone(
       claudeSessionId,
       ...(entry.command.trim().length > 0 ? { command: entry.command } : {}),
       ...(entry.box ? { boxName: entry.box } : {}),
+      ...(entry.parent ? { parent: entry.parent } : {}),
     });
   } catch {
     // Best-effort, like every workspace-log write.

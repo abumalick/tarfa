@@ -14,6 +14,8 @@
 //  - A killed session must not degrade. A status of 128 or more is a signal (SIGKILL from the
 //    out-of-memory killer is 137), not a stale id: the pane then exits, the workspace is logged
 //    as ended and can be resumed again, instead of a blank conversation taking its place.
+//  - It runs under sh. tmux hands the string to the user's default-shell, and fish has neither
+//    `$?` nor `{ }`: the line would not parse and the pane would die at once.
 export function resumeCommand(command: string, sessionId: string | undefined): string {
   // An empty (or whitespace-only) command has nothing to resume or fall back to — building
   // `--resume <id> || exec` from it would leave a malformed, pane-killing shell string.
@@ -21,9 +23,10 @@ export function resumeCommand(command: string, sessionId: string | undefined): s
     return command;
   }
   const base = stripResumeFlag(unwrapResume(command));
-  return `${base} --resume ${sessionId}${FALLBACK}${base}; }`;
+  return `${SH}'${`${base} --resume ${sessionId}${FALLBACK}${base}; }`.replaceAll("'", "'\\''")}'`;
 }
 
+const SH = 'exec /bin/sh -c ';
 const FALLBACK = ' || { [ $? -ge 128 ] || exec ';
 const LEGACY_FALLBACK = ' || exec ';
 
@@ -31,6 +34,9 @@ const LEGACY_FALLBACK = ' || exec ';
 // `@tarfa_command`. Only that exact shape is unwrapped, old or new: the fallback arm equals the
 // first arm without its `--resume`.
 function unwrapResume(command: string): string {
+  if (command.startsWith(`${SH}'`) && command.endsWith("'")) {
+    command = command.slice(SH.length + 1, -1).replaceAll("'\\''", "'");
+  }
   for (const [separator, end] of [[FALLBACK, '; }'], [LEGACY_FALLBACK, '']] as const) {
     const at = command.indexOf(separator);
     if (at < 0 || !command.endsWith(end)) continue;

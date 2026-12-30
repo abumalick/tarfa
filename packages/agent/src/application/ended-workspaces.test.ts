@@ -81,9 +81,16 @@ describe('listEndedWorkspaces', () => {
     expect(await ids(h.deps)).toEqual(['perch-b']);
   });
 
-  it('leaves out closes and workspaces lost with their server', async () => {
-    const h = harness({ log: [ended('perch-a', { reason: 'closed-by-user' }), ended('perch-b', { reason: 'server-lost' })] });
+  it('leaves out closes', async () => {
+    const h = harness({ log: [ended('perch-a', { reason: 'closed-by-user' })] });
     expect(await ids(h.deps)).toEqual([]);
+  });
+
+  // One lost with its tmux server comes back parked when it can be resumed (and is left out as
+  // parked); one that could not be parked would otherwise be on no list at all.
+  it('lists a workspace lost with its server that was not parked', async () => {
+    const h = harness({ log: [ended('perch-a', { reason: 'server-lost', claudeSessionId: undefined })] });
+    expect(await listEndedWorkspaces(h.deps)).toEqual([expect.objectContaining({ id: 'perch-a', resumable: false })]);
   });
 
   // Resumed, or the id taken by a new workspace.
@@ -141,6 +148,12 @@ describe('resumeEndedWorkspace', () => {
       },
     ]);
     expect(h.statuses['perch-a']).toBe('parked');
+  });
+
+  it("keeps a child's orchestrator link", async () => {
+    const h = harness({ log: [ended('perch-a', { parent: 'perch-lead' })] });
+    await resumeEndedWorkspace(h.deps, 'perch-a');
+    expect(h.parked[0]?.parent).toBe('perch-lead');
   });
 
   it('falls back to plain claude for a line with no command', async () => {

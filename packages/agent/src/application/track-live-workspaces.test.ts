@@ -204,6 +204,27 @@ describe('trackLiveWorkspaces', () => {
     expect(h.logged).toEqual([]);
   });
 
+  // A tick that listed the session before the close killed it must not write it back into the
+  // snapshot, or a later tick logs it `exited` once the mark has expired.
+  it('leaves a just-closed workspace out of the snapshot it writes', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      sessions: [session('perch-a'), session('perch-b')],
+      snapshot: { serverId: 'srv-1', workspaces: [] },
+    });
+    await trackLiveWorkspaces({ ...h.deps, justClosed: (id) => id === 'perch-a' });
+    expect(h.snapshot()?.workspaces.map((w) => w.id)).toEqual(['perch-b']);
+  });
+
+  it('records the parent of a workspace that exited', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a', { parent: 'perch-lead' })] },
+    });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged[0]).toMatchObject({ id: 'perch-a', reason: 'exited', parent: 'perch-lead' });
+  });
+
   it('does not log a parked workspace as exited', async () => {
     const h = harness({
       serverId: 'srv-1',

@@ -22,6 +22,8 @@ export interface WorkspaceLogEntry {
   command?: string;
   // The box a boxed workspace ran in, when it ended without a close.
   boxName?: string;
+  // The orchestrator workspace it was spawned for, restored when it is resumed.
+  parent?: string;
   // A boxed workspace's close: what collecting its box did (see BoxBackend.collect).
   box?: ClosedBox;
 }

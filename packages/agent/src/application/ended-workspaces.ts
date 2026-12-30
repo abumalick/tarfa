@@ -27,9 +27,10 @@ interface Ended {
   resumable: boolean;
 }
 
-// The workspaces that ended without a Tarfa close (`exited`: killed for memory, crashed, quit)
-// in the last ENDED_WINDOW_MS, newest first. An id that is live or parked again (resumed, or
-// taken by a new workspace) is left out, as is a later close of the same id.
+// The workspaces that ended without a Tarfa close in the last ENDED_WINDOW_MS, newest first:
+// `exited` (killed for memory, crashed, quit) and `server-lost` (down with the tmux server, which
+// exits with its last session). An id that is live or parked again (resumed, a lost one parked,
+// or the id taken by a new workspace) is left out, as is a later close of the same id.
 export async function listEndedWorkspaces(deps: EndedWorkspacesDeps): Promise<EndedWorkspace[]> {
   return (await endedEntries(deps)).map(({ entry, resumable }) => ({
     id: entry.id,
@@ -59,6 +60,7 @@ export async function resumeEndedWorkspace(
     createdAt: entry.createdAt,
     parkedAt: deps.clock.now(),
     claudeSessionId: entry.claudeSessionId!,
+    ...(entry.parent ? { parent: entry.parent } : {}),
   });
   // Last, so the broadcast it fires finds the record (see parkWorkspace).
   deps.status.set(entry.id, 'parked');
@@ -77,7 +79,7 @@ async function endedEntries(deps: EndedWorkspacesDeps): Promise<Ended[]> {
   for (const entry of log) latest.set(entry.id, entry);
   const since = deps.clock.now() - ENDED_WINDOW_MS;
   const entries = [...latest.values()]
-    .filter((e) => e.reason === 'exited' && e.closedAt >= since && !taken.has(e.id) && !isHiddenPath(e.projectPath, hidden))
+    .filter((e) => e.reason !== 'closed-by-user' && e.closedAt >= since && !taken.has(e.id) && !isHiddenPath(e.projectPath, hidden))
     .sort((a, b) => b.closedAt - a.closedAt)
     .slice(0, ENDED_MAX);
   return Promise.all(entries.map(async (entry) => ({ entry, resumable: await canResume(deps, entry) })));

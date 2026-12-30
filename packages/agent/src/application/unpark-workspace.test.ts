@@ -61,7 +61,7 @@ describe('unparkWorkspace', () => {
     expect(deps.tmux.createSession).toHaveBeenCalledWith({
       name: 'perch-a',
       cwd: '/home/u/workspace/foo',
-      command: 'claude --model opus --resume sess-1 || { [ $? -ge 128 ] || exec claude --model opus; }',
+      command: "exec /bin/sh -c 'claude --model opus --resume sess-1 || { [ $? -ge 128 ] || exec claude --model opus; }'",
       storedCommand: 'claude --model opus',
     });
   });
