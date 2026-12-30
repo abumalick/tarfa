@@ -53,3 +53,23 @@ describe('FileTranscripts', () => {
     expect(await new FileTranscripts(join(root, '-home-foo-project')).lastReply('../evil')).toBeNull();
   });
 });
+
+describe('FileTranscripts.exists', () => {
+  it('finds a transcript in any project folder', async () => {
+    await writeFile(join(root, '-home-foo-project', `${SESSION}.jsonl`), '');
+    expect(await new FileTranscripts(root).exists(SESSION)).toBe(true);
+  });
+
+  it('says no for a deleted transcript', async () => {
+    expect(await new FileTranscripts(root).exists(SESSION)).toBe(false);
+  });
+
+  it('says no for an id that is not a session id', async () => {
+    await writeFile(join(root, 'x.jsonl'), '');
+    expect(await new FileTranscripts(root).exists('../x')).toBe(false);
+  });
+
+  it('says no when the projects folder is missing', async () => {
+    expect(await new FileTranscripts(join(root, 'nope')).exists(SESSION)).toBe(false);
+  });
+});

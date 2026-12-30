@@ -27,6 +27,11 @@ export class FileTranscripts implements TranscriptsPort {
     }
   }
 
+  async exists(claudeSessionId: string): Promise<boolean> {
+    if (!SESSION_ID.test(claudeSessionId)) return false;
+    return (await this.find(`${claudeSessionId}.jsonl`).catch(() => null)) !== null;
+  }
+
   private async find(file: string): Promise<string | null> {
     for (const project of await readdir(this.projectsDir)) {
       const path = join(this.projectsDir, project, file);

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileWorkspaceLogStore } from './file-workspace-log-store';
@@ -45,5 +45,31 @@ describe('FileWorkspaceLogStore', () => {
     const lines = (await readFile(file, 'utf8')).trim().split('\n');
     expect(lines).toHaveLength(2);
     expect(JSON.parse(lines[1]!)).toMatchObject({ id: 'perch-bb', reason: 'exited' });
+  });
+});
+
+describe('FileWorkspaceLogStore.read', () => {
+  it('reads nothing from a missing file', async () => {
+    expect(await new FileWorkspaceLogStore(file).read()).toEqual([]);
+  });
+
+  it('reads the entries back in file order', async () => {
+    const store = new FileWorkspaceLogStore(file);
+    await store.append(entry);
+    await store.append({ ...entry, id: 'perch-bb', reason: 'exited', command: 'claude' });
+    expect((await store.read()).map((e) => [e.id, e.reason])).toEqual([
+      ['perch-aa', 'closed-by-user'],
+      ['perch-bb', 'exited'],
+    ]);
+  });
+
+  // An agent killed mid-append leaves a cut line; a hand edit may leave anything.
+  it('skips a malformed line and a cut last line', async () => {
+    const store = new FileWorkspaceLogStore(file);
+    await store.append(entry);
+    await appendFile(file, 'not json\n{"id":42}\n', 'utf8');
+    await store.append({ ...entry, id: 'perch-bb' });
+    await appendFile(file, '{"id":"perch-cc","na', 'utf8');
+    expect((await store.read()).map((e) => e.id)).toEqual(['perch-aa', 'perch-bb']);
   });
 });

@@ -606,6 +606,7 @@ describe('WsServer (E2E, real tmux)', () => {
       parked: new FileParkedStore(config.parkedStorePath),
       connectUpstream: noConnectUpstream,
       transcripts: {
+        exists: async () => false,
         lastReply: async (id) => {
           if (id === 'session-2') throw new Error('unreadable');
           return id === 'session-1' ? 'From the transcript.' : null;

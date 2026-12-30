@@ -38,3 +38,8 @@ export interface WorkspaceLogPort {
   // Appends one closed-workspace record to durable storage. One call = one JSONL line.
   append(entry: WorkspaceLogEntry): Promise<void>;
 }
+
+export interface WorkspaceLogReader {
+  // Every well-formed record, in file order. A missing log is empty.
+  read(): Promise<WorkspaceLogEntry[]>;
+}
