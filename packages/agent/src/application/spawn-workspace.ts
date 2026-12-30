@@ -84,7 +84,7 @@ export async function spawnWorkspace(deps: SpawnWorkspaceDeps, input: SpawnWorks
     // A child must not block on a question its orchestrator could answer: a peer message can
     // never answer a pending AskUserQuestion, and none can take a child out of plan mode. The
     // hook denies those tools, and its reason redirects the model to `tarfa send`. It lives in a
-    // file rather than an env var because unpark runs `<base> --resume <sid> || exec <base>`,
+    // file rather than an env var because unpark runs `<base> --resume <sid> || { … exec <base>; }`,
     // where an env prefix breaks the `exec`.
     const denyPath = `${stem}.deny.json`;
     const settingsPath = `${stem}.settings.json`;
@@ -105,7 +105,7 @@ export async function spawnWorkspace(deps: SpawnWorkspaceDeps, input: SpawnWorks
         ? `pi-reviewed${model ? ` --model '${model}'` : ''}`
         : `${deps.launcher ?? 'claude'} --model '${model}' --name ${id}${settings}`;
     const envPrefix = cli === 'claude' && title && !lockTitle ? 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 ' : '';
-    // The stored command omits the brief: unpark builds `<base> --resume <sid> || exec <base>`
+    // The stored command omits the brief: unpark builds `<base> --resume <sid> || { … exec <base>; }`
     // from it, and the brief would be re-submitted into the conversation on every unpark.
     await deps.tmux.createSession({
       name: id,

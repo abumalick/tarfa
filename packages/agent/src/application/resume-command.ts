@@ -11,6 +11,9 @@
 //    tail degrades to a fresh session instead — the same degradation already chosen for a
 //    workspace that never had a session id. tmux runs the command string through a shell,
 //    so `||` and `exec` work without an `sh -c` wrapper.
+//  - A killed session must not degrade. A status of 128 or more is a signal (SIGKILL from the
+//    out-of-memory killer is 137), not a stale id: the pane then exits, the workspace is logged
+//    as ended and can be resumed again, instead of a blank conversation taking its place.
 export function resumeCommand(command: string, sessionId: string | undefined): string {
   // An empty (or whitespace-only) command has nothing to resume or fall back to — building
   // `--resume <id> || exec` from it would leave a malformed, pane-killing shell string.
@@ -18,17 +21,23 @@ export function resumeCommand(command: string, sessionId: string | undefined): s
     return command;
   }
   const base = stripResumeFlag(unwrapResume(command));
-  return `${base} --resume ${sessionId} || exec ${base}`;
+  return `${base} --resume ${sessionId}${FALLBACK}${base}; }`;
 }
 
+const FALLBACK = ' || { [ $? -ge 128 ] || exec ';
+const LEGACY_FALLBACK = ' || exec ';
+
 // An agent that predates `storedCommand` on unpark recorded this function's own output as
-// `@tarfa_command`. Only that exact shape is unwrapped: the `|| exec` arm equals the first arm
-// without its `--resume`.
+// `@tarfa_command`. Only that exact shape is unwrapped, old or new: the fallback arm equals the
+// first arm without its `--resume`.
 function unwrapResume(command: string): string {
-  const at = command.indexOf(' || exec ');
-  if (at < 0) return command;
-  const fallback = command.slice(at + ' || exec '.length).trim();
-  return stripResumeFlag(command.slice(0, at)) === stripResumeFlag(fallback) ? fallback : command;
+  for (const [separator, end] of [[FALLBACK, '; }'], [LEGACY_FALLBACK, '']] as const) {
+    const at = command.indexOf(separator);
+    if (at < 0 || !command.endsWith(end)) continue;
+    const fallback = command.slice(at + separator.length, command.length - end.length).trim();
+    if (stripResumeFlag(command.slice(0, at)) === stripResumeFlag(fallback)) return fallback;
+  }
+  return command;
 }
 
 // Drops an existing `--resume <value>` pair so parking a workspace twice replaces the id

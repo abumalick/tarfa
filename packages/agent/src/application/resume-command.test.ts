@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resumeCommand } from './resume-command';
 
 describe('resumeCommand', () => {
@@ -8,7 +12,7 @@ describe('resumeCommand', () => {
 
   it('appends --resume with the session id, preserving existing flags', () => {
     expect(resumeCommand('claude --model opus', 'abc-123')).toBe(
-      'claude --model opus --resume abc-123 || exec claude --model opus',
+      'claude --model opus --resume abc-123 || { [ $? -ge 128 ] || exec claude --model opus; }',
     );
   });
 
@@ -17,16 +21,16 @@ describe('resumeCommand', () => {
   it("keeps a spawned child's --name and --settings on both arms", () => {
     const base =
       "claude --model 'opus[1m]' --name perch-a1b2c3 --settings /h/.tarfa/spawn/perch-a1b2c3.settings.json";
-    expect(resumeCommand(base, 'abc-123')).toBe(`${base} --resume abc-123 || exec ${base}`);
+    expect(resumeCommand(base, 'abc-123')).toBe(`${base} --resume abc-123 || { [ $? -ge 128 ] || exec ${base}; }`);
   });
 
   it('falls back to the original command so a stale session id cannot destroy the workspace', () => {
-    expect(resumeCommand('claude', 'abc-123')).toBe('claude --resume abc-123 || exec claude');
+    expect(resumeCommand('claude', 'abc-123')).toBe('claude --resume abc-123 || { [ $? -ge 128 ] || exec claude; }');
   });
 
   it('replaces an existing --resume value rather than appending a second one', () => {
     expect(resumeCommand('claude --resume old-id --model opus', 'new-id')).toBe(
-      'claude --model opus --resume new-id || exec claude --model opus',
+      'claude --model opus --resume new-id || { [ $? -ge 128 ] || exec claude --model opus; }',
     );
   });
 
@@ -35,7 +39,7 @@ describe('resumeCommand', () => {
     // through). Rebuilding the command must not drop those quotes, or unparking dies where
     // creating worked.
     expect(resumeCommand("claude --model 'opus[1m]'", 'abc-123')).toBe(
-      "claude --model 'opus[1m]' --resume abc-123 || exec claude --model 'opus[1m]'",
+      "claude --model 'opus[1m]' --resume abc-123 || { [ $? -ge 128 ] || exec claude --model 'opus[1m]'; }",
     );
   });
 
@@ -56,11 +60,40 @@ describe('resumeCommand', () => {
   it('unwraps a command that is already a resume string', () => {
     const base = "claude --model 'opus[1m]'";
     expect(resumeCommand(`${base} --resume old || exec ${base}`, 'new')).toBe(
-      `${base} --resume new || exec ${base}`,
+      `${base} --resume new || { [ $? -ge 128 ] || exec ${base}; }`,
     );
   });
 
   it('keeps a command whose || tail is not its own fallback', () => {
-    expect(resumeCommand('claude || exec bash', 's')).toBe('claude || exec bash --resume s || exec claude || exec bash');
+    expect(resumeCommand('claude || exec bash', 's')).toBe('claude || exec bash --resume s || { [ $? -ge 128 ] || exec claude || exec bash; }');
+  });
+
+  it('unwraps its own resume string, so parking a resumed workspace again resumes the new id', () => {
+    const base = "claude --model 'opus[1m]'";
+    expect(resumeCommand(resumeCommand(base, 'old'), 'new')).toBe(resumeCommand(base, 'new'));
+  });
+
+  // The fallback is for a stale id, which Claude reports by exiting with an error. A session
+  // killed by a signal (the kernel's out-of-memory killer sends SIGKILL) must end, so the
+  // workspace is logged as ended and can be resumed again, instead of a blank conversation
+  // starting in its place.
+  describe.each(['sh', 'zsh'])('through %s', (shell) => {
+    const available = spawnSync(shell, ['-c', 'true']).status === 0;
+    const fake = () => {
+      const dir = mkdtempSync(join(tmpdir(), 'resume-'));
+      const path = join(dir, 'fake-claude');
+      writeFileSync(path, '#!/bin/sh\nif [ "$1" = --resume ]; then [ "$2" = killed ] && kill -9 $$; exit 1; fi\necho fresh\n');
+      chmodSync(path, 0o755);
+      return path;
+    };
+
+    it.skipIf(!available)('falls back to a fresh session when --resume fails with an error', () => {
+      expect(execFileSync(shell, ['-c', resumeCommand(fake(), 'stale')], { encoding: 'utf8' })).toBe('fresh\n');
+    });
+
+    it.skipIf(!available)('does not fall back when a signal killed the resumed session', () => {
+      const run = spawnSync(shell, ['-c', resumeCommand(fake(), 'killed')], { encoding: 'utf8' });
+      expect(run.stdout).toBe('');
+    });
   });
 });

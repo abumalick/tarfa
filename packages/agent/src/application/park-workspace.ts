@@ -31,7 +31,7 @@ export type ParkResult = 'parked' | 'already-parked' | 'not-restorable' | 'boxed
 // tmux-continuum does not restore after a reboot — a continuum-revived workspace therefore
 // has an empty command even though it is a live, resumable Claude session. Falling back to
 // the literal `'claude'` keeps such a workspace parkable: unparking then runs
-// `claude --resume <id> || exec claude` (default model, since the original flags are lost).
+// `claude --resume <id> || { … exec claude; }` (default model, since the original flags are lost).
 //
 // Step order is load-bearing:
 //  1. tmux cannot answer questions about a session after it is killed, so the snapshot

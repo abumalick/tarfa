@@ -1190,7 +1190,7 @@ describe('ConnectionHandler park/unpark', () => {
     expect(tmux.createSession).toHaveBeenCalledWith({
       name: 'perch-1',
       cwd: '/projects/app',
-      command: 'claude --resume sess-1 || exec claude',
+      command: 'claude --resume sess-1 || { [ $? -ge 128 ] || exec claude; }',
       storedCommand: 'claude',
     });
     expect(await parkedStore.get('perch-1')).toBeUndefined();

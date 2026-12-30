@@ -77,7 +77,7 @@ export async function unparkWorkspace(
   // record cannot tell an explicit `--title` from a name Claude chose, and a frozen known name
   // beats one that moves to something the user does not recognise. Where tmux cannot lock, the
   // title is still set, best-effort: the spawn's env switch would cover only the left half of
-  // `<cmd> --resume <id> || exec <cmd>`, and it silences Claude's OSC 7501 status too.
+  // `<cmd> --resume <id> || { … exec <cmd>; }`, and it silences Claude's OSC 7501 status too.
   // A failure here must not fail the unpark: the session already exists, and the record must go.
   await restoreName(deps.tmux, record.id, record.name).catch(() => undefined);
   await deps.parked.remove(record.id);
