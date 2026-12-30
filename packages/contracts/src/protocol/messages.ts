@@ -149,6 +149,10 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   // The text of Claude's last reply in a workspace, read aloud on the phone. Sent only to an agent
   // whose authResult names the `lastReply` feature.
   z.object({ type: z.literal('lastReply'), workspaceId: z.string() }),
+  // The recently ended workspaces, and bringing one back (it comes back parked, and opening it
+  // resumes its conversation). Sent only to an agent whose authResult names `endedWorkspaces`.
+  z.object({ type: z.literal('listEnded') }),
+  z.object({ type: z.literal('resumeEnded'), workspaceId: z.string() }),
   z.object({ type: z.literal('resize'), workspaceId: z.string(), cols: dim, rows: dim }),
   // `remember` is set only when the command came from the Custom field: the agent then adds it
   // to the machine's launcher list. Additive, so an older agent just ignores it.
@@ -216,7 +220,19 @@ export const AGENT_FEATURES = {
   voiceCall: 'voiceCall',
   lead: 'lead',
   boxGrants: 'boxGrants',
+  endedWorkspaces: 'endedWorkspaces',
 } as const;
+
+// A workspace that ended without a Tarfa close in the last days (its process exited: killed for
+// memory, crashed, or quit). `resumable`: its Claude conversation can be picked back up.
+export const endedWorkspaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  projectPath: z.string(),
+  endedAt: z.number(),
+  resumable: z.boolean(),
+});
+export type EndedWorkspace = z.infer<typeof endedWorkspaceSchema>;
 
 // A boxed workspace asked for one of its role's grants (README "Grants" in packages/box). Everything
 // but `reason` comes from the host; `reason` is the box's own text, untrusted, shown as such.
@@ -324,6 +340,7 @@ export const agentMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fileStored'), workspaceId: z.string(), path: z.string() }),
   // `text` is null when the agent holds no reply for that workspace (none since it started, or not Claude).
   z.object({ type: z.literal('lastReply'), workspaceId: z.string(), text: z.string().nullable() }),
+  z.object({ type: z.literal('ended'), workspaces: z.array(endedWorkspaceSchema).default([]) }),
   z.object({ type: z.literal('voiceDone'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
   z.object({ type: z.literal('callStarted'), id: z.string() }),
   // Claude's voice in a call: CALL_REPLY_RATE mono s16le PCM (base64), with the silence left out.

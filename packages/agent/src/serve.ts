@@ -179,6 +179,7 @@ export async function main(): Promise<void> {
       : {}),
     projectIdentity: new FileProjectIdentity(config.defaultPath ?? homedir(), (file, problem) => process.stderr.write(`tarfa agent: ignoring ${file}: ${problem}\n`)),
     workspaceLog,
+    workspaceLogReader: workspaceLog,
     parked,
     liveSnapshot,
     connectUpstream: connectBrowserUpstream,

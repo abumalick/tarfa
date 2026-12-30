@@ -2264,3 +2264,72 @@ describe('ConnectionHandler box grants', () => {
     expect(t.sent.filter((m: { type: string }) => m.type === 'grantRequests')).toHaveLength(1);
   });
 });
+
+describe('ConnectionHandler recently ended workspaces', () => {
+  const exited: WorkspaceLogEntry = {
+    id: 'perch-9',
+    name: 'Fix login',
+    projectPath: '/projects/app',
+    machineId: 'dev',
+    createdAt: 1,
+    closedAt: 900,
+    reason: 'exited',
+    lastStatus: 'working',
+    claudeSessionId: 'sess-9',
+    command: 'claude --model sonnet',
+  };
+
+  function endedHandler(log: WorkspaceLogEntry[]) {
+    const deps = baseDeps() as ConnectionHandlerDeps;
+    const tmux = { ...deps.tmux, createSession: vi.fn(async () => undefined) };
+    deps.tmux = tmux;
+    deps.workspaceLogReader = { read: async () => log };
+    deps.transcripts = { lastReply: async () => null, exists: async (id) => id === 'sess-9' };
+    const conn = fakeConn();
+    new ConnectionHandler(conn.conn, deps);
+    const send = async (message: unknown) => {
+      conn.emit(message);
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    return { send, sent: conn.sent, tmux, parked: deps.parked };
+  }
+
+  it('answers listEnded with the workspaces that ended', async () => {
+    const h = endedHandler([exited]);
+    await authenticate(undefined as never, h.send);
+    await h.send({ type: 'listEnded' });
+    expect(h.sent).toContainEqual({
+      type: 'ended',
+      workspaces: [{ id: 'perch-9', name: 'Fix login', projectPath: '/projects/app', endedAt: 900, resumable: true }],
+    });
+  });
+
+  it('resumes one: it comes back parked, and attaching to it resumes the conversation', async () => {
+    const h = endedHandler([exited]);
+    await authenticate(undefined as never, h.send);
+    await h.send({ type: 'resumeEnded', workspaceId: 'perch-9' });
+    expect(await h.parked.get('perch-9')).toMatchObject({ command: 'claude --model sonnet', claudeSessionId: 'sess-9' });
+    await h.send({ type: 'attach', workspaceId: 'perch-9', cols: 80, rows: 24 });
+    expect(h.tmux.createSession).toHaveBeenCalledWith({
+      name: 'perch-9',
+      cwd: '/projects/app',
+      command: 'claude --model sonnet --resume sess-9 || { [ $? -ge 128 ] || exec claude --model sonnet; }',
+      storedCommand: 'claude --model sonnet',
+    });
+  });
+
+  it('refuses an id it does not list', async () => {
+    const h = endedHandler([exited]);
+    await authenticate(undefined as never, h.send);
+    await h.send({ type: 'resumeEnded', workspaceId: 'perch-404' });
+    expect(h.sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'not-found' }));
+  });
+
+  it('refuses one it cannot resume', async () => {
+    const h = endedHandler([{ ...exited, claudeSessionId: 'sess-gone' }]);
+    await authenticate(undefined as never, h.send);
+    await h.send({ type: 'resumeEnded', workspaceId: 'perch-9' });
+    expect(h.sent).toContainEqual(expect.objectContaining({ type: 'error', code: 'not-resumable' }));
+    expect(await h.parked.get('perch-9')).toBeUndefined();
+  });
+});

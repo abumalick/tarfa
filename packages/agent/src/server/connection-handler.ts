@@ -27,7 +27,8 @@ import { KNOWN_CLIS } from '../infrastructure/installed-detector';
 import type { KeytermsPort } from '../ports/keyterms-port';
 import type { DictationKeysPort, DictationKeysWriter } from '../ports/dictation-keys-port';
 import { changeDictationKey, type DictationProvider } from '../application/dictation-keys';
-import type { WorkspaceLogPort } from '../ports/workspace-log-port';
+import type { WorkspaceLogPort, WorkspaceLogReader } from '../ports/workspace-log-port';
+import { listEndedWorkspaces, resumeEndedWorkspace, type EndedWorkspacesDeps } from '../application/ended-workspaces';
 import type { ParkedStorePort } from '../ports/parked-store-port';
 import type { ProcessScopePort } from '../ports/process-scope-port';
 import type { StageConfigPort } from '../ports/stage-config-port';
@@ -85,6 +86,8 @@ export interface ConnectionHandlerDeps {
   keyterms: KeytermsPort;
   dictationKeys?: DictationKeysPort & DictationKeysWriter;
   workspaceLog: WorkspaceLogPort;
+  // Reads the same log back for the recently ended list; without it the list is empty.
+  workspaceLogReader?: WorkspaceLogReader;
   parked: ParkedStorePort;
   clientLog: ClientLogPort;
   connectUpstream: ConnectUpstream;
@@ -656,6 +659,20 @@ export class ConnectionHandler {
       case 'grantHistory':
         this.conn.send({ type: 'grantHistory', workspaceId: message.workspaceId, entries: this.deps.grantRequests?.history(message.workspaceId) ?? [] });
         return;
+      case 'listEnded':
+        this.conn.send({ type: 'ended', workspaces: await this.endedWorkspaces() });
+        return;
+      case 'resumeEnded': {
+        const deps = this.endedDeps();
+        const result = deps ? await resumeEndedWorkspace(deps, message.workspaceId) : 'not-found';
+        if (result === 'not-found') {
+          this.conn.send({ type: 'error', code: 'not-found', message: 'this workspace is no longer in the recently ended list' });
+        } else if (result === 'not-resumable') {
+          this.conn.send({ type: 'error', code: 'not-resumable', message: "this workspace's conversation cannot be resumed" });
+        }
+        this.conn.send({ type: 'ended', workspaces: await this.endedWorkspaces() });
+        return;
+      }
       case 'clientLog': {
         // Answered either way: the PWA keeps its events buffered until it sees `ok`.
         let ok = JSON.stringify(message.batch).length <= CLIENT_LOG_MAX_BYTES;
@@ -672,6 +689,17 @@ export class ConnectionHandler {
   }
 
   // The last Stop hook's reply, else the transcript's: an agent restart forgets the former.
+  private endedDeps(): EndedWorkspacesDeps | undefined {
+    const { workspaceLogReader, transcripts, parked, tmux, status, hiddenFolders, clock, config } = this.deps;
+    if (!workspaceLogReader || !transcripts) return undefined;
+    return { log: workspaceLogReader, transcripts, parked, tmux, status, hiddenFolders, clock, sessionPrefix: config.sessionPrefix };
+  }
+
+  private async endedWorkspaces() {
+    const deps = this.endedDeps();
+    return deps ? listEndedWorkspaces(deps).catch(() => []) : [];
+  }
+
   private async lastReply(workspaceId: string): Promise<string | null> {
     const remembered = this.deps.lastReplies?.get(workspaceId);
     if (remembered) return remembered;

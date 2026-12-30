@@ -3,6 +3,7 @@ import {
   parseClientMessage,
   parseAgentMessage,
   workspaceSchema,
+  AGENT_FEATURES,
 } from './messages';
 import type { Workspace } from '../domain/workspace';
 
@@ -588,5 +589,26 @@ describe('openUrl', () => {
 
   it('is answered by openUrlDone naming the request', () => {
     expect(parseClientMessage({ type: 'openUrlDone', workspaceId: 'w1', id: '3' })).toEqual({ type: 'openUrlDone', workspaceId: 'w1', id: '3' });
+  });
+});
+
+describe('ended workspaces', () => {
+  const row = { id: 'perch-1', name: 'Fix login', projectPath: '/home/u/workspace/api', endedAt: 5, resumable: true };
+
+  it('names its feature', () => {
+    expect(AGENT_FEATURES.endedWorkspaces).toBe('endedWorkspaces');
+  });
+
+  it('parses the requests', () => {
+    expect(parseClientMessage({ type: 'listEnded' })).toEqual({ type: 'listEnded' });
+    expect(parseClientMessage({ type: 'resumeEnded', workspaceId: 'perch-1' })).toEqual({ type: 'resumeEnded', workspaceId: 'perch-1' });
+  });
+
+  it('keeps every field of a row through the wire', () => {
+    expect(parseAgentMessage({ type: 'ended', workspaces: [{ ...row, extra: 1 }] })).toEqual({ type: 'ended', workspaces: [row] });
+  });
+
+  it('reads a reply without rows as empty', () => {
+    expect(parseAgentMessage({ type: 'ended' })).toEqual({ type: 'ended', workspaces: [] });
   });
 });

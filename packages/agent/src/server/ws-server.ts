@@ -30,7 +30,7 @@ import type { LaunchersPort } from '../ports/launchers-port';
 import type { KeytermsPort } from '../ports/keyterms-port';
 import type { DictationKeysPort, DictationKeysWriter } from '../ports/dictation-keys-port';
 import type { ClientLogPort } from '../ports/client-log-port';
-import type { WorkspaceLogPort } from '../ports/workspace-log-port';
+import type { WorkspaceLogPort, WorkspaceLogReader } from '../ports/workspace-log-port';
 import type { ParkedStorePort } from '../ports/parked-store-port';
 import { unparkWorkspace } from '../application/unpark-workspace';
 import { collectClosedBox, finishClose, retireWorkspace } from '../application/retire-workspace';
@@ -104,6 +104,7 @@ export interface WsServerDeps {
   /** A box's grants on this host and where requests for them are kept: with box channels, boxes can ask for one and a phone decides. */
   boxGrants?: { grants: BoxGrantsPort; log: GrantRequestLogPort };
   workspaceLog: WorkspaceLogPort;
+  workspaceLogReader?: WorkspaceLogReader;
   parked: ParkedStorePort;
   // Optional: where the live workspaces are snapshotted so those lost with their tmux server
   // come back parked (trackLiveWorkspaces). Without it nothing is recovered.
