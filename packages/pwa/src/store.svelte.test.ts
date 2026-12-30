@@ -2777,6 +2777,55 @@ describe('TarfaStore machines carry the side channels inside the session', () =>
     return { store, sent, deliver, bySent, settings };
   }
 
+  describe('recently ended workspaces', () => {
+    const row = { id: 'perch-9', name: 'Fix login', projectPath: '/p/app', endedAt: 5, resumable: true };
+    const parked = { id: 'perch-9', machineId: 'm', name: 'Fix login', projectPath: '/p/app', command: 'claude', createdAt: 1, lastActivityAt: 1, status: 'parked' };
+
+    it('asks only an agent that names the feature, and again when a workspace closes', () => {
+      const { store, deliver, bySent } = buildKeyed();
+      store.setAgent('mac', { features: ['lastReply'] });
+      deliver({ type: 'closed', workspaceId: 'perch-1' });
+      expect(bySent('listEnded')).toEqual([]);
+      store.setAgent('mac', { features: ['endedWorkspaces'] });
+      expect(bySent('listEnded')).toHaveLength(1);
+      deliver({ type: 'closed', workspaceId: 'perch-1' });
+      expect(bySent('listEnded')).toHaveLength(2);
+    });
+
+    it("keeps each machine's list as the agent last sent it, and drops it when the session ends", () => {
+      const { store, deliver } = buildKeyed();
+      store.setAgent('mac', { features: ['endedWorkspaces'] });
+      deliver({ type: 'ended', workspaces: [row] });
+      expect(store.ended).toEqual({ mac: [row] });
+      deliver({ type: 'ended', workspaces: [] });
+      expect(store.ended).toEqual({ mac: [] });
+      deliver({ type: 'ended', workspaces: [row] });
+      store.setStatus('mac', 'offline');
+      expect(store.ended).toEqual({});
+    });
+
+    it('resumes one and opens it once it is listed back', () => {
+      const { store, deliver, bySent } = buildKeyed();
+      store.setAgent('mac', { features: ['endedWorkspaces'] });
+      store.resumeEnded('mac', 'perch-9');
+      expect(bySent('resumeEnded')).toEqual([{ type: 'resumeEnded', workspaceId: 'perch-9' }]);
+      expect(store.view).toBe('list');
+      deliver({ type: 'workspaceUpdated', workspace: parked });
+      expect(store.view).toBe('terminal');
+      expect(store.active).toMatchObject({ machineId: 'mac', id: 'perch-9' });
+    });
+
+    it('opens nothing when the agent refuses the resume', () => {
+      const { store, deliver } = buildKeyed();
+      store.setAgent('mac', { features: ['endedWorkspaces'] });
+      store.resumeEnded('mac', 'perch-9');
+      deliver({ type: 'error', code: 'not-resumable', message: "this workspace's conversation cannot be resumed" });
+      deliver({ type: 'workspaceUpdated', workspace: parked });
+      expect(store.view).toBe('list');
+      expect(store.actionError).toBeTruthy();
+    });
+  });
+
   describe('reading the last reply aloud', () => {
     function fakeSpeech() {
       const spoken: string[] = [];

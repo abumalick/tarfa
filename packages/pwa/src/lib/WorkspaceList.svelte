@@ -23,6 +23,7 @@
   import { closable, effectiveStage, homeGroups, resumeStage, type StageBucket } from '../core/stage-groups';
   import { risers, urgency, type Ranked } from '../core/risers';
   import { statusAge } from '../core/status-age';
+  import { endedRows, MEMORY_CAPS_DOC_URL } from '../core/ended-workspaces';
   import { language, msg } from '../i18n.svelte';
   import { ABOUT_PATHS } from '../core/about-paths';
   import { longPress } from './long-press';
@@ -136,6 +137,7 @@
   // Rows with no stage need no heading when nothing else is listed beside them.
   const headed = (buckets: readonly StageBucket[]) => !(buckets.length === 1 && buckets[0]!.kind === 'none');
   const parkedWorkspaces = $derived(visibleWorkspaces.filter((ws) => ws.status === 'parked'));
+  const ended = $derived(endedRows(store.ended));
   // Agent-browser sessions attached to no workspace (e.g. a home-level per-site login
   // like `github`), listed per machine at the bottom of the home list.
   const browserSessions = $derived(store.unattachedBrowserSessions());
@@ -561,6 +563,52 @@
       </ul>
     {/if}
   {/if}
+  {#if ended.length > 0}
+    <!-- Workspaces whose process ended without a close: killed for memory, crashed, quit. -->
+    <button
+      type="button"
+      class="parked-toggle"
+      aria-expanded={store.endedExpanded}
+      onclick={() => store.toggleEnded()}
+    >
+      <span>{msg().home.ended(ended.length)}</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
+    {#if store.endedExpanded}
+      <div class="ended" transition:slide={{ duration: motionDuration(ENTER_LEAVE_MS) }}>
+        <a class="ended-why" href={MEMORY_CAPS_DOC_URL} target="_blank" rel="noopener">{msg().home.endedWhy}</a>
+        <ul>
+          {#each ended as row (row.machineId + ':' + row.id)}
+            <li class="ended-row" data-testid="ended-row">
+              <span class="body">
+                <span class="path-line">
+                  <span class="path">{displayPath(row.machineId, row.projectPath)}</span>
+                  {#if showMachine && machineFor(row.machineId)?.name}
+                    <span class="machine">{machineFor(row.machineId)?.name}</span>
+                  {/if}
+                  <WorkspaceId id={row.id} />
+                </span>
+                <span class="name-line">
+                  <span class="name">{row.name}</span>
+                  <span class="age">{msg().home.endedAgo(statusAge(row.endedAt, now))}</span>
+                </span>
+              </span>
+              {#if row.resumable}
+                <button
+                  type="button"
+                  class="resume"
+                  aria-label={msg().home.resumeEnded(row.name)}
+                  onclick={() => store.resumeEnded(row.machineId, row.id)}
+                >{msg().home.resume}</button>
+              {:else}
+                <span class="not-resumable">{msg().home.notResumable}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  {/if}
   {#if browserSessions.length > 0}
     <section class="browser-sessions">
       <h2>{msg().home.browserSessions}</h2>
@@ -854,6 +902,33 @@
   .parked-toggle .chev { transition: transform 150ms ease; }
   .parked-toggle[aria-expanded='true'] .chev { transform: rotate(90deg); }
   ul.parked { margin-top: 0.5rem; }
+  .ended { margin-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .ended-why { align-self: flex-start; padding: 0.25rem 0.1rem; color: var(--accent); font-size: 0.85rem; }
+  .ended ul { margin: 0; }
+  .ended-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text-dim);
+  }
+  .ended-row .body { flex: 1 1 0; min-width: 0; }
+  .resume {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 0.9rem;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--accent);
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+  .resume:active { background: var(--surface-press); }
+  .not-resumable { flex: 0 0 auto; font-size: 0.78rem; color: var(--text-dim); }
 
   /* An orchestrator's row with its fold toggle beside it; its children indent under it. */
   .parent { display: flex; align-items: stretch; gap: 0.4rem; }

@@ -46,6 +46,12 @@ export const home: Messages['home'] = {
   toggleChildren: (expanded, n) =>
     `${expanded ? 'Masquer' : 'Afficher'} ${n} ${plural(n, 'espace de travail enfant', 'espaces de travail enfants')}`,
   parked: (n) => `En veille · ${n}`,
+  ended: (n) => `Terminés récemment · ${n}`,
+  endedWhy: 'Pourquoi s’est-il arrêté ?',
+  endedAgo: (age) => `il y a ${age}`,
+  resumeEnded: (name) => `Reprendre ${name}`,
+  resume: 'Reprendre',
+  notResumable: 'Impossible à reprendre',
   stageSection: (name, n) => `${name} · ${n}`,
   noStage: 'Sans étape',
   readyToClose: (name) => `${name} — à fermer`,

@@ -58,6 +58,10 @@ function fakeStore(
     parkedExpanded: false,
     groupByProject: false,
     toggleParked: vi.fn(),
+    ended: {} as Record<string, unknown[]>,
+    endedExpanded: false,
+    toggleEnded: vi.fn(),
+    resumeEnded: vi.fn(),
     expandedParents: new SvelteSet<string>(),
     toggleChildren(key: string) {
       if (!this.expandedParents.delete(key)) this.expandedParents.add(key);

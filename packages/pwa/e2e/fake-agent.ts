@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { AGENT_FEATURES, audioMediaType, imageMediaType, pdfMediaType, type ProjectStage } from '@tarfa/contracts';
+import { AGENT_FEATURES, audioMediaType, imageMediaType, pdfMediaType, type EndedWorkspace, type ProjectStage } from '@tarfa/contracts';
 import { REFUSAL, generateAgentKeys, generatePairingSecret } from '@tarfa/secure-channel';
 import { FEATURES, NoiseClientConnection, type NoiseClientConnectionOptions } from '@tarfa/cli/src/server/noise-client-connection.ts';
 import { startDeviceGate } from '@tarfa/cli/src/server/device-gate-wiring.ts';
@@ -142,6 +142,9 @@ export interface FakeAgent {
   grantDecisions: Array<{ id: string; approve: boolean }>;
   // Commands the boxes ran under a grant, served in grantHistory after the requests.
   grantRuns: Array<{ workspaceId: string; at: string; grant: string; command: string[]; stdin?: string; code?: number }>;
+  // The recently ended workspaces `listEnded` answers with (mutable; none). A resumeEnded of a
+  // resumable one takes it out and lists it back parked, as the real agent does.
+  ended: EndedWorkspace[];
   // The scratch directory holding its roster and pairing files, removed by close().
   home: string;
   close: () => Promise<void>;
@@ -246,6 +249,7 @@ export async function startFakeAgent(
   let boxes = false;
   let voiceCall = false;
   let callError: string | null = null;
+  const ended: EndedWorkspace[] = [];
   const sessions = new Set<NoiseClientConnection>();
   {
     const browserReceived: Array<{ session: string; message: Record<string, unknown> }> = [];
@@ -608,6 +612,25 @@ export async function startFakeAgent(
           case 'lastReply':
             send({ type: 'lastReply', workspaceId: String(msg.workspaceId), text: lastReplies[String(msg.workspaceId)] ?? null });
             break;
+          case 'listEnded':
+            send({ type: 'ended', workspaces: ended });
+            break;
+          case 'resumeEnded': {
+            const at = ended.findIndex((e) => e.id === String(msg.workspaceId));
+            const row = ended[at];
+            if (!row) {
+              send({ type: 'error', code: 'not-found', message: 'this workspace is no longer in the recently ended list' });
+            } else if (!row.resumable) {
+              send({ type: 'error', code: 'not-resumable', message: "this workspace's conversation cannot be resumed" });
+            } else {
+              ended.splice(at, 1);
+              const back: FakeWorkspace = { machineId: 'agent-machine-id', id: row.id, name: row.name, projectPath: row.projectPath, command: 'claude', createdAt: 1, lastActivityAt: Date.now(), status: 'parked' };
+              workspaces.push(back);
+              broadcast(back);
+            }
+            send({ type: 'ended', workspaces: ended });
+            break;
+          }
           case 'ping':
             // Faithful to the real agent: answer the liveness probe so the client's heartbeat
             // keeps the connection alive.
@@ -691,6 +714,7 @@ export async function startFakeAgent(
       },
       lastReplies,
       dictationKeys,
+      ended,
       get takesKeys() {
         return takesKeys;
       },

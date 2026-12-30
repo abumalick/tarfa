@@ -40,6 +40,12 @@ export const home = {
   toggleChildren: (expanded: boolean, n: number) =>
     `${expanded ? 'Hide' : 'Show'} ${n} child workspace${n === 1 ? '' : 's'}`,
   parked: (n: number) => `Parked · ${n}`,
+  ended: (n: number) => `Recently ended · ${n}`,
+  endedWhy: 'Why did it end?',
+  endedAgo: (age: string) => `${age} ago`,
+  resumeEnded: (name: string) => `Resume ${name}`,
+  resume: 'Resume',
+  notResumable: "Can't be resumed",
   stageSection: (name: string, n: number) => `${name} · ${n}`,
   noStage: 'No stage',
   readyToClose: (name: string) => `${name} — ready to close`,

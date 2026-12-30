@@ -1,4 +1,4 @@
-import type { AgentMessage, BrowserSession, ClientMessage, MachineStats, MediaResult, Workspace, WorkspaceStatus } from '@tarfa/contracts';
+import type { AgentMessage, BrowserSession, ClientMessage, EndedWorkspace, MachineStats, MediaResult, Workspace, WorkspaceStatus } from '@tarfa/contracts';
 import { AGENT_FEATURES, imageMediaType, pdfMediaType, audioMediaType, parseWorkspaceLink, runsClaude, type WorkspaceLink, type GrantRequest, type GrantHistoryEntry } from '@tarfa/contracts';
 import { linkedMachine, resolveLinkOpen } from './core/workspace-link-open';
 import { normalizeProjectPath } from './core/resolve-path';
@@ -298,6 +298,12 @@ export class TarfaStore {
   // survives opening a workspace and coming back; deliberately not persisted, so a reload
   // starts collapsed.
   parkedExpanded = $state(false);
+  // Each machine's recently ended workspaces (AGENT_FEATURES.endedWorkspaces), by connection id,
+  // and whether their group is open, kept like `parkedExpanded`.
+  ended = $state<Record<string, EndedWorkspace[]>>({});
+  endedExpanded = $state(false);
+  // A resume asked of an agent: the workspace opens once it is listed back.
+  private pendingResume: { machineId: string; id: string } | null = null;
   // The orchestrators whose children the home list shows (`machineId:id`), kept like
   // `parkedExpanded`: across opening a workspace, not across a reload.
   readonly expandedParents = new SvelteSet<string>();
@@ -513,6 +519,7 @@ export class TarfaStore {
         if (fresh) this.active = fresh;
       }
       this.maybeOpenCreated();
+      this.maybeOpenResumed();
       this.settleLinkOpen();
     });
   }
@@ -566,6 +573,7 @@ export class TarfaStore {
     this.agentFeatures = { ...this.agentFeatures, [machineId]: agent?.features ?? [] };
     this.dropDictationKeys(machineId);
     if (agent?.features?.includes(AGENT_FEATURES.dictationKeys)) this.send(machineId, { type: 'getDictationKeys' });
+    this.requestEnded(machineId);
     this.agentTooOld = { ...this.agentTooOld, [machineId]: agentTooOld(agent?.version, this.deps.minAgentVersion ?? MIN_AGENT_VERSION) };
   }
 
@@ -585,6 +593,9 @@ export class TarfaStore {
       this.disconnected.add(machineId);
       const { [machineId]: _dropped, ...rest } = this.machineStats;
       this.machineStats = rest;
+      const { [machineId]: _ended, ...ended } = this.ended;
+      this.ended = ended;
+      if (this.pendingResume?.machineId === machineId) this.pendingResume = null;
       this.agentTooOld = { ...this.agentTooOld, [machineId]: false };
       this.agentFeatures = { ...this.agentFeatures, [machineId]: [] };
       this.dropDictationKeys(machineId);
@@ -786,6 +797,10 @@ export class TarfaStore {
         return;
       case 'closed':
         if (this.isActive(machineId, message.workspaceId)) this.back();
+        this.requestEnded(machineId);
+        return;
+      case 'ended':
+        this.ended = { ...this.ended, [machineId]: message.workspaces };
         return;
       case 'workspaces':
         this.claudeVoiceOn = { ...this.claudeVoiceOn, [machineId]: message.claudeVoice === true };
@@ -880,6 +895,7 @@ export class TarfaStore {
         // (e.g. the heartbeat `ping` during a version-skew rollout). That's protocol noise,
         // not a failed user action, so don't surface it in any view.
         if (message.code === 'bad_message') return;
+        if (this.pendingResume?.machineId === machineId) this.pendingResume = null;
         // The agent reports failures (e.g. a rejected/unreadable path) as a generic error;
         // surface it in whichever view is waiting so it doesn't hang or vanish silently.
         // On the create form (the folder picker over it too), a pending create owns the error:
@@ -1942,6 +1958,29 @@ export class TarfaStore {
 
   toggleParked(): void {
     this.parkedExpanded = !this.parkedExpanded;
+  }
+
+  toggleEnded(): void {
+    this.endedExpanded = !this.endedExpanded;
+  }
+
+  // The agent brings it back parked; opening it then resumes the conversation.
+  resumeEnded(machineId: string, id: string): void {
+    this.pendingResume = { machineId, id };
+    this.send(machineId, { type: 'resumeEnded', workspaceId: id });
+  }
+
+  private requestEnded(machineId: string): void {
+    if ((this.agentFeatures[machineId] ?? []).includes(AGENT_FEATURES.endedWorkspaces)) this.send(machineId, { type: 'listEnded' });
+  }
+
+  private maybeOpenResumed(): void {
+    const pending = this.pendingResume;
+    if (!pending) return;
+    const back = this.workspaces.find((w) => w.machineId === pending.machineId && w.id === pending.id);
+    if (!back) return;
+    this.pendingResume = null;
+    if (this.view === 'list') this.open(back);
   }
 
   toggleChildren(key: string): void {

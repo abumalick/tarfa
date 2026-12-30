@@ -51,6 +51,7 @@ function fakeStore(view: string) {
     setFolderFilter: vi.fn(), setFolderHidden: vi.fn(), setFolderFilterMode: vi.fn(),
     deviceNotices: [],
     grantAsks: [],
+    ended: {},
     dismissDeviceNotice: vi.fn(),
     dictationKeySources: () => [] as string[],
     readAloudVoice: { source: 'device', voice: null },
