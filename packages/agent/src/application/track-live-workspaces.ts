@@ -15,10 +15,14 @@ export interface TrackLiveWorkspacesDeps {
   clock: Clock;
   machineId: string;
   sessionPrefix: string;
+  // A workspace closed a moment ago: its snapshot entry may still be on disk.
+  justClosed?: (id: string) => boolean;
 }
 
-// Keeps a durable snapshot of the live workspaces, and parks the ones lost with their tmux
-// server so they can be reopened with their conversation.
+// Keeps a durable snapshot of the live workspaces, logs the ones that ended on their own as
+// `exited`, and parks the ones lost with their tmux server so they can be reopened with their
+// conversation. It runs with or without a phone, and across agent restarts, so it is the one
+// place an ending is logged without a close.
 //
 // Every workspace dies with the tmux server (a `pkill -f` from inside a workspace, a reboot), and
 // usually the agent with it, so nothing saw them go. The snapshot's server identity is what tells
@@ -36,27 +40,19 @@ export async function trackLiveWorkspaces(deps: TrackLiveWorkspacesDeps): Promis
   const parkedIds = new Set((await deps.parked.list()).map((p) => p.id));
   const previous = await deps.snapshot.read();
   const parkedNow: string[] = [];
+  if (previous && previous.serverId === serverId) {
+    const present = new Set(sessions.map((s) => s.name));
+    for (const entry of previous.workspaces) {
+      if (present.has(entry.id) || parkedIds.has(entry.id) || deps.justClosed?.(entry.id)) continue;
+      await logGone(deps, entry, 'exited');
+    }
+  }
   if (previous && previous.serverId !== serverId) {
     const survivors = new Set(sessions.filter((s) => s.command.trim().length > 0).map((s) => s.name));
     for (const entry of previous.workspaces) {
       if (survivors.has(entry.id) || parkedIds.has(entry.id)) continue;
-      const claudeSessionId = deps.status.getClaudeSessionId(entry.id) ?? entry.claudeSessionId;
+      const claudeSessionId = await logGone(deps, entry, 'server-lost');
       const now = deps.clock.now();
-      try {
-        await deps.workspaceLog.append({
-          id: entry.id,
-          name: entry.name,
-          projectPath: entry.projectPath,
-          machineId: entry.machineId,
-          createdAt: entry.createdAt,
-          closedAt: now,
-          reason: 'server-lost',
-          lastStatus: deps.status.get(entry.id),
-          claudeSessionId,
-        });
-      } catch {
-        // Best-effort, like every workspace-log write.
-      }
       if (entry.box) {
         // Its Claude Code runs on in the box: unparking re-attaches to it.
         await deps.parked.add({ ...entry, command: 'box', parkedAt: now });
@@ -95,4 +91,31 @@ export async function trackLiveWorkspaces(deps: TrackLiveWorkspacesDeps): Promis
       }),
   });
   return parkedNow;
+}
+
+// Returns the Claude session id it logged, the freshest one known.
+async function logGone(
+  deps: TrackLiveWorkspacesDeps,
+  entry: LiveWorkspace,
+  reason: 'exited' | 'server-lost',
+): Promise<string | undefined> {
+  const claudeSessionId = deps.status.getClaudeSessionId(entry.id) ?? entry.claudeSessionId;
+  try {
+    await deps.workspaceLog.append({
+      id: entry.id,
+      name: entry.name,
+      projectPath: entry.projectPath,
+      machineId: entry.machineId,
+      createdAt: entry.createdAt,
+      closedAt: deps.clock.now(),
+      reason,
+      lastStatus: deps.status.get(entry.id),
+      claudeSessionId,
+      ...(entry.command.trim().length > 0 ? { command: entry.command } : {}),
+      ...(entry.box ? { boxName: entry.box } : {}),
+    });
+  } catch {
+    // Best-effort, like every workspace-log write.
+  }
+  return claudeSessionId;
 }

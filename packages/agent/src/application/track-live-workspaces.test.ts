@@ -139,8 +139,79 @@ describe('trackLiveWorkspaces', () => {
     });
     expect(await trackLiveWorkspaces(h.deps)).toEqual([]);
     expect(h.parked).toEqual([]);
-    expect(h.logged).toEqual([]);
     expect(h.snapshot()).toEqual({ serverId: 'srv-1', workspaces: [] });
+  });
+
+  // The process inside it ended (the out-of-memory killer, a crash, `/exit`): this runs with or
+  // without a phone, so the exit is on record for the "Recently ended" list either way.
+  it('logs a workspace missing under the same server as exited, with its command', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      sessions: [session('perch-b')],
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a'), live('perch-b')] },
+      statuses: { 'perch-a': 'working' },
+    });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged).toEqual([
+      {
+        id: 'perch-a',
+        name: 'Portal work',
+        projectPath: '/home/u/workspace/foo',
+        machineId: 'dev',
+        createdAt: 1000,
+        closedAt: 5000,
+        reason: 'exited',
+        lastStatus: 'working',
+        claudeSessionId: 'sess-perch-a',
+        command: "claude --model 'opus[1m]'",
+      },
+    ]);
+  });
+
+  it('logs the box of a boxed workspace that exited', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a', { box: 'tarfa-box-1' })] },
+    });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged[0]).toMatchObject({ id: 'perch-a', reason: 'exited', boxName: 'tarfa-box-1' });
+  });
+
+  it('logs an exit once', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a')] },
+    });
+    await trackLiveWorkspaces(h.deps);
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged).toHaveLength(1);
+  });
+
+  // An explicit close or park removes the entry first (WsServer.forgetWorkspace).
+  it('does not log a workspace dropped from the snapshot before the tick', async () => {
+    const h = harness({ serverId: 'srv-1', snapshot: { serverId: 'srv-1', workspaces: [] } });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged).toEqual([]);
+  });
+
+  // A tick that read the snapshot just before a close removed the entry still has it.
+  it('does not log a workspace the agent has just closed', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a')] },
+    });
+    await trackLiveWorkspaces({ ...h.deps, justClosed: (id) => id === 'perch-a' });
+    expect(h.logged).toEqual([]);
+  });
+
+  it('does not log a parked workspace as exited', async () => {
+    const h = harness({
+      serverId: 'srv-1',
+      snapshot: { serverId: 'srv-1', workspaces: [live('perch-a')] },
+      parked: [{ ...live('perch-a'), parkedAt: 4000 }],
+    });
+    await trackLiveWorkspaces(h.deps);
+    expect(h.logged).toEqual([]);
   });
 
   it('parks the workspaces lost with their tmux server and logs them as server-lost', async () => {
@@ -163,6 +234,7 @@ describe('trackLiveWorkspaces', () => {
         reason: 'server-lost',
         lastStatus: 'working',
         claudeSessionId: 'sess-perch-a',
+        command: "claude --model 'opus[1m]'",
       },
     ]);
     expect(h.snapshot()).toEqual({ serverId: 'srv-2', workspaces: [] });

@@ -37,7 +37,6 @@ import { collectClosedBox, finishClose, retireWorkspace } from '../application/r
 import type { LiveSnapshotPort } from '../ports/live-snapshot-port';
 import type { ProcessScopePort } from '../ports/process-scope-port';
 import type { SystemStatsPort } from '../ports/system-stats-port';
-import { recordWorkspaceClosed } from '../application/record-workspace-closed';
 import { trackLiveWorkspaces } from '../application/track-live-workspaces';
 import { AGENT_FEATURES, type Workspace } from '@tarfa/contracts';
 import { ConnectionHandler } from './connection-handler';
@@ -205,6 +204,11 @@ export class WsServer {
   // The last OSC 7501 record seen per pane, so only a change is applied (applyProgramStatus).
   private readonly programSeen = new Map<string, string>();
 
+  // Workspaces closed in the last CLOSING_MS: trackLive must not log them as `exited` from a
+  // snapshot it read before forgetWorkspace removed them. (A park needs no mark: its record is
+  // written before the kill.) Unlike `closing`, it outlasts the kill.
+  private readonly closed = new Map<string, number>();
+
   constructor(private readonly deps: WsServerDeps) {}
 
   // Removes and returns the last-known snapshot for a workspace id, if the poll has ever
@@ -218,7 +222,10 @@ export class WsServer {
   forgetWorkspace(id: string, closing = false): Workspace | undefined {
     const workspace = this.lastWorkspaces.get(id);
     this.lastWorkspaces.delete(id);
-    if (closing) this.closing.set(id, this.deps.clock.now() + CLOSING_MS);
+    if (closing) {
+      this.closing.set(id, this.deps.clock.now() + CLOSING_MS);
+      this.closed.set(id, this.deps.clock.now() + CLOSING_MS);
+    }
     // A closed workspace must not come back parked if the tmux server dies before the next tick.
     void this.deps.liveSnapshot?.remove(id).catch(() => undefined);
     return workspace;
@@ -865,10 +872,13 @@ export class WsServer {
         clock: this.deps.clock,
         machineId: this.deps.config.machineId,
         sessionPrefix: this.deps.config.sessionPrefix,
+        justClosed: (id) => (this.closed.get(id) ?? 0) > this.deps.clock.now(),
       });
     } catch {
       return;
     }
+    const now = this.deps.clock.now();
+    for (const [id, until] of this.closed) if (now >= until) this.closed.delete(id);
   }
 
   // Detects pane-title renames (which have no hook) and pushes the new name, and detects
@@ -914,16 +924,11 @@ export class WsServer {
     }
     for (const id of this.lastWorkspaces.keys()) {
       if (!present.has(id)) {
-        const workspace = this.lastWorkspaces.get(id)!;
         this.lastWorkspaces.delete(id);
         for (const handler of this.handlers) {
           handler.pushClosed(id);
         }
-        await recordWorkspaceClosed(
-          { workspaceLog: this.deps.workspaceLog, status: this.deps.status, clock: this.deps.clock },
-          workspace,
-          'exited',
-        );
+        // trackLive logs the exit: it runs with no phone connected too.
         this.dropWorkspaceState(id);
         // The inner process exited and tmux destroyed the session without a Tarfa `close`
         // message, so the connection-handler cascade never ran — close the workspace's

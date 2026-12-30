@@ -1119,6 +1119,7 @@ describe('WsServer (E2E, real tmux)', () => {
       keyterms: noKeyterms,
       clientLog: noClientLog,
       workspaceLog,
+      liveSnapshot: new FileLiveSnapshotStore(config.liveSnapshotPath),
       parked: new FileParkedStore(config.parkedStorePath),
       connectUpstream: noConnectUpstream,
       titlePollMs: 50,
@@ -1164,6 +1165,36 @@ describe('WsServer (E2E, real tmux)', () => {
       socket.on('close', () => resolve());
       socket.close();
     });
+  });
+
+  // A phone in the background is not connected: the exit must be on record when it comes back.
+  it('logs a workspace that exits while no phone is connected, once', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'perch-exit-no-phone-'));
+    dirs.push(home);
+    const config = testConfig(home);
+    const logged: WorkspaceLogEntry[] = [];
+    const polls = pollTicks();
+    server = new WsServer({
+      ...makeServerDeps(config, noClientLog),
+      workspaceLog: { append: async (e) => void logged.push(e) },
+      liveSnapshot: new FileLiveSnapshotStore(config.liveSnapshotPath),
+      titlePollMs: 50,
+      onPollTick: polls.onPollTick,
+    });
+    await server.start();
+    const name = `perch-${Date.now()}-nophone`;
+    sessions.push(name);
+    await exec('tmux', ['new-session', '-d', '-s', name, '-c', tmpdir(), 'sleep 30']);
+    await exec('tmux', ['set-option', '-t', `=${name}:`, '@tarfa_command', 'claude --model sonnet']);
+    await polls.after(2);
+    await exec('tmux', ['kill-session', '-t', `=${name}:`]);
+    await vi.waitFor(() => {
+      expect(logged).toEqual([
+        expect.objectContaining({ id: name, reason: 'exited', command: 'claude --model sonnet' }),
+      ]);
+    }, LOADED_WAIT);
+    await polls.after(3);
+    expect(logged).toHaveLength(1);
   });
 
   it('broadcasts closed to every connected device on an explicit close, and logs exactly one entry', async () => {
@@ -1475,6 +1506,7 @@ describe('WsServer (E2E, real tmux)', () => {
       ...makeServerDeps(testConfig(home), noClientLog),
       boxes,
       workspaceLog: { append: async (e) => void logged.push(e) },
+      liveSnapshot: new FileLiveSnapshotStore(join(home, 'live.json')),
       titlePollMs: 50,
       onPollTick: polls.onPollTick,
     });
@@ -2098,6 +2130,7 @@ describe('WsServer waiting-on-parent push', () => {
       createSession: async () => undefined,
       killSession: async () => undefined,
       hasSession: async () => title !== null,
+      serverId: async () => 'srv-1',
     };
     const clock = { t: 1_000_000, now() { return this.t; } };
     const logged: string[] = [];
@@ -2111,6 +2144,7 @@ describe('WsServer waiting-on-parent push', () => {
       clock,
       status,
       workspaceLog: { append: async (e) => void logged.push(`${e.id}:${e.reason}`) },
+      liveSnapshot: new FileLiveSnapshotStore(join(home, 'live.json')),
       titlePollMs: 20,
       onPollTick: polls.onPollTick,
     });

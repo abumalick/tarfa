@@ -1,6 +1,7 @@
 import type { WorkspaceStatus } from '@tarfa/contracts';
 
-// `server-lost`: the workspace went down with its tmux server, see trackLiveWorkspaces.
+// `exited`: the workspace's process ended on its own; `server-lost`: it went down with its tmux
+// server. trackLiveWorkspaces logs both.
 export type WorkspaceCloseReason = 'closed-by-user' | 'exited' | 'server-lost';
 
 export interface WorkspaceLogEntry {
@@ -16,6 +17,11 @@ export interface WorkspaceLogEntry {
   // ever carried one. Lets `claude --resume <id>` (run from `projectPath`) pick the exact
   // conversation back up.
   claudeSessionId: string | undefined;
+  // The command the workspace ran, so resuming it keeps the launcher's flags (`--model`). Absent
+  // from lines written before it was recorded.
+  command?: string;
+  // The box a boxed workspace ran in, when it ended without a close.
+  boxName?: string;
   // A boxed workspace's close: what collecting its box did (see BoxBackend.collect).
   box?: ClosedBox;
 }
