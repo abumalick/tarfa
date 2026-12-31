@@ -112,7 +112,7 @@ they work in any project: copy them into `~/.claude/skills/`. Details:
 [`WORKSPACES.md`](WORKSPACES.md) and [`MESSAGING.md`](MESSAGING.md).
 
 **Stages.** Besides what an agent is doing right now (working, needs you), a workspace can record
-where its task stands: To do, In progress, Review, Blocked or Done (turn on Settings → Task stages). Set it from the phone or
+where its task stands: To do, In progress, Blocked, Always on (a workspace that stays open, running something in the background) or Done (turn on Settings → Task stages). Set it from the phone or
 with `tarfa stage`, so a long-running piece of work says where it is at a glance.
 
 **Boxed workspaces.** `tarfa spawn --box` runs Claude Code in an isolated container with its own

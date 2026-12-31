@@ -138,7 +138,7 @@ How a workspace's status (working, Needs you, Needs orchestrator) is decided fro
   mapped to a stage kind for display by the phone.
 - **A turn that ends on a waiting stage needs the user, like any other.** The stage is never read
   when a turn ends, whoever set it: "Waiting" means something is pending that will set the session
-  going again, and Review or Blocked is not that. Agents up to 0.1.18 held such a turn at `working`
+  going again, and Blocked or Always on is not that. Agents up to 0.1.18 held such a turn at `working`
   with a durable `stagedLast` mark, sent as `waiting: true`. Two reads remain for them: the phone
   shows `waiting` as "Waiting", and a `status.json` entry that mark alone held loads as
   `needs-feedback`, since nothing would end its `working` now.

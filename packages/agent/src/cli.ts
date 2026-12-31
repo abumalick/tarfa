@@ -251,7 +251,7 @@ Workspaces on this machine:
   wait           wait until one of the workspaces stops working
   send           send a message to another workspace
   next           print the workspace that has needed you longest, and its last reply
-  stage          set this workspace's stage (e.g. tarfa stage "Review")
+  stage          set this workspace's stage (e.g. tarfa stage "Blocked")
   unpark         reopen parked workspaces
   rename         rename a workspace (without an id: this one)
   link           print a link that opens a workspace in the app (without an id: this one)

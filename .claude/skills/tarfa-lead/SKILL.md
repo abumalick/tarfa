@@ -25,7 +25,7 @@ others may ignore. Never try to set it yourself, and never send around it.
 ## The round
 
 **Check only the workspaces that need the user and whose stage is "In progress"**, longest-waiting first.
-Never survey the others or raise one that is Blocked, in Review, Done or To do, unless they ask for that
+Never survey the others or raise one that is Blocked, Always on, Done or To do, unless they ask for that
 stage: they put those out of their sight on purpose.
 
 1. `tarfa next` names the workspace that has needed them longest, with its last reply and its screen.

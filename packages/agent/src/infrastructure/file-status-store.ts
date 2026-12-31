@@ -265,5 +265,8 @@ function parseStage(value: unknown): WorkspaceStage | undefined {
   const { name, kind, since } = value as { name?: unknown; kind?: unknown; since?: unknown };
   const parsedKind = stageKindSchema.safeParse(kind);
   if (typeof name !== 'string' || !name || !parsedKind.success || typeof since !== 'number') return undefined;
-  return { name, kind: parsedKind.data, since };
+  return { name: RENAMED_STAGES[name] ?? name, kind: parsedKind.data, since };
 }
+
+// A stage renamed in DEFAULT_STAGES: a workspace that was on it keeps its place under the new name.
+const RENAMED_STAGES: Record<string, string> = { Review: 'Always on' };

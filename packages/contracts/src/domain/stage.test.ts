@@ -9,12 +9,12 @@ describe('findStage', () => {
 });
 
 describe('DEFAULT_STAGES', () => {
-  it('is the Kanban columns plus Blocked', () => {
+  it('is To do, In progress, Blocked, Always on and Done', () => {
     expect(DEFAULT_STAGES).toEqual([
       { name: 'To do', kind: 'active' },
       { name: 'In progress', kind: 'active' },
-      { name: 'Review', kind: 'waiting' },
       { name: 'Blocked', kind: 'waiting' },
+      { name: 'Always on', kind: 'waiting' },
       { name: 'Done', kind: 'done' },
     ]);
   });

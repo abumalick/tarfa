@@ -313,6 +313,12 @@ describe('FileStatusStore', () => {
     expect(store.get('perch-a')).toBe('working');
   });
 
+  it('loads a stored Review stage as Always on, keeping its since', async () => {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ 'perch-a': { status: 'working', stage: { name: 'Review', kind: 'waiting', since: 7 } } }));
+    expect(new FileStatusStore(file).getStage('perch-a')).toEqual({ name: 'Always on', kind: 'waiting', since: 7 });
+  });
+
   it('forget and prune drop the stage, so a reused id inherits nothing', () => {
     const store = new FileStatusStore(file);
     store.setStage('perch-a', { name: 'Done', kind: 'done' });
@@ -326,7 +332,7 @@ describe('FileStatusStore', () => {
   // Agents up to 0.1.18 held a turn ended on a waiting stage at `working` with this mark.
   it('loads a row the old staged mark held as needing the user, unless its turn ended on something pending', async () => {
     await mkdir(dirname(file), { recursive: true });
-    const stage = { name: 'Review', kind: 'waiting', since: 1 };
+    const stage = { name: 'Blocked', kind: 'waiting', since: 1 };
     const held = { status: 'working', stage, stagedLast: true, claudeSessionId: 's1' };
     await writeFile(
       file,

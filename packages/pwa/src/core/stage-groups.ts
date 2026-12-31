@@ -64,7 +64,7 @@ export function onDefaultStage(ws: Workspace): boolean {
 export const closable = (ws: Workspace): boolean => effectiveStage(ws)?.kind === 'done';
 
 // The stage a row's one-tap ▶ moves it back to: the project's default active stage, for a row on
-// any other stage that is not done (To do, Review, Blocked).
+// any other stage that is not done (To do, Blocked, Always on).
 export function resumeStage(ws: Workspace): string | undefined {
   if (!ws.stage || ws.stage.kind === 'done') return undefined;
   const target = defaultStage(ws.stages ?? []);

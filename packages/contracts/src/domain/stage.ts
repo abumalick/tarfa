@@ -17,8 +17,8 @@ export interface WorkspaceStage {
 export const DEFAULT_STAGES: readonly ProjectStage[] = [
   { name: 'To do', kind: 'active' },
   { name: 'In progress', kind: 'active' },
-  { name: 'Review', kind: 'waiting' },
   { name: 'Blocked', kind: 'waiting' },
+  { name: 'Always on', kind: 'waiting' },
   { name: 'Done', kind: 'done' },
 ];
 

@@ -240,7 +240,9 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   `application/set-stage.ts`), resolving the workspace like `tarfa send`. The name must be in the
   stage list (case-insensitive, stored with the list's spelling); an unknown one is refused
   with the valid names. **The list is the same for every project**: To do, In progress (active),
-  Review, Blocked (waiting), Done (done) (`DEFAULT_STAGES`). There is no per-project list, on
+  Blocked, Always on (waiting), Done (done) (`DEFAULT_STAGES`). Always on is for a workspace that
+  stays open, running something in the background; it was called Review, and a stored Review stage
+  loads as Always on (`file-status-store.ts`). There is no per-project list, on
   purpose: the home list merges every project's workspaces under shared stage headings, which only
   works when every project has the same stages in the same order, with the same kind for each name. A workspace nobody staged reads as the
   default stage (`defaultStage`: "In progress", else the first active stage, none without one), derived
@@ -261,7 +263,7 @@ How workspaces are created, closed, parked, recovered, named and linked, and the
   closes it, with no confirm, like the terminal menu's ✕; no other row has one, not even a done
   child filed under an orchestrator's other stage. A row on any other stage that is not the
   project's default active one (In progress, else its first active stage: `defaultStage`), so To do,
-  Review or Blocked, has a ▶ in the same place that moves it there in one tap (`setStage`), without
+  Blocked or Always on, has a ▶ in the same place that moves it there in one tap (`setStage`), without
   attaching it. There is no separate needs-you section: a thread (an orchestrator and its
   children) is filed under the orchestrator's stage, so a blocked orchestrator takes a child that
   needs you with it, and rows still sort by urgency inside each stage. Next stops only on
